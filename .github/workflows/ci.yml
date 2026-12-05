@@ -165,6 +165,8 @@ jobs:
           url="https://mm.test:$PORT"
           c() { docker exec mm curl -fsSk --resolve "mm.test:$PORT:127.0.0.1" "$@"; }
           docker exec mm systemctl is-active mind-mapper-api mind-mapper-backup.timer
+          docker exec mm systemctl start mind-mapper-backup.service
+          docker exec mm sh -c 'ls /var/backups/mind-mapper/mindmapper-*.dump'
           c "$url/api/health"
           c "$url/" | grep -q 'id="root"'
           c -I "$url/" | grep -qi 'content-security-policy'

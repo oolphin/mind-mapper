@@ -276,27 +276,44 @@ if [[ $FAMILY != debian ]]; then
   fi
 fi
 systemctl enable --now postgresql
+# Le serveur peut être réglé sur un autre port que 5432 ou sans écoute TCP :
+# on le repère par son socket local, puis toutes les commandes l'utilisent.
+find_pg_socket() {
+  local d f
+  for d in /run/postgresql /var/run/postgresql /tmp; do
+    [[ -S $d/.s.PGSQL.5432 ]] && { echo "$d 5432"; return 0; }
+  done
+  for d in /run/postgresql /var/run/postgresql /tmp; do
+    for f in "$d"/.s.PGSQL.*; do
+      [[ -S $f && $f != *.lock ]] && { echo "$d ${f##*.}"; return 0; }
+    done
+  done
+  return 1
+}
 pg_ready=0
 for _ in $(seq 1 60); do
-  (cd / && runuser -u postgres -- psql -tAc 'SELECT 1' >/dev/null 2>&1) && { pg_ready=1; break; }
+  if found="$(find_pg_socket)"; then
+    read -r PGHOST PGPORT <<<"$found"
+    export PGHOST PGPORT
+    (cd / && runuser -u postgres -- psql -tAc 'SELECT 1' >/dev/null 2>&1) && { pg_ready=1; break; }
+  fi
   sleep 1
 done
-[[ $pg_ready == 1 ]] || die "PostgreSQL ne répond pas : voir « journalctl -u postgresql »"
+[[ $pg_ready == 1 ]] || die "PostgreSQL ne répond pas sur son socket local : voir « journalctl -u postgresql »"
 
 psql_admin() { (cd / && runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 "$@"); }
-pg_show() { (cd / && runuser -u postgres -- psql -tAc "SHOW $1"); }
 
-# L'application se connecte par le socket local de PostgreSQL, avec le port réel
-# du serveur. Cela fonctionne quel que soit le réglage réseau d'un PostgreSQL déjà
-# installé (port différent de 5432, écoute TCP désactivée, IPv6 seul...).
-PG_PORT="$(pg_show port)"
+# L'application passe aussi par ce socket, avec le port réel du serveur.
+# Un socket dans /tmp ne serait pas visible du service (PrivateTmp) : on cherche
+# alors un autre dossier déclaré par le serveur.
+PG_PORT="$PGPORT"
 PG_SOCKET=""
-IFS=',' read -ra pg_dirs <<<"$(pg_show unix_socket_directories)"
+IFS=',' read -ra pg_dirs <<<"$(cd / && runuser -u postgres -- psql -tAc 'SHOW unix_socket_directories')"
 for d in "${pg_dirs[@]}"; do
   d="${d// /}"
   [[ -S $d/.s.PGSQL.$PG_PORT && $d != /tmp* ]] && { PG_SOCKET="$d"; break; }
 done
-[[ -n $PG_SOCKET ]] || die "socket PostgreSQL introuvable hors de /tmp (unix_socket_directories)"
+[[ -n $PG_SOCKET ]] || die "socket PostgreSQL introuvable hors de /tmp (réglage unix_socket_directories)"
 db_url() { printf 'postgresql+asyncpg://mindmapper:%s@/mindmapper?host=%s&port=%s' "$1" "$PG_SOCKET" "$PG_PORT"; }
 
 if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='mindmapper'" | grep -q 1; then
@@ -443,9 +460,11 @@ After=postgresql.service
 Type=oneshot
 User=postgres
 UMask=0077
+Environment=PGHOST=@PGHOST@ PGPORT=@PGPORT@
 ExecStart=/bin/sh -c 'pg_dump --format=custom mindmapper > /var/backups/mind-mapper/mindmapper-$(date +%%Y%%m%%d-%%H%%M).dump'
 ExecStartPost=/usr/bin/find /var/backups/mind-mapper -name "mindmapper-*.dump" -mtime +14 -delete
 EOF
+sed -i "s|@PGHOST@|$PG_SOCKET|; s|@PGPORT@|$PG_PORT|" /etc/systemd/system/mind-mapper-backup.service
 
 cat > /etc/systemd/system/mind-mapper-backup.timer <<'EOF'
 [Unit]

@@ -82,7 +82,7 @@ sudo ./deploy/install.sh mindmapper.corp.local --port 8443 --api-port 9100 --pro
 | `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
 | `--yes` | aucune question, valeurs par défaut pour le reste | |
 
-Le script vérifie que les ports sont libres. Si le port HTTPS n'est pas 443, il l'ajoute aussi à SELinux et à firewalld. Les ports choisis sont enregistrés dans `/etc/mind-mapper/api.env`, et une mise à jour les reprend sans qu'on ait à les repréciser.
+Le script vérifie que les ports sont libres. Si le port HTTPS n'est pas 443, il l'ajoute aussi à SELinux et à firewalld. Les ports et le reverse proxy choisis sont enregistrés dans `/etc/mind-mapper/api.env`, et une mise à jour les reprend sans qu'on ait à les repréciser. Si l'on change de reverse proxy, l'ancien est arrêté.
 
 À la fin, le script affiche une seule fois le mot de passe provisoire du premier administrateur. À la première connexion, l'interface oblige à le remplacer. Les autres comptes se créent ensuite dans l'onglet Comptes, et chacun reçoit lui aussi un mot de passe provisoire à changer.
 

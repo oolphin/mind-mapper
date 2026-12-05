@@ -13,7 +13,7 @@
 # Options :
 #   --port N           port HTTPS public (défaut 443)
 #   --api-port N       port local de l'API, sur 127.0.0.1 (défaut 8000)
-#   --proxy NOM        caddy ou nginx (défaut : caddy, nginx sur RHEL)
+#   --proxy NOM        caddy ou nginx (défaut : caddy, nginx sur RHEL ; mémorisé)
 #   --admin-email A    adresse du premier administrateur (défaut admin@<domaine>)
 #   --yes              aucune question : valeurs par défaut pour ce qui n'est pas précisé
 #
@@ -55,6 +55,7 @@ done
 saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; return 0; }
 [[ -z $PORT ]] && PORT="$(saved MM_PUBLIC_PORT)"
 [[ -z $API_PORT ]] && API_PORT="$(saved MM_API_PORT)"
+[[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
 
 ask() {  # ask VARIABLE "question" défaut
   local var=$1 question=$2 default=$3 answer
@@ -211,6 +212,7 @@ setenv() {  # met à jour ou ajoute une variable dans api.env
 }
 setenv MM_PUBLIC_PORT "$PORT"
 setenv MM_API_PORT "$API_PORT"
+setenv MM_PROXY "$PROXY"
 setenv MM_ALLOWED_ORIGINS "'[\"$PUBLIC_URL\"]'"
 chown root:mindmapper "$ENV_FILE"
 chmod 640 "$ENV_FILE"
@@ -303,6 +305,11 @@ systemctl daemon-reload
 systemctl enable --now mind-mapper-backup.timer
 systemctl enable mind-mapper-api.service
 systemctl restart mind-mapper-api.service
+# Si l'on change de reverse proxy lors d'une mise à jour, l'ancien est arrêté pour libérer le port.
+OTHER_PROXY=caddy; [[ $PROXY == caddy ]] && OTHER_PROXY=nginx
+if systemctl list-unit-files "$OTHER_PROXY.service" >/dev/null 2>&1 && systemctl is-enabled -q "$OTHER_PROXY" 2>/dev/null; then
+  systemctl disable --now "$OTHER_PROXY"
+fi
 systemctl enable "$PROXY"
 systemctl restart "$PROXY"
 

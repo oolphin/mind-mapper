@@ -74,8 +74,10 @@ else
   else
     PY_PKGS="python3"
   fi
+  # curl-minimal, présent sur les images RHEL, entre en conflit avec le paquet curl : on garde celui en place.
+  command -v curl >/dev/null || PY_PKGS="$PY_PKGS curl"
   # shellcheck disable=SC2086
-  dnf -y -q install $PY_PKGS postgresql-server postgresql "$PROXY" rsync openssl curl tar xz \
+  dnf -y -q install $PY_PKGS postgresql-server postgresql "$PROXY" rsync openssl tar xz \
     policycoreutils-python-utils nodejs npm
   PG_SERVICE=postgresql
 fi

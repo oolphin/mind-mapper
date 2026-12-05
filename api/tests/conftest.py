@@ -13,7 +13,7 @@ from app.main import app  # noqa: E402
 from app.models import Project, ProjectMember, ProjectRole, SubnetPlan, User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
-PASSWORD = "correct-horse-battery"  # noqa: S105
+PASSWORD = "Correct-horse-battery-7"  # noqa: S105
 
 
 @pytest.fixture
@@ -31,8 +31,9 @@ async def ctx():
     async with maker() as db:
         users = {
             r: User(email=f"{r}@exemple.fr", display_name=r, password_hash=hash_password(PASSWORD))
-            for r in ("chef", "tech", "lecteur", "externe")
+            for r in ("chef", "tech", "lecteur", "externe", "admin")
         }
+        users["admin"].is_admin = True
         db.add_all(users.values())
         project = Project(code="LYO-REIP", title="Re-IP du site de Lyon")
         db.add(project)
@@ -59,8 +60,9 @@ async def ctx():
     await engine.dispose()
 
 
-async def login(who: str) -> tuple[AsyncClient, str]:
+async def login(who: str, password: str = PASSWORD) -> tuple[AsyncClient, str]:
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
-    r = await client.post("/api/auth/login", json={"email": f"{who}@exemple.fr", "password": PASSWORD})
+    email = who if "@" in who else f"{who}@exemple.fr"
+    r = await client.post("/api/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
     return client, r.json()["csrf_token"]

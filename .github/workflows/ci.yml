@@ -60,7 +60,7 @@ jobs:
           ignore-unfixed: true
 
   install:
-    name: install (${{ matrix.image }})
+    name: install (${{ matrix.image }}${{ matrix.args && ' · ' || '' }}${{ matrix.args }})
     runs-on: ubuntu-latest
     needs: [api, web]
     strategy:
@@ -69,17 +69,30 @@ jobs:
         include:
           - image: debian:13
             prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+            port: "443"
+          - image: debian:13
+            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+            args: --port 8443 --api-port 9100 --proxy nginx
+            port: "8443"
           - image: ubuntu:24.04
             prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+            port: "443"
           - image: fedora:latest
             prep: dnf -y -q install systemd procps-ng
+            args: --port 9443
+            port: "9443"
           - image: almalinux:9
             prep: dnf -y -q install systemd procps-ng
+            port: "443"
           - image: almalinux:10
             prep: dnf -y -q install systemd procps-ng
+            args: --port 8443 --api-port 8081
+            port: "8443"
     env:
       IMAGE: ${{ matrix.image }}
       PREP: ${{ matrix.prep }}
+      ARGS: ${{ matrix.args }}
+      PORT: ${{ matrix.port }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: ShellCheck
@@ -96,18 +109,28 @@ jobs:
             sleep 2
           done
       - name: Installation
-        run: docker exec mm /src/deploy/install.sh mm.test
+        run: |
+          # shellcheck disable=SC2086
+          docker exec mm /src/deploy/install.sh mm.test --yes --admin-email admin@mm.test $ARGS | tee install.log
+          grep -q "Mot de passe :" install.log
       - name: Vérifications
         run: |
+          url="https://mm.test:$PORT"
+          c() { docker exec mm curl -fsSk --resolve "mm.test:$PORT:127.0.0.1" "$@"; }
           docker exec mm systemctl is-active mind-mapper-api mind-mapper-backup.timer
-          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/api/health
-          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/ | grep -q 'id="root"'
-          docker exec mm curl -fsSkI --resolve mm.test:443:127.0.0.1 https://mm.test/ | grep -qi 'content-security-policy'
+          c "$url/api/health"
+          c "$url/" | grep -q 'id="root"'
+          c -I "$url/" | grep -qi 'content-security-policy'
           docker exec mm stat -c '%a %U:%G' /etc/mind-mapper/api.env | grep -q '^640 root:mindmapper$'
-      - name: Deuxième passage (mise à jour)
+          # Le mot de passe provisoire fonctionne et impose un changement
+          temp="$(sed -n 's/.*Mot de passe : \([^ ]*\).*/\1/p' install.log)"
+          c -H 'Content-Type: application/json' -d "{\"email\":\"admin@mm.test\",\"password\":\"$temp\"}" \
+            "$url/api/auth/login" | grep -q '"must_change_password":true'
+      - name: Deuxième passage (mise à jour, ports repris de la configuration)
         run: |
-          docker exec mm /src/deploy/install.sh mm.test
-          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/api/health
+          docker exec mm /src/deploy/install.sh mm.test --yes | tee update.log
+          ! grep -q "Mot de passe :" update.log
+          docker exec mm curl -fsSk --resolve "mm.test:$PORT:127.0.0.1" "https://mm.test:$PORT/api/health"
       - name: Journaux en cas d'échec
         if: failure()
         run: docker exec mm journalctl -u mind-mapper-api -u caddy -u nginx -u postgresql --no-pager -n 150 || true

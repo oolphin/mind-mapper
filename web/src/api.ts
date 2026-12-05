@@ -5,6 +5,10 @@ export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
     super(typeof detail === "string" ? detail : `Erreur ${status}`);
   }
+  get problems(): string[] {
+    const d = this.detail as { problems?: string[] } | null;
+    return d && Array.isArray(d.problems) ? d.problems : [];
+  }
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -26,7 +30,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
 export type Kind = "phase" | "jalon" | "tache";
 
-export interface Me { id: string; email: string; display_name: string; is_admin: boolean }
+export interface Me { id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean }
 export interface Project { id: string; code: string; title: string; status: Status; window_start: string | null }
 export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean }
 export interface PlanNode {
@@ -38,6 +42,18 @@ export interface Mapping {
   id: string; hostname: string; kind: string; subnet: string; old_ip: string; new_ip: string;
   status: "a_faire" | "bascule" | "valide" | "rollback"; issues: string[];
 }
+
+export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
+export interface Account {
+  id: string; email: string; display_name: string; is_admin: boolean; is_active: boolean;
+  must_change_password: boolean; locked_until: string | null; last_login_at: string | null;
+}
+export interface Member { user_id: string; email: string; display_name: string; role: ProjectRole }
+export interface Person { id: string; email: string; display_name: string }
+
+export const ROLE_LABEL: Record<ProjectRole, string> = {
+  chef_projet: "Chef de projet", technicien: "Technicien", lecteur: "Lecteur",
+};
 
 export const api = {
   async login(email: string, password: string, otp?: string) {
@@ -51,6 +67,25 @@ export const api = {
     return r.user;
   },
   logout: () => call<void>("POST", "/auth/logout"),
+  async changePassword(current_password: string, new_password: string) {
+    const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/password", { current_password, new_password });
+    csrf = r.csrf_token;
+    return r.user;
+  },
+  createProject: (body: { code: string; title: string }) => call<Project>("POST", "/projects", body),
+  accounts: () => call<Account[]>("GET", "/admin/users"),
+  createAccount: (body: { email: string; display_name: string; is_admin: boolean }) =>
+    call<{ user: Account; temporary_password: string }>("POST", "/admin/users", body),
+  updateAccount: (id: string, body: Partial<Pick<Account, "display_name" | "is_admin" | "is_active">>) =>
+    call<Account>("PATCH", `/admin/users/${id}`, body),
+  resetPassword: (id: string) =>
+    call<{ user: Account; temporary_password: string }>("POST", `/admin/users/${id}/reset-password`),
+  unlock: (id: string) => call<Account>("POST", `/admin/users/${id}/unlock`),
+  directory: () => call<Person[]>("GET", "/users"),
+  members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
+  setMember: (pid: string, user_id: string, role: ProjectRole) =>
+    call<Member[]>("PUT", `/projects/${pid}/members`, { user_id, role }),
+  removeMember: (pid: string, user_id: string) => call<Member[]>("DELETE", `/projects/${pid}/members/${user_id}`),
   projects: () => call<Project[]>("GET", "/projects"),
   nodes: (pid: string) => call<PlanNode[]>("GET", `/projects/${pid}/nodes`),
   addNode: (pid: string, body: { parent_id: string | null; kind: Kind; title: string }) =>

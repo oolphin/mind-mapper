@@ -7,9 +7,11 @@ Nous accusons réception sous 72 heures et vous tenons informé jusqu'à la corr
 ## Ce qui est déjà en place
 
 - Sessions côté serveur, cookie HttpOnly, Secure et SameSite=Strict, jeton CSRF sur toute écriture.
-- Mots de passe en argon2id, 12 caractères minimum, TOTP disponible, verrouillage après 5 échecs.
+- Mots de passe en argon2id : 12 caractères minimum, trois types de caractères, refus des mots de passe contenant l'identifiant. TOTP disponible, verrouillage après 5 échecs.
+- Tout compte créé ou réinitialisé reçoit un mot de passe provisoire affiché une seule fois. Tant qu'il n'est pas changé, l'API refuse toute autre action. Un changement ou une réinitialisation ferme les autres sessions du compte.
+- Gestion des comptes réservée aux administrateurs. Impossible de retirer ses propres droits ou de désactiver le dernier administrateur.
 - Droits vérifiés par l'API à chaque appel, par intervention (chef de projet, technicien, lecteur).
-- Un utilisateur non membre reçoit une 404 : l'existence d'une intervention n'est pas révélée.
+- Un utilisateur non membre reçoit une 404 : l'existence d'une intervention n'est pas révélée. Les administrateurs voient toutes les interventions, ce que le réglage `MM_ADMIN_SEES_ALL_PROJECTS=false` désactive.
 - Verrouillage optimiste (409 en cas de modification concurrente).
 - Journal d'audit sur les connexions et toutes les modifications.
 - En-têtes stricts (CSP, HSTS, X-Frame-Options, nosniff).

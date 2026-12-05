@@ -7,9 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..db import get_db
-from ..deps import client_ip, current_user, require
+from ..deps import admin_bypass, client_ip, current_user, require
 from ..models import Assignment, ChecklistItem, PlanNode, Project, ProjectMember, ProjectRole, User
-from ..schemas import ChecklistToggle, NodeIn, NodeOut, NodePatch, ProjectIn, ProjectOut
+from ..schemas import ChecklistToggle, MemberIn, MemberOut, NodeIn, NodeOut, NodePatch, ProjectIn, ProjectOut
 from ..security import Action
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 @router.get("", response_model=list[ProjectOut])
 async def list_projects(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     q = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.window_start)
-    if not user.is_admin:
+    if not admin_bypass(user):
         q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == user.id)
     return (await db.execute(q)).scalars().all()
 
@@ -164,3 +164,90 @@ async def toggle_item(
     await db.commit()
     await db.refresh(node)
     return node
+
+
+async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[MemberOut]:
+    res = await db.execute(
+        select(ProjectMember, User)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id == project_id)
+        .order_by(User.display_name)
+    )
+    return [MemberOut(user_id=u.id, email=u.email, display_name=u.display_name, role=m.role) for m, u in res.all()]
+
+
+async def _chefs(db: AsyncSession, project_id: uuid.UUID) -> int:
+    q = (
+        select(func.count())
+        .select_from(ProjectMember)
+        .where(ProjectMember.project_id == project_id, ProjectMember.role == ProjectRole.chef_projet)
+    )
+    return (await db.execute(q)).scalar_one()
+
+
+@router.get("/{project_id}/members", response_model=list[MemberOut])
+async def list_members(
+    project_id: uuid.UUID, _: User = Depends(require(Action.view)), db: AsyncSession = Depends(get_db)
+):
+    return await _members(db, project_id)
+
+
+@router.put("/{project_id}/members", response_model=list[MemberOut])
+async def upsert_member(
+    project_id: uuid.UUID,
+    body: MemberIn,
+    request: Request,
+    user: User = Depends(require(Action.manage_members)),
+    db: AsyncSession = Depends(get_db),
+):
+    target = await db.get(User, body.user_id)
+    if target is None or not target.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte introuvable ou désactivé")
+    member = await db.get(ProjectMember, (project_id, body.user_id))
+    before = member.role if member else None
+    if member and member.role == ProjectRole.chef_projet and body.role != ProjectRole.chef_projet:
+        if await _chefs(db, project_id) <= 1:
+            raise HTTPException(status.HTTP_409_CONFLICT, "L'intervention doit garder au moins un chef de projet")
+    if member:
+        member.role = body.role
+    else:
+        db.add(ProjectMember(project_id=project_id, user_id=body.user_id, role=body.role))
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="member_set",
+        object_type="project",
+        object_id=project_id,
+        before={"user": str(body.user_id), "role": before},
+        after={"user": str(body.user_id), "role": body.role},
+    )
+    await db.commit()
+    return await _members(db, project_id)
+
+
+@router.delete("/{project_id}/members/{user_id}", response_model=list[MemberOut])
+async def remove_member(
+    project_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.manage_members)),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await db.get(ProjectMember, (project_id, user_id))
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ce compte n'est pas membre")
+    if member.role == ProjectRole.chef_projet and await _chefs(db, project_id) <= 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "L'intervention doit garder au moins un chef de projet")
+    await db.delete(member)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="member_remove",
+        object_type="project",
+        object_id=project_id,
+        before={"user": str(user_id), "role": member.role},
+    )
+    await db.commit()
+    return await _members(db, project_id)

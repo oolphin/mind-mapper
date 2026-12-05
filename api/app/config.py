@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost:5173"]
     login_max_failures: int = 5
     login_lock_minutes: int = 15
+    # True (choix retenu) : un administrateur voit et gère toutes les interventions.
+    # False : il gère les comptes mais ne voit une intervention que s'il en est membre.
+    admin_sees_all_projects: bool = True
 
 
 @lru_cache

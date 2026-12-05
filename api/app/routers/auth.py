@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..config import get_settings
 from ..db import get_db
-from ..deps import _aware, client_ip, current_session, current_user
+from ..deps import _aware, client_ip, current_session, current_user_any
 from ..models import User, UserSession
-from ..schemas import LoginIn, LoginOut, MeOut
-from ..security import expiry, new_token, verify_password
+from ..schemas import LoginIn, LoginOut, MeOut, PasswordChange
+from ..security import expiry, hash_password, new_token, password_problems, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 GENERIC = "Identifiants invalides"
@@ -81,5 +81,36 @@ async def logout(response: Response, sess: UserSession = Depends(current_session
 
 
 @router.get("/me", response_model=LoginOut)
-async def me(sess: UserSession = Depends(current_session), user: User = Depends(current_user)):
+async def me(sess: UserSession = Depends(current_session), user: User = Depends(current_user_any)):
+    return LoginOut(user=MeOut.model_validate(user), csrf_token=sess.csrf_token)
+
+
+@router.post("/password", response_model=LoginOut)
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    sess: UserSession = Depends(current_session),
+    db: AsyncSession = Depends(get_db),
+):
+    """Changement par l'utilisateur lui-même. Obligatoire après un mot de passe provisoire."""
+    user = await db.get(User, sess.user_id)
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mot de passe actuel incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(422, {"problems": ["différent du mot de passe actuel"]})
+    problems = password_problems(body.new_password, user.email)
+    if problems:
+        raise HTTPException(422, {"problems": problems})
+
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    user.password_changed_at = datetime.now(UTC)
+    # Les autres sessions de ce compte sont fermées, celle-ci est conservée.
+    await db.execute(
+        delete(UserSession).where(UserSession.user_id == user.id, UserSession.token_hash != sess.token_hash)
+    )
+    await audit.record(
+        db, user_id=user.id, ip=client_ip(request), action="password_change", object_type="user", object_id=user.id
+    )
+    await db.commit()
     return LoginOut(user=MeOut.model_validate(user), csrf_token=sess.csrf_token)

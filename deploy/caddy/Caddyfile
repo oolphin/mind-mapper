@@ -1,12 +1,12 @@
-# Remplacez le nom par celui de votre serveur.
+# Modèle utilisé par install.sh : __SITE__ (nom et port) et __API_PORT__ sont remplacés à l'installation.
 # Réseau interne : gardez "tls internal" ou indiquez vos certificats :
 #   tls /etc/ssl/mind-mapper/fullchain.pem /etc/ssl/mind-mapper/privkey.pem
-mindmapper.exemple.fr {
+__SITE__ {
 	tls internal
 	encode zstd gzip
 
 	handle /api/* {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:__API_PORT__
 	}
 
 	handle {

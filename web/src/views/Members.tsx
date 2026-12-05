@@ -1,0 +1,74 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { api, ApiError, type ProjectRole, ROLE_LABEL } from "../api";
+
+export function Members({ projectId }: { projectId: string }) {
+  const qc = useQueryClient();
+  const key = ["members", projectId];
+  const members = useQuery({ queryKey: key, queryFn: () => api.members(projectId) });
+  const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
+  const [message, setMessage] = useState("");
+  const onError = (e: Error) =>
+    setMessage(e instanceof ApiError && e.status === 403 ? "Seul un chef de projet peut gérer les membres." : e.message);
+  const set = useMutation({
+    mutationFn: ({ id, role }: { id: string; role: ProjectRole }) => api.setMember(projectId, id, role),
+    onSuccess: (rows) => { qc.setQueryData(key, rows); setMessage(""); }, onError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.removeMember(projectId, id),
+    onSuccess: (rows) => qc.setQueryData(key, rows), onError,
+  });
+
+  if (members.isPending) return <p>Chargement des membres…</p>;
+  if (members.error) return <p className="err">{members.error.message}</p>;
+  const inside = new Set(members.data.map((m) => m.user_id));
+  const candidates = (people.data ?? []).filter((p) => !inside.has(p.id));
+
+  function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const id = String(f.get("user"));
+    if (id) set.mutate({ id, role: f.get("role") as ProjectRole });
+  }
+
+  return (
+    <section className="stackv">
+      <p className="note">Seuls les membres et les administrateurs voient cette intervention. Les autres comptes n'y ont pas accès.</p>
+      {message && <p className="err" role="alert">{message}</p>}
+      <div className="card scroll">
+        <table>
+          <thead><tr><th>Membre</th><th>Adresse</th><th>Rôle</th><th></th></tr></thead>
+          <tbody>
+            {members.data.map((m) => (
+              <tr key={m.user_id}>
+                <td>{m.display_name}</td><td className="mono">{m.email}</td>
+                <td>
+                  <select aria-label={`Rôle de ${m.display_name}`} value={m.role}
+                    onChange={(e) => set.mutate({ id: m.user_id, role: e.target.value as ProjectRole })}>
+                    {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                </td>
+                <td><button className="btn ghost sm" onClick={() => remove.mutate(m.user_id)}>Retirer</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <form className="card addform" onSubmit={add}>
+        <strong>Ajouter un membre</strong>
+        <label>Compte
+          <select name="user" defaultValue="">
+            <option value="" disabled>Choisir…</option>
+            {candidates.map((p) => <option key={p.id} value={p.id}>{p.display_name} · {p.email}</option>)}
+          </select>
+        </label>
+        <label>Rôle
+          <select name="role" defaultValue="technicien">
+            {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        <button className="btn" disabled={!candidates.length}>Ajouter</button>
+      </form>
+    </section>
+  );
+}

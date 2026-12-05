@@ -14,10 +14,43 @@ _ph = PasswordHasher()  # argon2id, paramètres par défaut recommandés par la 
 _DUMMY_HASH = _ph.hash(secrets.token_hex(16))
 
 
+_WEAK = {"motdepasse123", "password1234", "azertyuiop12", "123456789012", "administrateur"}
+
+
+def password_problems(password: str, email: str = "") -> list[str]:
+    """Règles de mot de passe, renvoyées en clair à l'utilisateur."""
+    problems = []
+    if len(password) < 12:
+        problems.append("au moins 12 caractères")
+    if len(password) > 256:
+        problems.append("256 caractères au maximum")
+    classes = sum(
+        [
+            any(c.islower() for c in password),
+            any(c.isupper() for c in password),
+            any(c.isdigit() for c in password),
+            any(not c.isalnum() for c in password),
+        ]
+    )
+    if classes < 3:
+        problems.append("au moins trois types de caractères parmi minuscules, majuscules, chiffres et symboles")
+    local = email.split("@")[0].lower()
+    if password.lower() in _WEAK or (len(local) >= 4 and local in password.lower()):
+        problems.append("trop facile à deviner")
+    return problems
+
+
 def hash_password(password: str) -> str:
     if len(password) < 12:
         raise ValueError("Le mot de passe doit faire au moins 12 caractères.")
     return _ph.hash(password)
+
+
+def temporary_password() -> str:
+    """Mot de passe provisoire lisible, à changer à la première connexion."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
+    core = "".join(secrets.choice(alphabet) for _ in range(16))
+    return f"{core[:4]}-{core[4:8]}-{core[8:12]}-{core[12:]}"
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:

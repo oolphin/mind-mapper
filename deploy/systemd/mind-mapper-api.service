@@ -11,7 +11,7 @@ WorkingDirectory=/opt/mind-mapper/api
 EnvironmentFile=/etc/mind-mapper/api.env
 ExecStartPre=/opt/mind-mapper/venv/bin/alembic upgrade head
 # Écoute uniquement en local : seul le reverse proxy est exposé.
-ExecStart=/opt/mind-mapper/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1
+ExecStart=/opt/mind-mapper/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${MM_API_PORT} --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=on-failure
 RestartSec=5
 

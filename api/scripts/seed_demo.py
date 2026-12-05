@@ -1,7 +1,8 @@
 """Données de démonstration pour un poste de développement. Ne jamais lancer en production.
 
-Crée les tables si besoin (sans Alembic), puis un projet « Re-IP du site de Lyon » et trois comptes :
-chef@demo.fr, tech@demo.fr et lecteur@demo.fr, tous avec le mot de passe passé en argument.
+Crée les tables si besoin (sans Alembic), puis un projet « Re-IP du site de Lyon » et quatre comptes :
+chef@demo.fr, tech@demo.fr, lecteur@demo.fr et admin@demo.fr (administrateur, non membre du projet),
+tous avec le mot de passe passé en argument.
 
     python -m scripts.seed_demo "un-mot-de-passe-long"
 """
@@ -62,14 +63,15 @@ async def main(password: str) -> None:
     async with SessionLocal() as db:
         users = {
             r: User(email=f"{r}@demo.fr", display_name=r.capitalize(), password_hash=hash_password(password))
-            for r in ("chef", "tech", "lecteur")
+            for r in ("chef", "tech", "lecteur", "admin")
         }
+        users["admin"].is_admin = True
         db.add_all(users.values())
         p = Project(code="LYO-REIP", title="Re-IP du site de Lyon")
         db.add(p)
         await db.flush()
         roles = {"chef": ProjectRole.chef_projet, "tech": ProjectRole.technicien, "lecteur": ProjectRole.lecteur}
-        db.add_all(ProjectMember(project_id=p.id, user_id=u.id, role=roles[r]) for r, u in users.items())
+        db.add_all(ProjectMember(project_id=p.id, user_id=users[r].id, role=role) for r, role in roles.items())
 
         root = PlanNode(
             project_id=p.id,

@@ -1,13 +1,28 @@
+import re
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from .models import AssetKind, IpStatus, NodeKind, NodeStatus
+from .models import AssetKind, IpStatus, NodeKind, NodeStatus, ProjectRole
+
+_EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+
+
+def _email(value: str) -> str:
+    """Identifiant de connexion au format adresse. Les domaines internes (.local, .lan, .test) sont acceptés."""
+    value = value.strip().lower()
+    if not _EMAIL.match(value) or ".." in value:
+        raise ValueError("adresse invalide")
+    return value
+
+
+Email = Annotated[str, AfterValidator(_email)]
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    email: Email
     password: str = Field(min_length=1, max_length=256)
     otp: str | None = Field(default=None, pattern=r"^\d{6}$")
 
@@ -18,6 +33,7 @@ class MeOut(BaseModel):
     email: str
     display_name: str
     is_admin: bool
+    must_change_password: bool
 
 
 class LoginOut(BaseModel):
@@ -110,3 +126,56 @@ class MappingOut(BaseModel):
 
 class IpStatusPatch(BaseModel):
     status: IpStatus
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class UserCreate(BaseModel):
+    email: Email
+    display_name: str = Field(min_length=2, max_length=120)
+    is_admin: bool = False
+
+
+class UserPatch(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=120)
+    is_admin: bool | None = None
+    is_active: bool | None = None
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    email: str
+    display_name: str
+    is_admin: bool
+    is_active: bool
+    must_change_password: bool
+    locked_until: datetime | None
+    last_login_at: datetime | None
+
+
+class UserWithPassword(BaseModel):
+    user: UserOut
+    temporary_password: str
+
+
+class DirectoryEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    email: str
+    display_name: str
+
+
+class MemberIn(BaseModel):
+    user_id: uuid.UUID
+    role: ProjectRole
+
+
+class MemberOut(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    display_name: str
+    role: ProjectRole

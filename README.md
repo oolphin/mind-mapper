@@ -11,7 +11,10 @@ Le détail des choix techniques est dans [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 Version 0.1 en cours. Ce qui fonctionne déjà :
 
 - connexion par compte local (argon2id, TOTP, verrouillage après échecs), session côté serveur et jeton CSRF ;
-- rôles par intervention : chef de projet, technicien, lecteur ;
+- mot de passe provisoire à changer obligatoirement à la première connexion, avec règles de robustesse ;
+- gestion des comptes par l'administrateur dans l'interface : création, désactivation, droits, réinitialisation, déverrouillage ;
+- chaque utilisateur ne voit que les interventions dont il est membre (les administrateurs les voient toutes) ;
+- gestion des membres et de leur rôle par le chef de projet : chef de projet, technicien, lecteur ;
 - arbre de travail, check-lists, attribution et verrouillage optimiste ;
 - plan de re-IP avec contrôle des doublons, des adresses hors plage, des passerelles et des adresses réseau ou broadcast ;
 - journal d'audit ;
@@ -40,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Ouvrez http://localhost:5173 et connectez-vous avec `chef@demo.fr`, `tech@demo.fr` ou `lecteur@demo.fr` et le mot de passe choisi. Comparez ce que chaque profil peut faire. La documentation de l'API est sur http://localhost:8000/api/docs, en mode développement uniquement.
+Ouvrez http://localhost:5173 et connectez-vous avec `chef@demo.fr`, `tech@demo.fr`, `lecteur@demo.fr` ou `admin@demo.fr` et le mot de passe choisi. Comparez ce que chaque profil peut faire. La documentation de l'API est sur http://localhost:8000/api/docs, en mode développement uniquement.
 
 Tests et contrôles :
 
@@ -62,15 +65,32 @@ Distributions prises en charge :
 
 ```bash
 git clone https://github.com/oolphin/mind-mapper.git && cd mind-mapper
-sudo ./deploy/install.sh mindmapper.votre-domaine.fr            # Caddy ou nginx selon la distribution
-sudo ./deploy/install.sh mindmapper.votre-domaine.fr --proxy nginx   # forcer nginx
+sudo ./deploy/install.sh
 ```
+
+Sans argument, le script pose quatre questions, avec une valeur par défaut pour chacune : le nom DNS du serveur, le port HTTPS (443), le port local de l'API (8000) et l'adresse du premier administrateur. Tout peut aussi se passer en ligne de commande, par exemple pour une installation sans écran :
+
+```bash
+sudo ./deploy/install.sh mindmapper.corp.local --port 8443 --api-port 9100 --proxy nginx --admin-email admin@corp.local --yes
+```
+
+| Option | Rôle | Défaut |
+|---|---|---|
+| `--port` | port HTTPS public | 443 |
+| `--api-port` | port de l'API, ouvert sur 127.0.0.1 uniquement | 8000 |
+| `--proxy` | `caddy` ou `nginx` | caddy, nginx sur RHEL |
+| `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
+| `--yes` | aucune question, valeurs par défaut pour le reste | |
+
+Le script vérifie que les ports sont libres. Si le port HTTPS n'est pas 443, il l'ajoute aussi à SELinux et à firewalld. Les ports choisis sont enregistrés dans `/etc/mind-mapper/api.env`, et une mise à jour les reprend sans qu'on ait à les repréciser.
+
+À la fin, le script affiche une seule fois le mot de passe provisoire du premier administrateur. À la première connexion, l'interface oblige à le remplacer. Les autres comptes se créent ensuite dans l'onglet Comptes, et chacun reçoit lui aussi un mot de passe provisoire à changer.
 
 Si la distribution fournit un Node.js trop ancien pour construire le front, le script télécharge la version LTS officielle sur nodejs.org et vérifie son empreinte SHA-256. Node ne sert qu'à la construction : il n'est pas utilisé en production.
 
-Chaque modification du dépôt déclenche une installation complète, lancée deux fois de suite, sur Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 9 et AlmaLinux 10. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
+Chaque modification du dépôt déclenche une installation complète, lancée deux fois de suite, sur Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. La CI vérifie aussi que le mot de passe provisoire impose bien un changement. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
 
-Le script installe les paquets, crée le compte de service `mindmapper` et la base avec un mot de passe aléatoire. Il écrit la configuration dans `/etc/mind-mapper/api.env`, applique les migrations, construit le front et active les services. Il affiche à la fin la commande qui crée le premier administrateur. On peut le relancer pour une mise à jour : il ne touche ni à la base ni à la configuration existante.
+Le script installe les paquets, crée le compte de service `mindmapper` et la base avec un mot de passe aléatoire. Il écrit la configuration dans `/etc/mind-mapper/api.env`, applique les migrations, construit le front et active les services. On peut le relancer pour une mise à jour : il ne touche ni à la base ni aux comptes.
 
 Ce qui est en place après l'installation :
 
@@ -78,7 +98,7 @@ Ce qui est en place après l'installation :
 |---|---|
 | Code et environnement Python | `/opt/mind-mapper` |
 | Configuration | `/etc/mind-mapper/api.env` (droits 640) |
-| Service API | `mind-mapper-api.service`, sur 127.0.0.1:8000 |
+| Service API | `mind-mapper-api.service`, sur 127.0.0.1 et le port choisi |
 | Sauvegarde | `mind-mapper-backup.timer`, chaque nuit vers `/var/backups/mind-mapper`, 14 jours gardés |
 | Reverse proxy | `/etc/caddy/Caddyfile`, ou `/etc/nginx/conf.d/mind-mapper.conf` avec nginx |
 | Journal d'audit | table en ajout seul, droits posés par `deploy/postgresql/02-audit.sql` |

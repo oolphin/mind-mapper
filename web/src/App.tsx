@@ -1,23 +1,35 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Project } from "./api";
+import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
+import { ChangePassword } from "./views/ChangePassword";
 import { Login } from "./views/Login";
+import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
+import { NewProject } from "./views/NewProject";
 
-type Tab = "carte" | "reip";
+type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: me.isSuccess });
+  const ready = me.isSuccess && !me.data.must_change_password;
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
   const [current, setCurrent] = useState<Project | null>(null);
   const [tab, setTab] = useState<Tab>("carte");
+  const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
 
   if (me.isPending) return <p className="pad">Chargement…</p>;
-  if (me.isError) return <Login onDone={() => qc.invalidateQueries({ queryKey: ["me"] })} />;
+  if (me.isError) return <Login onDone={reloadMe} />;
+  if (me.data.must_change_password) return <ChangePassword me={me.data} onDone={reloadMe} />;
 
-  const project = current ?? projects.data?.[0] ?? null;
+  const list = projects.data ?? [];
+  const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
+  const tabBtn = (t: Tab, label: string) => (
+    <button aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{label}</button>
+  );
+  const needsProject = tab === "carte" || tab === "reip" || tab === "membres";
 
   return (
     <div className="app">
@@ -26,25 +38,37 @@ export function App() {
           <div className="brand">Mind Mapper</div>
           <h1>{project?.title ?? "Aucune intervention"}</h1>
         </div>
-        {projects.data && projects.data.length > 1 && (
+        {list.length > 1 && (
           <select aria-label="Intervention" value={project?.id}
-            onChange={(e) => setCurrent(projects.data!.find((p) => p.id === e.target.value) ?? null)}>
-            {projects.data.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
+            onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
+            {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
           </select>
         )}
-        <span className="who">{me.data.display_name}</span>
+        <button className="who linkish" onClick={() => setTab("motdepasse")}>{me.data.display_name}</button>
         <button className="btn ghost" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
           Déconnexion
         </button>
       </header>
       <nav>
-        <button aria-current={tab === "carte" ? "page" : undefined} onClick={() => setTab("carte")}>Mind map</button>
-        <button aria-current={tab === "reip" ? "page" : undefined} onClick={() => setTab("reip")}>Plan de re-IP</button>
+        {tabBtn("carte", "Mind map")}
+        {tabBtn("reip", "Plan de re-IP")}
+        {tabBtn("membres", "Membres")}
+        {tabBtn("nouveau", "Nouvelle intervention")}
+        {me.data.is_admin && tabBtn("comptes", "Comptes")}
       </nav>
       <main>
-        {!project && <p>Vous n'êtes membre d'aucune intervention pour l'instant.</p>}
+        {needsProject && !project && (
+          <div className="stackv">
+            <p>Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.</p>
+            <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+          </div>
+        )}
         {project && tab === "carte" && <MindMap projectId={project.id} />}
         {project && tab === "reip" && <Addressing projectId={project.id} />}
+        {project && tab === "membres" && <Members projectId={project.id} />}
+        {tab === "nouveau" && <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />}
+        {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
+        {tab === "motdepasse" && <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />}
       </main>
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>

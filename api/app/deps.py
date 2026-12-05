@@ -32,8 +32,25 @@ async def current_session(request: Request, db: AsyncSession = Depends(get_db)) 
     return sess
 
 
-async def current_user(sess: UserSession = Depends(current_session)) -> User:
+async def current_user_any(sess: UserSession = Depends(current_session)) -> User:
+    """Utilisateur connecté, même s'il doit encore changer son mot de passe."""
     return sess.user
+
+
+async def current_user(user: User = Depends(current_user_any)) -> User:
+    if user.must_change_password:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "password_change_required")
+    return user
+
+
+async def require_admin(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Réservé aux administrateurs")
+    return user
+
+
+def admin_bypass(user: User) -> bool:
+    return user.is_admin and get_settings().admin_sees_all_projects
 
 
 def _aware(dt: datetime) -> datetime:
@@ -54,10 +71,11 @@ def require(action: Action):
         project_id: uuid.UUID, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
     ) -> User:
         role = await project_role(db, project_id, user)
-        if role is None and not user.is_admin:
+        bypass = admin_bypass(user)
+        if role is None and not bypass:
             # 404 plutôt que 403 : on ne révèle pas l'existence d'un projet aux non-membres
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable")
-        if not is_allowed(role, action, is_admin=user.is_admin):
+        if not is_allowed(role, action, is_admin=bypass):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Action non autorisée pour ce rôle")
         return user
 

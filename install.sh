@@ -47,24 +47,64 @@ die() { printf 'Erreur : %s\n' "$*" >&2; exit 1; }
 # Fabrication du fichier autonome (depuis le dépôt uniquement)
 # =============================================================================
 
+# Node.js n'est utile que pour construire l'interface quand le script est lancé
+# depuis le dépôt. On prend celui du système s'il convient (Vite demande 20.19+
+# ou 22.12+), sinon une version officielle est téléchargée dans un dossier
+# temporaire, vérifiée par son empreinte, puis effacée en fin d'installation.
+node_ok() {
+  command -v node >/dev/null && command -v npm >/dev/null && node -e '
+    const [a, b] = process.versions.node.split(".").map(Number);
+    process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a >= 23 ? 0 : 1);' 2>/dev/null
+}
+ensure_node() {
+  local dest=$1 arch mirror file
+  node_ok && return 0
+  case "$(uname -m)" in
+    x86_64) arch=x64 ;;
+    aarch64) arch=arm64 ;;
+    *) die "architecture $(uname -m) non prise en charge pour Node.js : utilisez le fichier autonome" ;;
+  esac
+  mirror="${MM_NODE_MIRROR:-https://nodejs.org/dist/latest-v22.x}"
+  log "Téléchargement de Node.js 22 (temporaire, pour construire l'interface)"
+  curl -fsSL "$mirror/SHASUMS256.txt" -o "$dest/SHASUMS256.txt" || die "impossible de joindre $mirror"
+  file="$(grep -oE "node-v[0-9.]+-linux-$arch\.tar\.gz" "$dest/SHASUMS256.txt" | head -1)"
+  [[ -n $file ]] || die "archive Node.js introuvable sur $mirror"
+  curl -fsSL "$mirror/$file" -o "$dest/$file" || die "téléchargement de $file impossible"
+  (cd "$dest" && grep " $file\$" SHASUMS256.txt | sha256sum -c --quiet -) || die "empreinte de $file incorrecte"
+  mkdir -p "$dest/node"
+  tar -xzf "$dest/$file" -C "$dest/node" --strip-components=1
+  export PATH="$dest/node/bin:$PATH"
+  node_ok || die "Node.js téléchargé inutilisable"
+}
+
+# Construit l'interface dans une copie temporaire, pour ne laisser ni
+# node_modules ni fichiers appartenant à root dans le dépôt.
+build_web() {
+  local repo=$1 dest=$2
+  ensure_node "$dest"
+  log "Construction de l'interface (Node $(node --version))"
+  mkdir -p "$dest/web"
+  tar -C "$repo/web" --exclude ./node_modules --exclude ./dist -cf - . | tar -C "$dest/web" -xf -
+  (cd "$dest/web" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent) \
+    || die "la construction de l'interface a échoué"
+}
+
 bundle() {
   local out="$1" repo version stage
   repo="$(dirname "$SELF")"
   [[ -d $repo/api && -d $repo/web ]] || die "--bundle se lance depuis la racine du dépôt"
-  command -v node >/dev/null || die "Node.js est nécessaire pour construire l'interface"
   version="$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d)"
   stage="$(mktemp -d)"
   trap 'rm -rf "$stage"' RETURN
 
-  log "Construction de l'interface"
-  (cd "$repo/web" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent)
+  build_web "$repo" "$stage"
 
   log "Assemblage de $out (version $version)"
   mkdir -p "$stage/app/web"
   mkdir -p "$stage/app/api"
   tar -C "$repo/api" --exclude '.venv' --exclude '__pycache__' --exclude '*.egg-info' --exclude '.pytest_cache' \
     --exclude '.ruff_cache' --exclude './tests' --exclude '*.db' -cf - . | tar -C "$stage/app/api" -xf -
-  cp -r "$repo/web/dist" "$stage/app/web/dist"
+  cp -r "$stage/web/dist" "$stage/app/web/dist"
   mkdir -p "$(dirname "$out")"
   {
     sed "s/^BUNDLE_VERSION=\"dev\"$/BUNDLE_VERSION=\"$version\"/" "$SELF" | sed "/^$PAYLOAD_MARK\$/,\$d"
@@ -206,9 +246,13 @@ if grep -q "^$PAYLOAD_MARK\$" "$SELF"; then
   tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
   SRC="$WORK"
 else
-  # Lancement depuis le dépôt, pratique en développement : l'interface doit déjà être construite.
-  SRC="$(dirname "$SELF")"
-  [[ -f $SRC/web/dist/index.html ]] || die "interface non construite : lancez « cd web && npm run build » ou utilisez le fichier autonome"
+  # Lancement depuis le dépôt : l'interface est construite ici même, rien à faire à la main.
+  REPO="$(dirname "$SELF")"
+  [[ -d $REPO/api && -d $REPO/web ]] || die "fichier incomplet : ni contenu embarqué ni dépôt à côté du script"
+  build_web "$REPO" "$WORK"
+  mkdir -p "$WORK/api"
+  tar -C "$REPO/api" --exclude ./.venv --exclude ./tests --exclude '__pycache__' --exclude '*.db' -cf - . | tar -C "$WORK/api" -xf -
+  SRC="$WORK"
 fi
 [[ -f $SRC/api/pyproject.toml && -f $SRC/web/dist/index.html ]] || die "contenu de l'application introuvable"
 

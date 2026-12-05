@@ -55,7 +55,12 @@ cd api && pytest -q && ruff check . && bandit -q -r app
 
 L'installation tient dans un seul fichier, `mind-mapper-install.sh`. Il contient le code de l'API, l'interface déjà construite et toutes les configurations. Il n'y a rien d'autre à copier, et le serveur n'a besoin ni de Node.js ni d'un accès au dépôt GitHub privé. Il lui faut seulement un accès aux dépôts de paquets de la distribution et à PyPI.
 
-**Récupérer le fichier.** À chaque version publiée (tag `v*`), il est joint à la page Releases du dépôt avec son empreinte SHA-256. Pour une version de travail, il est disponible dans les artefacts de chaque exécution de la CI. On peut aussi le fabriquer soi-même depuis le dépôt :
+**Récupérer le fichier.** Deux façons, au choix, qui font exactement la même installation :
+
+- Le fichier autonome `mind-mapper-install.sh`. Il est joint à chaque version publiée (tag `v*`) sur la page Releases, avec son empreinte SHA-256, et il est disponible dans les artefacts de chaque exécution de la CI. C'est la solution à préférer pour un serveur : il n'a besoin ni de Node.js ni du dépôt.
+- Le script `install.sh` d'un clone du dépôt, lancé tel quel avec `sudo bash install.sh`. Il construit l'interface lui-même dans un dossier temporaire. Si le système n'a pas de Node.js assez récent, il télécharge Node 22 depuis nodejs.org, vérifie son empreinte et l'efface à la fin. Il faut donc en plus un accès à nodejs.org et au registre npm.
+
+Pour fabriquer soi-même le fichier autonome depuis le dépôt :
 
 ```bash
 ./install.sh --bundle dist/mind-mapper-install.sh
@@ -104,10 +109,10 @@ Distributions prises en charge :
 | Distribution | Paquets | Reverse proxy par défaut | Particularités gérées |
 |---|---|---|---|
 | Debian 13, Ubuntu 24.04 | apt | Caddy | aucune |
-| Fedora (version courante) | dnf | Caddy | initialisation PostgreSQL, SELinux, firewalld |
+| Fedora 44 et suivantes | dnf | Caddy | initialisation PostgreSQL, SELinux, firewalld |
 | RHEL 9 et 10, AlmaLinux, Rocky Linux | dnf | nginx | PostgreSQL 16 et Python 3.12 via AppStream sur la 9, authentification scram, SELinux, firewalld, certificat provisoire |
 
-Chaque modification du dépôt fabrique le fichier, puis l'installe seul, deux fois de suite, sur des machines vierges : Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
+Chaque modification du dépôt fabrique le fichier, puis l'installe seul, deux fois de suite, sur des machines vierges : Debian 13, Ubuntu 24.04, Fedora 44 et la dernière Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. Un test lance aussi `install.sh` directement depuis un clone, sans rien construire avant. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
 
 Après l'installation :
 

@@ -1,0 +1,545 @@
+#!/usr/bin/env bash
+# Mind Mapper - installation complète en un seul fichier.
+# (c) 2026 Guy SOW / LAB-INF0 - contact@thetekitpro.fr
+#
+# Ce fichier contient tout : le code de l'API, l'interface déjà construite et toutes les
+# configurations. Copiez-le seul sur le serveur, puis lancez-le en root :
+#
+#   sudo bash mind-mapper-install.sh                  questions posées à l'écran
+#   sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --yes
+#
+# Distributions prises en charge :
+#   Debian 13, Ubuntu 24.04 et plus                       apt, Caddy par défaut
+#   Fedora (version courante)                             dnf, Caddy par défaut
+#   RHEL 9 et 10, AlmaLinux, Rocky Linux, CentOS Stream   dnf, nginx par défaut
+#
+# Options :
+#   --port N           port HTTPS public (défaut 443)
+#   --api-port N       port local de l'API, sur 127.0.0.1 (défaut 8000)
+#   --proxy NOM        caddy ou nginx (mémorisé pour les mises à jour)
+#   --admin-email A    identifiant du premier administrateur (défaut admin@<nom du serveur>)
+#   --yes              aucune question : valeurs par défaut pour ce qui n'est pas précisé
+#   --version          affiche la version embarquée
+#
+# Ce que fait le script : paquets système, PostgreSQL, compte de service, code de l'API et
+# environnement Python, migrations, premier administrateur avec un mot de passe provisoire
+# (affiché une seule fois et à changer à la première connexion), interface, service systemd
+# durci, reverse proxy HTTPS, sauvegarde quotidienne, SELinux et firewalld.
+#
+# Relancer une version plus récente du fichier met l'application à jour sans toucher à la base,
+# aux comptes ni aux réglages (ports et proxy sont mémorisés dans /etc/mind-mapper/api.env).
+#
+# Pour les développeurs, depuis le dépôt : ./install.sh --bundle dist/mind-mapper-install.sh
+# fabrique ce fichier (Node.js est alors nécessaire pour construire l'interface).
+set -euo pipefail
+
+BUNDLE_VERSION="dev"
+PREFIX=/opt/mind-mapper
+ETC=/etc/mind-mapper
+ENV_FILE="$ETC/api.env"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+PAYLOAD_MARK="__MIND_MAPPER_PAYLOAD__"
+
+log() { printf '\n== %s\n' "$*"; }
+die() { printf 'Erreur : %s\n' "$*" >&2; exit 1; }
+
+# =============================================================================
+# Fabrication du fichier autonome (depuis le dépôt uniquement)
+# =============================================================================
+
+bundle() {
+  local out="$1" repo version stage
+  repo="$(dirname "$SELF")"
+  [[ -d $repo/api && -d $repo/web ]] || die "--bundle se lance depuis la racine du dépôt"
+  command -v node >/dev/null || die "Node.js est nécessaire pour construire l'interface"
+  version="$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d)"
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' RETURN
+
+  log "Construction de l'interface"
+  (cd "$repo/web" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent)
+
+  log "Assemblage de $out (version $version)"
+  mkdir -p "$stage/app/web"
+  mkdir -p "$stage/app/api"
+  tar -C "$repo/api" --exclude '.venv' --exclude '__pycache__' --exclude '*.egg-info' --exclude '.pytest_cache' \
+    --exclude '.ruff_cache' --exclude './tests' --exclude '*.db' -cf - . | tar -C "$stage/app/api" -xf -
+  cp -r "$repo/web/dist" "$stage/app/web/dist"
+  mkdir -p "$(dirname "$out")"
+  {
+    sed "s/^BUNDLE_VERSION=\"dev\"$/BUNDLE_VERSION=\"$version\"/" "$SELF" | sed "/^$PAYLOAD_MARK\$/,\$d"
+    echo "$PAYLOAD_MARK"
+    tar -C "$stage/app" --owner=0 --group=0 --numeric-owner -czf - . | base64 -w 76
+  } > "$out"
+  chmod 755 "$out"
+  ( cd "$(dirname "$out")" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
+  echo "Fichier prêt : $out ($(du -h "$out" | cut -f1)), empreinte dans $out.sha256"
+}
+
+# =============================================================================
+# Options
+# =============================================================================
+
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
+    --version) echo "Mind Mapper $BUNDLE_VERSION"; exit 0 ;;
+    --port) PORT="${2:-}"; shift 2 ;;
+    --api-port) API_PORT="${2:-}"; shift 2 ;;
+    --proxy) PROXY="${2:-}"; shift 2 ;;
+    --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
+    --yes|-y) ASSUME_YES=1; shift ;;
+    -h|--help) sed -n '2,35p' "$SELF"; exit 0 ;;
+    -*) die "option inconnue : $1" ;;
+    *) DOMAIN="$1"; shift ;;
+  esac
+done
+[[ $EUID -eq 0 ]] || die "le script doit être lancé en root (sudo bash $0)."
+
+# =============================================================================
+# Paramètres
+# =============================================================================
+
+saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; return 0; }
+[[ -z $PORT ]] && PORT="$(saved MM_PUBLIC_PORT)"
+[[ -z $API_PORT ]] && API_PORT="$(saved MM_API_PORT)"
+[[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
+
+ask() {  # ask VARIABLE "question" défaut
+  local var=$1 question=$2 default=$3 answer
+  [[ -n ${!var} ]] && return 0
+  if [[ $ASSUME_YES == 0 && -t 0 ]]; then
+    read -r -p "$question [$default] : " answer
+    printf -v "$var" '%s' "${answer:-$default}"
+  else
+    printf -v "$var" '%s' "$default"
+  fi
+}
+
+echo "Mind Mapper $BUNDLE_VERSION - installation"
+ask DOMAIN "Nom DNS du serveur" "$(hostname -f 2>/dev/null || hostname)"
+[[ $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]] || die "nom de domaine invalide : $DOMAIN"
+ask PORT "Port HTTPS public" 443
+ask API_PORT "Port local de l'API (127.0.0.1)" 8000
+ask ADMIN_EMAIL "Identifiant du premier administrateur" "admin@$DOMAIN"
+
+valid_port() { [[ $1 =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 )); }
+valid_port "$PORT" || die "port HTTPS invalide : $PORT"
+valid_port "$API_PORT" || die "port de l'API invalide : $API_PORT"
+[[ $PORT != "$API_PORT" ]] || die "le port HTTPS et le port de l'API doivent être différents"
+[[ $PORT != 80 ]] || die "le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS"
+[[ $ADMIN_EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || die "identifiant invalide : $ADMIN_EMAIL"
+
+if [[ $PORT == 443 ]]; then PUBLIC_URL="https://$DOMAIN"; else PUBLIC_URL="https://$DOMAIN:$PORT"; fi
+
+# =============================================================================
+# Distribution
+# =============================================================================
+
+# shellcheck source=/dev/null
+. /etc/os-release
+FAMILY=""
+case " ${ID} ${ID_LIKE:-} " in
+  *" debian "*|*" ubuntu "*) FAMILY=debian ;;
+  *" fedora "*) [[ $ID == fedora ]] && FAMILY=fedora || FAMILY=rhel ;;
+  *" rhel "*|*" centos "*) FAMILY=rhel ;;
+esac
+[[ -n $FAMILY ]] || die "distribution non prise en charge : ${PRETTY_NAME:-$ID}"
+RHEL_MAJOR="${VERSION_ID%%.*}"
+
+if [[ -z $PROXY ]]; then
+  # Caddy n'est pas dans les dépôts officiels RHEL : nginx y est le choix naturel.
+  [[ $FAMILY == rhel ]] && PROXY=nginx || PROXY=caddy
+fi
+[[ $PROXY == caddy || $PROXY == nginx ]] || die "--proxy accepte caddy ou nginx"
+[[ $FAMILY == rhel && $PROXY == caddy ]] && die "Caddy n'est pas disponible dans les dépôts RHEL, utilisez --proxy nginx"
+
+log "Système : ${PRETTY_NAME:-$ID}, proxy : $PROXY, HTTPS : $PORT, API : 127.0.0.1:$API_PORT"
+
+# =============================================================================
+# Paquets
+# =============================================================================
+
+if [[ $FAMILY == debian ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q
+  apt-get install -y -q python3 python3-venv postgresql "$PROXY" rsync openssl curl ca-certificates iproute2 tar gzip
+else
+  if [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
+    # RHEL 9 livre PostgreSQL 13 et Python 3.9 par défaut : on prend les versions récentes d'AppStream.
+    dnf -y -q module reset postgresql >/dev/null
+    dnf -y -q module enable postgresql:16
+    PKGS="python3.12"
+  else
+    PKGS="python3"
+  fi
+  # curl-minimal, présent sur les images RHEL, entre en conflit avec le paquet curl : on garde celui en place.
+  command -v curl >/dev/null || PKGS="$PKGS curl"
+  # shellcheck disable=SC2086
+  dnf -y -q install $PKGS postgresql-server postgresql "$PROXY" rsync openssl iproute tar gzip policycoreutils-python-utils
+fi
+
+port_owner() { ss -Hltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1; }
+owner="$(port_owner "$PORT")"
+[[ -z $owner || $owner == caddy || $owner == nginx ]] || die "le port $PORT est déjà utilisé par $owner"
+owner="$(port_owner "$API_PORT")"
+[[ -z $owner || $owner == uvicorn || $owner == python* ]] || die "le port $API_PORT est déjà utilisé par $owner"
+
+PYTHON=""
+for candidate in python3.14 python3.13 python3.12 python3; do
+  if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+    PYTHON="$(command -v "$candidate")"; break
+  fi
+done
+[[ -n $PYTHON ]] || die "Python 3.12 ou plus est introuvable."
+
+# =============================================================================
+# Code embarqué
+# =============================================================================
+
+WORK="$(mktemp -d /var/tmp/mind-mapper-install.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+if grep -q "^$PAYLOAD_MARK\$" "$SELF"; then
+  line="$(grep -n "^$PAYLOAD_MARK\$" "$SELF" | tail -1 | cut -d: -f1)"
+  tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
+  SRC="$WORK"
+else
+  # Lancement depuis le dépôt, pratique en développement : l'interface doit déjà être construite.
+  SRC="$(dirname "$SELF")"
+  [[ -f $SRC/web/dist/index.html ]] || die "interface non construite : lancez « cd web && npm run build » ou utilisez le fichier autonome"
+fi
+[[ -f $SRC/api/pyproject.toml && -f $SRC/web/dist/index.html ]] || die "contenu de l'application introuvable"
+
+# =============================================================================
+# Compte de service, dossiers, PostgreSQL
+# =============================================================================
+
+id mindmapper >/dev/null 2>&1 || useradd --system --home-dir "$PREFIX" --no-create-home --shell /usr/sbin/nologin mindmapper
+install -d -m 755 "$PREFIX"
+install -d -o mindmapper -g mindmapper -m 750 /var/lib/mind-mapper
+install -d -o postgres -g postgres -m 700 /var/backups/mind-mapper
+install -d -o root -g mindmapper -m 750 "$ETC"
+
+if [[ $FAMILY != debian ]]; then
+  PGDATA=/var/lib/pgsql/data
+  if [[ ! -f $PGDATA/PG_VERSION ]]; then
+    log "Initialisation de PostgreSQL"
+    postgresql-setup --initdb
+    # Connexions TCP locales par mot de passe (scram) au lieu d'ident, attendu par l'application.
+    sed -ri 's/^(host\s+all\s+all\s+(127\.0\.0\.1\/32|::1\/128)\s+)ident/\1scram-sha-256/' "$PGDATA/pg_hba.conf"
+  fi
+fi
+systemctl enable --now postgresql
+for _ in $(seq 1 30); do runuser -u postgres -- psql -tAc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+
+psql_admin() { (cd / && runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 "$@"); }
+
+FIRST_INSTALL=0
+if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='mindmapper'" | grep -q 1; then
+  log "Création de la base"
+  DBPWD="$(openssl rand -hex 24)"
+  psql_admin -v pwd="'$DBPWD'" <<'SQL'
+CREATE ROLE mindmapper LOGIN PASSWORD :pwd;
+CREATE DATABASE mindmapper OWNER mindmapper ENCODING 'UTF8' TEMPLATE template0;
+REVOKE ALL ON DATABASE mindmapper FROM PUBLIC;
+\connect mindmapper
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL
+  cat > "$ENV_FILE" <<EOF
+# Configuration de Mind Mapper. Propriétaire root, groupe mindmapper, droits 640.
+MM_ENV=prod
+MM_DATABASE_URL=postgresql+asyncpg://mindmapper:$DBPWD@127.0.0.1:5432/mindmapper
+MM_COOKIE_SECURE=true
+MM_SESSION_TTL_HOURS=10
+# true : les administrateurs voient toutes les interventions. false : seulement celles dont ils sont membres.
+MM_ADMIN_SEES_ALL_PROJECTS=true
+EOF
+  FIRST_INSTALL=1
+fi
+[[ -f $ENV_FILE ]] || die "$ENV_FILE est absent alors que la base existe déjà : impossible de retrouver le mot de passe de la base."
+
+setenv() {  # met à jour ou ajoute une variable dans api.env
+  local tmp
+  tmp="$(mktemp)"
+  grep -v "^$1=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+}
+setenv MM_PUBLIC_PORT "$PORT"
+setenv MM_API_PORT "$API_PORT"
+setenv MM_PROXY "$PROXY"
+setenv MM_ALLOWED_ORIGINS "'[\"$PUBLIC_URL\"]'"
+chown root:mindmapper "$ENV_FILE"
+chmod 640 "$ENV_FILE"
+
+# =============================================================================
+# Application
+# =============================================================================
+
+log "Installation de l'API ($($PYTHON --version))"
+rsync -a --delete "$SRC/api/" "$PREFIX/api/"
+[[ -x $PREFIX/venv/bin/python ]] || "$PYTHON" -m venv "$PREFIX/venv"
+"$PREFIX/venv/bin/pip" install -q --upgrade pip
+"$PREFIX/venv/bin/pip" install -q "$PREFIX/api"
+rm -rf "$PREFIX"/api/*.egg-info "$PREFIX"/api/build
+
+# shellcheck source=/dev/null
+with_env() { (cd "$PREFIX/api" && set -a && . "$ENV_FILE" && set +a && "$@"); }
+with_env "$PREFIX/venv/bin/alembic" upgrade head
+
+if [[ $FIRST_INSTALL == 1 ]]; then
+  # Journal d'audit en ajout seul : l'application peut écrire, pas modifier ni effacer.
+  psql_admin <<'SQL'
+\connect mindmapper
+ALTER TABLE audit_log OWNER TO postgres;
+GRANT SELECT, INSERT ON audit_log TO mindmapper;
+GRANT USAGE ON SEQUENCE audit_log_id_seq TO mindmapper;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM mindmapper;
+SQL
+fi
+
+ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "$ADMIN_EMAIL" "Administrateur")"
+ADMIN_TEMP="$(sed -n 's/^ADMIN_TEMP_PASSWORD=//p' <<<"$ADMIN_OUT")"
+
+log "Installation de l'interface"
+install -d "$PREFIX/web"
+rsync -a --delete "$SRC/web/dist/" "$PREFIX/web/dist/"
+echo "$BUNDLE_VERSION" > "$PREFIX/VERSION"
+
+chown -R root:mindmapper "$PREFIX"
+chmod -R u=rwX,g=rX,o= "$PREFIX"
+chmod o+x "$PREFIX" "$PREFIX/web"
+chmod -R o+rX "$PREFIX/web/dist"
+
+# =============================================================================
+# Services systemd
+# =============================================================================
+
+log "Services systemd"
+cat > /etc/systemd/system/mind-mapper-api.service <<'EOF'
+[Unit]
+Description=Mind Mapper - API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=mindmapper
+Group=mindmapper
+WorkingDirectory=/opt/mind-mapper/api
+EnvironmentFile=/etc/mind-mapper/api.env
+ExecStartPre=/opt/mind-mapper/venv/bin/alembic upgrade head
+# Écoute uniquement en local : seul le reverse proxy est exposé.
+ExecStart=/opt/mind-mapper/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${MM_API_PORT} --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+ReadWritePaths=/var/lib/mind-mapper
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > /etc/systemd/system/mind-mapper-backup.service <<'EOF'
+[Unit]
+Description=Mind Mapper - sauvegarde de la base
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+UMask=0077
+ExecStart=/bin/sh -c 'pg_dump --format=custom mindmapper > /var/backups/mind-mapper/mindmapper-$(date +%%Y%%m%%d-%%H%%M).dump'
+ExecStartPost=/usr/bin/find /var/backups/mind-mapper -name "mindmapper-*.dump" -mtime +14 -delete
+EOF
+
+cat > /etc/systemd/system/mind-mapper-backup.timer <<'EOF'
+[Unit]
+Description=Mind Mapper - sauvegarde quotidienne
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# =============================================================================
+# Reverse proxy HTTPS
+# =============================================================================
+
+CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+log "Configuration de $PROXY"
+if [[ $PROXY == caddy ]]; then
+  if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
+  install -d -o caddy -g caddy /var/log/caddy
+  cat > /etc/caddy/Caddyfile <<EOF
+# Généré par l'installation de Mind Mapper.
+# Réseau interne : "tls internal". Pour vos certificats :
+#   tls /etc/ssl/mind-mapper/fullchain.pem /etc/ssl/mind-mapper/privkey.pem
+$SITE {
+	tls internal
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:$API_PORT
+	}
+
+	handle {
+		root * $PREFIX/web/dist
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		Content-Security-Policy "$CSP"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/mind-mapper.log
+		format json
+	}
+}
+EOF
+else
+  CERT_DIR=/etc/ssl/mind-mapper
+  install -d -m 755 "$CERT_DIR"
+  if [[ ! -f $CERT_DIR/fullchain.pem ]]; then
+    # Certificat autosigné provisoire : à remplacer par un certificat de votre PKI.
+    openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$DOMAIN" \
+      -addext "subjectAltName=DNS:$DOMAIN" \
+      -keyout "$CERT_DIR/privkey.pem" -out "$CERT_DIR/fullchain.pem" 2>/dev/null
+    chmod 600 "$CERT_DIR/privkey.pem"
+  fi
+  {
+    echo "# Généré par l'installation de Mind Mapper."
+    if [[ $PORT == 443 ]]; then
+      cat <<EOF
+server {
+    listen 80;
+    server_name $DOMAIN;
+    return 301 https://\$host\$request_uri;
+}
+EOF
+    fi
+    cat <<EOF
+server {
+    listen $PORT ssl http2;
+    server_name $DOMAIN;
+
+    ssl_certificate     $CERT_DIR/fullchain.pem;
+    ssl_certificate_key $CERT_DIR/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    server_tokens off;
+    client_max_body_size 50m;
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    add_header Content-Security-Policy "$CSP" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    root $PREFIX/web/dist;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:$API_PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+        try_files \$uri /index.html;
+    }
+}
+EOF
+  } > /etc/nginx/conf.d/mind-mapper.conf
+  if [[ -L /etc/nginx/sites-enabled/default ]]; then rm -f /etc/nginx/sites-enabled/default; fi
+  nginx -t -q
+fi
+
+# =============================================================================
+# SELinux et pare-feu
+# =============================================================================
+
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  log "SELinux"
+  setsebool -P httpd_can_network_connect 1
+  semanage fcontext -a -t httpd_sys_content_t "$PREFIX/web/dist(/.*)?" 2>/dev/null \
+    || semanage fcontext -m -t httpd_sys_content_t "$PREFIX/web/dist(/.*)?"
+  restorecon -R "$PREFIX/web/dist"
+  if [[ $PORT != 443 ]]; then
+    semanage port -a -t http_port_t -p tcp "$PORT" 2>/dev/null || semanage port -m -t http_port_t -p tcp "$PORT"
+  fi
+fi
+
+if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+  log "firewalld"
+  if [[ $PORT == 443 ]]; then
+    firewall-cmd -q --permanent --add-service=http --add-service=https
+  else
+    firewall-cmd -q --permanent --add-port="$PORT/tcp"
+  fi
+  firewall-cmd -q --reload
+fi
+
+# =============================================================================
+# Démarrage
+# =============================================================================
+
+systemctl daemon-reload
+systemctl enable --now mind-mapper-backup.timer
+systemctl enable mind-mapper-api.service
+systemctl restart mind-mapper-api.service
+# Si l'on change de reverse proxy lors d'une mise à jour, l'ancien est arrêté pour libérer le port.
+OTHER_PROXY=caddy; [[ $PROXY == caddy ]] && OTHER_PROXY=nginx
+if systemctl is-enabled -q "$OTHER_PROXY" 2>/dev/null; then systemctl disable --now "$OTHER_PROXY"; fi
+systemctl enable "$PROXY"
+systemctl restart "$PROXY"
+
+for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done
+curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null || die "l'API ne répond pas, voir : journalctl -u mind-mapper-api"
+
+echo
+echo "Mind Mapper $BUNDLE_VERSION est installé : $PUBLIC_URL"
+if [[ -n $ADMIN_TEMP ]]; then
+  printf '\n  Premier administrateur\n'
+  printf '    Identifiant  : %s\n' "$ADMIN_EMAIL"
+  printf '    Mot de passe : %s   (provisoire, affiché une seule fois)\n\n' "$ADMIN_TEMP"
+  printf '  Il devra être changé dès la première connexion.\n'
+  printf "  Les autres comptes se créent ensuite dans l'onglet Comptes de l'interface.\n"
+fi
+exit 0

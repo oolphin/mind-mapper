@@ -74,6 +74,7 @@ Tout en TypeScript (Next.js ou NestJS + Prisma) reste tout à fait viable. On ga
 
 ```
 mind-mapper/
+├── install.sh              installation complète en un seul fichier autonome
 ├── api/                    FastAPI
 │   ├── auth/               OIDC, sessions, MFA, comptes locaux
 │   ├── projects/           interventions, sites, clients
@@ -86,7 +87,6 @@ mind-mapper/
 │   └── integrations/       NetBox, notifications mail et Teams
 ├── web/                    React + Vite
 ├── worker/                 tâches de fond (arq)
-├── deploy/                 install.sh, services systemd, Caddy, nginx, PostgreSQL, sauvegardes
 └── docs/
 ```
 

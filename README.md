@@ -51,27 +51,27 @@ Tests et contrôles :
 cd api && pytest -q && ruff check . && bandit -q -r app
 ```
 
-## Déployer
+## Installer sur un serveur
 
-L'installation est native, sans conteneur : PostgreSQL sur l'hôte, l'API comme service systemd durci qui n'écoute qu'en local, et Caddy (ou nginx) en frontal HTTPS qui sert aussi le front.
+L'installation tient dans un seul fichier, `mind-mapper-install.sh`. Il contient le code de l'API, l'interface déjà construite et toutes les configurations. Il n'y a rien d'autre à copier, et le serveur n'a besoin ni de Node.js ni d'un accès au dépôt GitHub privé. Il lui faut seulement un accès aux dépôts de paquets de la distribution et à PyPI.
 
-Distributions prises en charge :
-
-| Distribution | Paquets | Reverse proxy par défaut | Particularités gérées par le script |
-|---|---|---|---|
-| Debian 13, Ubuntu 24.04 | apt | Caddy | aucune |
-| Fedora (version courante) | dnf | Caddy | initialisation PostgreSQL, SELinux, firewalld |
-| RHEL 9 et 10, AlmaLinux, Rocky Linux | dnf | nginx | flux AppStream PostgreSQL 16 et Python 3.12 sur la 9, initialisation PostgreSQL, authentification scram au lieu d'ident, SELinux, firewalld, certificat autosigné provisoire |
+**Récupérer le fichier.** À chaque version publiée (tag `v*`), il est joint à la page Releases du dépôt avec son empreinte SHA-256. Pour une version de travail, il est disponible dans les artefacts de chaque exécution de la CI. On peut aussi le fabriquer soi-même depuis le dépôt :
 
 ```bash
-git clone https://github.com/oolphin/mind-mapper.git && cd mind-mapper
-sudo ./deploy/install.sh
+./install.sh --bundle dist/mind-mapper-install.sh
 ```
 
-Sans argument, le script pose quatre questions, avec une valeur par défaut pour chacune : le nom DNS du serveur, le port HTTPS (443), le port local de l'API (8000) et l'adresse du premier administrateur. Tout peut aussi se passer en ligne de commande, par exemple pour une installation sans écran :
+**L'installer.** Copiez le fichier sur le serveur, vérifiez son empreinte, puis lancez-le en root :
 
 ```bash
-sudo ./deploy/install.sh mindmapper.corp.local --port 8443 --api-port 9100 --proxy nginx --admin-email admin@corp.local --yes
+sha256sum -c mind-mapper-install.sh.sha256
+sudo bash mind-mapper-install.sh
+```
+
+Sans argument, le script pose quatre questions, avec une valeur par défaut pour chacune : le nom DNS du serveur, le port HTTPS (443), le port local de l'API (8000) et l'identifiant du premier administrateur. Tout peut aussi se passer en ligne de commande, pour une installation sans écran :
+
+```bash
+sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --api-port 9100 --proxy nginx --admin-email admin@corp.local --yes
 ```
 
 | Option | Rôle | Défaut |
@@ -81,38 +81,55 @@ sudo ./deploy/install.sh mindmapper.corp.local --port 8443 --api-port 9100 --pro
 | `--proxy` | `caddy` ou `nginx` | caddy, nginx sur RHEL |
 | `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
 | `--yes` | aucune question, valeurs par défaut pour le reste | |
+| `--version` | affiche la version contenue dans le fichier | |
 
-Le script vérifie que les ports sont libres. Si le port HTTPS n'est pas 443, il l'ajoute aussi à SELinux et à firewalld. Les ports et le reverse proxy choisis sont enregistrés dans `/etc/mind-mapper/api.env`, et une mise à jour les reprend sans qu'on ait à les repréciser. Si l'on change de reverse proxy, l'ancien est arrêté.
+Le script fait toute la procédure, dans cet ordre :
+- les paquets système ;
+- PostgreSQL, avec un mot de passe aléatoire ;
+- le compte de service `mindmapper` ;
+- l'API et son environnement Python, puis les migrations de la base ;
+- le premier administrateur ;
+- l'interface ;
+- le service systemd durci ;
+- le reverse proxy HTTPS ;
+- la sauvegarde quotidienne ;
+- SELinux et firewalld.
 
-À la fin, le script affiche une seule fois le mot de passe provisoire du premier administrateur. À la première connexion, l'interface oblige à le remplacer. Les autres comptes se créent ensuite dans l'onglet Comptes, et chacun reçoit lui aussi un mot de passe provisoire à changer.
+Il vérifie que les ports sont libres. À la fin, il affiche une seule fois le mot de passe provisoire de l'administrateur, que l'interface oblige à remplacer dès la première connexion. Les autres comptes se créent ensuite dans l'onglet Comptes.
 
-Si la distribution fournit un Node.js trop ancien pour construire le front, le script télécharge la version LTS officielle sur nodejs.org et vérifie son empreinte SHA-256. Node ne sert qu'à la construction : il n'est pas utilisé en production.
+**Mettre à jour.** Lancez simplement le fichier d'une version plus récente. La base, les comptes, les ports et le proxy choisis sont conservés.
 
-Chaque modification du dépôt déclenche une installation complète, lancée deux fois de suite, sur Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. La CI vérifie aussi que le mot de passe provisoire impose bien un changement. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
+Distributions prises en charge :
 
-Le script installe les paquets, crée le compte de service `mindmapper` et la base avec un mot de passe aléatoire. Il écrit la configuration dans `/etc/mind-mapper/api.env`, applique les migrations, construit le front et active les services. On peut le relancer pour une mise à jour : il ne touche ni à la base ni aux comptes.
+| Distribution | Paquets | Reverse proxy par défaut | Particularités gérées |
+|---|---|---|---|
+| Debian 13, Ubuntu 24.04 | apt | Caddy | aucune |
+| Fedora (version courante) | dnf | Caddy | initialisation PostgreSQL, SELinux, firewalld |
+| RHEL 9 et 10, AlmaLinux, Rocky Linux | dnf | nginx | PostgreSQL 16 et Python 3.12 via AppStream sur la 9, authentification scram, SELinux, firewalld, certificat provisoire |
 
-Ce qui est en place après l'installation :
+Chaque modification du dépôt fabrique le fichier, puis l'installe seul, deux fois de suite, sur des machines vierges : Debian 13, Ubuntu 24.04, Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
+
+Après l'installation :
 
 | Élément | Emplacement |
 |---|---|
-| Code et environnement Python | `/opt/mind-mapper` |
+| Application | `/opt/mind-mapper` (version dans `/opt/mind-mapper/VERSION`) |
 | Configuration | `/etc/mind-mapper/api.env` (droits 640) |
 | Service API | `mind-mapper-api.service`, sur 127.0.0.1 et le port choisi |
 | Sauvegarde | `mind-mapper-backup.timer`, chaque nuit vers `/var/backups/mind-mapper`, 14 jours gardés |
-| Reverse proxy | `/etc/caddy/Caddyfile`, ou `/etc/nginx/conf.d/mind-mapper.conf` avec nginx |
-| Journal d'audit | table en ajout seul, droits posés par `deploy/postgresql/02-audit.sql` |
+| Reverse proxy | `/etc/caddy/Caddyfile` ou `/etc/nginx/conf.d/mind-mapper.conf` |
+| Journal d'audit | table en ajout seul : le compte de l'application ne peut ni modifier ni effacer |
 
-Avec Caddy, le certificat vient de `tls internal`, ce qui convient à un réseau interne. Avec nginx, un certificat autosigné provisoire est créé dans `/etc/ssl/mind-mapper/`. Dans les deux cas, remplacez-le par un certificat de votre PKI, ou utilisez le TLS automatique si le serveur est joignable publiquement.
+Avec Caddy, le certificat vient de `tls internal`, ce qui convient à un réseau interne. Avec nginx, un certificat autosigné provisoire est créé dans `/etc/ssl/mind-mapper/`. Dans les deux cas, remplacez-le par un certificat de votre PKI.
 
 Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
 
 ## Arborescence
 
 ```
+install.sh  Installation complète en un fichier (et fabrication du fichier autonome)
 api/        API FastAPI, modèle SQLAlchemy, migrations Alembic, tests
 web/        Front React + TypeScript + Vite
-deploy/     Script d'installation, services systemd, Caddy, nginx, PostgreSQL
 docs/       Architecture et choix techniques
 prototype/  Maquette autonome en un fichier HTML
 ```

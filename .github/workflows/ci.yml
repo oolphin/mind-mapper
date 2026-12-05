@@ -51,6 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t mind-mapper-api ./api && docker build -t mind-mapper-web ./web
+      - name: Diagnostic setuptools
+        run: docker run --rm --entrypoint sh mind-mapper-api -c 'find / -path /proc -prune -o -iname "*setuptools*" -print 2>/dev/null | grep -v "/setuptools/"'
       - name: Scan Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

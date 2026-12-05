@@ -58,3 +58,56 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+
+  install:
+    name: install (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:13
+            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+          - image: ubuntu:24.04
+            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+          - image: fedora:latest
+            prep: dnf -y -q install systemd procps-ng
+          - image: almalinux:9
+            prep: dnf -y -q install systemd procps-ng
+          - image: almalinux:10
+            prep: dnf -y -q install systemd procps-ng
+    env:
+      IMAGE: ${{ matrix.image }}
+      PREP: ${{ matrix.prep }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ShellCheck
+        run: pipx run shellcheck-py -S warning deploy/install.sh
+      - name: Préparation d'une machine de test avec systemd
+        run: |
+          docker run --name prep "$IMAGE" sh -c "$PREP"
+          docker commit prep mm-test
+          docker run -d --name mm --privileged --cgroupns=host \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v "$PWD:/src:ro" --tmpfs /run mm-test /sbin/init
+          for _ in $(seq 1 30); do
+            state="$(docker exec mm systemctl is-system-running 2>/dev/null || true)"
+            [[ $state == running || $state == degraded ]] && break
+            sleep 2
+          done
+      - name: Installation
+        run: docker exec mm /src/deploy/install.sh mm.test
+      - name: Vérifications
+        run: |
+          docker exec mm systemctl is-active mind-mapper-api mind-mapper-backup.timer
+          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/api/health
+          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/ | grep -q 'id="root"'
+          docker exec mm curl -fsSkI --resolve mm.test:443:127.0.0.1 https://mm.test/ | grep -qi 'content-security-policy'
+          docker exec mm stat -c '%a %U:%G' /etc/mind-mapper/api.env | grep -q '^640 root:mindmapper$'
+      - name: Deuxième passage (mise à jour)
+        run: |
+          docker exec mm /src/deploy/install.sh mm.test
+          docker exec mm curl -fsSk --resolve mm.test:443:127.0.0.1 https://mm.test/api/health
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker exec mm journalctl -u mind-mapper-api -u caddy -u nginx -u postgresql --no-pager -n 150 || true

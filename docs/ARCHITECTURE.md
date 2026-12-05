@@ -39,7 +39,7 @@ Ce document pose la stack, le découpage de l'application, le modèle de donnée
 | Fichiers | Stockage disque local (ou MinIO installé nativement) + scan ClamAV à l'upload | Les livrables restent chez vous, pas sur un cloud tiers. |
 | PDF du rapport | WeasyPrint (HTML vers PDF) | Le rapport est un template HTML, facile à habiller à la charte LAB-INF0. |
 | Plans réseau | diagrams.net auto-hébergé en iframe | Le fichier `.drawio` est stocké comme livrable versionné, éditable directement depuis l'application. |
-| Déploiement | Installation native : services systemd, PostgreSQL sur l'hôte, Caddy ou nginx en frontal | Pas de conteneur à maintenir, tout se gère avec les outils habituels d'un admin Linux. |
+| Déploiement | Installation native sur Debian, Ubuntu, RHEL et dérivés, Fedora : services systemd, PostgreSQL sur l'hôte, Caddy ou nginx en frontal, SELinux et firewalld pris en compte | Pas de conteneur à maintenir, tout se gère avec les outils habituels d'un admin Linux. |
 
 ### Pourquoi Python côté API plutôt que Node
 

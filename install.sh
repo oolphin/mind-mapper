@@ -224,6 +224,11 @@ fi
 port_owner() { ss -Hltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1; }
 owner="$(port_owner "$PORT")"
 [[ -z $owner || $owner == caddy || $owner == nginx ]] || die "le port $PORT est déjà utilisé par $owner"
+if [[ $PORT == 443 ]]; then
+  # Sur 443, le port 80 sert à rediriger vers HTTPS : il doit être libre aussi.
+  owner="$(port_owner 80)"
+  [[ -z $owner || $owner == caddy || $owner == nginx ]] || die "le port 80 (redirection vers HTTPS) est déjà utilisé par $owner"
+fi
 owner="$(port_owner "$API_PORT")"
 [[ -z $owner || $owner == uvicorn || $owner == python* ]] || die "le port $API_PORT est déjà utilisé par $owner"
 
@@ -488,11 +493,16 @@ CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';
 log "Configuration de $PROXY"
 if [[ $PROXY == caddy ]]; then
   if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
-  install -d -o caddy -g caddy /var/log/caddy
+  # Hors 443, Caddy n'ouvre pas le port 80 pour ses redirections : il pourrait
+  # être pris par un autre service et empêcher Caddy de démarrer.
+  GLOBAL=""
+  [[ $PORT == 443 ]] || GLOBAL=$'{\n\tauto_https disable_redirects\n}\n'
   cat > /etc/caddy/Caddyfile <<EOF
 # Généré par l'installation de Mind Mapper.
 # Réseau interne : "tls internal". Pour vos certificats :
 #   tls /etc/ssl/mind-mapper/fullchain.pem /etc/ssl/mind-mapper/privkey.pem
+# Journaux : journalctl -u caddy
+$GLOBAL
 $SITE {
 	tls internal
 	encode zstd gzip
@@ -516,12 +526,11 @@ $SITE {
 		-Server
 	}
 
-	log {
-		output file /var/log/caddy/mind-mapper.log
-		format json
-	}
+	log
 }
 EOF
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
+    || { caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; die "configuration Caddy invalide"; }
 else
   CERT_DIR=/etc/ssl/mind-mapper
   install -d -m 755 "$CERT_DIR"
@@ -609,18 +618,32 @@ fi
 # Démarrage
 # =============================================================================
 
+# En cas d'échec, les dernières lignes du journal du service sont affichées
+# directement, pour ne pas avoir à les chercher.
+service_failed() {
+  printf '\n--- Dernières lignes du journal de %s ---\n' "$1" >&2
+  journalctl -u "$1" -n 40 --no-pager -o cat >&2 || true
+  [[ $1 == "$PROXY" ]] && command -v ss >/dev/null && { printf '\n--- Ports en écoute ---\n' >&2; ss -Hltnp >&2 || true; }
+  die "le service $1 n'a pas démarré (détails ci-dessus)"
+}
+start_service() {
+  systemctl enable -q "$1" || service_failed "$1"
+  systemctl restart "$1" || service_failed "$1"
+}
+
 systemctl daemon-reload
-systemctl enable --now mind-mapper-backup.timer
-systemctl enable mind-mapper-api.service
-systemctl restart mind-mapper-api.service
-# Si l'on change de reverse proxy lors d'une mise à jour, l'ancien est arrêté pour libérer le port.
+systemctl enable -q --now mind-mapper-backup.timer
+start_service mind-mapper-api.service
+# L'autre reverse proxy, s'il tourne (installation précédente ou poste déjà équipé),
+# est arrêté pour libérer les ports.
 OTHER_PROXY=caddy; [[ $PROXY == caddy ]] && OTHER_PROXY=nginx
-if systemctl is-enabled -q "$OTHER_PROXY" 2>/dev/null; then systemctl disable --now "$OTHER_PROXY"; fi
-systemctl enable "$PROXY"
-systemctl restart "$PROXY"
+if systemctl is-enabled -q "$OTHER_PROXY" 2>/dev/null || systemctl is-active -q "$OTHER_PROXY" 2>/dev/null; then
+  systemctl disable -q --now "$OTHER_PROXY"
+fi
+start_service "$PROXY"
 
 for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done
-curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null || die "l'API ne répond pas, voir : journalctl -u mind-mapper-api"
+curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null || service_failed mind-mapper-api.service
 
 echo
 echo "Mind Mapper $BUNDLE_VERSION est installé : $PUBLIC_URL"

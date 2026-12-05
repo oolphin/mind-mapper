@@ -102,14 +102,15 @@ jobs:
             args: --port 9443
             port: "9443"
           # Lancement de install.sh directement depuis un clone, sans rien construire avant
-          # PostgreSQL déjà présent et réglé autrement : port 5433, sans écoute TCP
+          # Poste déjà équipé : PostgreSQL sur le port 5433 sans écoute TCP, nginx actif sur le port 80
           - image: fedora:44
             prep: dnf -y -q install systemd procps-ng
             source: repo
             pre: >-
               dnf -y -q install postgresql-server && postgresql-setup --initdb &&
               printf "port = 5433\nlisten_addresses = ''\n" >> /var/lib/pgsql/data/postgresql.conf &&
-              systemctl enable --now postgresql
+              systemctl enable --now postgresql &&
+              dnf -y -q install nginx && systemctl enable --now nginx
             args: --port 9443
             port: "9443"
           - image: almalinux:9

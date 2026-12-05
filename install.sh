@@ -276,11 +276,29 @@ if [[ $FAMILY != debian ]]; then
   fi
 fi
 systemctl enable --now postgresql
-for _ in $(seq 1 30); do runuser -u postgres -- psql -tAc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+pg_ready=0
+for _ in $(seq 1 60); do
+  (cd / && runuser -u postgres -- psql -tAc 'SELECT 1' >/dev/null 2>&1) && { pg_ready=1; break; }
+  sleep 1
+done
+[[ $pg_ready == 1 ]] || die "PostgreSQL ne répond pas : voir « journalctl -u postgresql »"
 
 psql_admin() { (cd / && runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 "$@"); }
+pg_show() { (cd / && runuser -u postgres -- psql -tAc "SHOW $1"); }
 
-FIRST_INSTALL=0
+# L'application se connecte par le socket local de PostgreSQL, avec le port réel
+# du serveur. Cela fonctionne quel que soit le réglage réseau d'un PostgreSQL déjà
+# installé (port différent de 5432, écoute TCP désactivée, IPv6 seul...).
+PG_PORT="$(pg_show port)"
+PG_SOCKET=""
+IFS=',' read -ra pg_dirs <<<"$(pg_show unix_socket_directories)"
+for d in "${pg_dirs[@]}"; do
+  d="${d// /}"
+  [[ -S $d/.s.PGSQL.$PG_PORT && $d != /tmp* ]] && { PG_SOCKET="$d"; break; }
+done
+[[ -n $PG_SOCKET ]] || die "socket PostgreSQL introuvable hors de /tmp (unix_socket_directories)"
+db_url() { printf 'postgresql+asyncpg://mindmapper:%s@/mindmapper?host=%s&port=%s' "$1" "$PG_SOCKET" "$PG_PORT"; }
+
 if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='mindmapper'" | grep -q 1; then
   log "Création de la base"
   DBPWD="$(openssl rand -hex 24)"
@@ -294,13 +312,12 @@ SQL
   cat > "$ENV_FILE" <<EOF
 # Configuration de Mind Mapper. Propriétaire root, groupe mindmapper, droits 640.
 MM_ENV=prod
-MM_DATABASE_URL=postgresql+asyncpg://mindmapper:$DBPWD@127.0.0.1:5432/mindmapper
+MM_DATABASE_URL='$(db_url "$DBPWD")'
 MM_COOKIE_SECURE=true
 MM_SESSION_TTL_HOURS=10
 # true : les administrateurs voient toutes les interventions. false : seulement celles dont ils sont membres.
 MM_ADMIN_SEES_ALL_PROJECTS=true
 EOF
-  FIRST_INSTALL=1
 fi
 [[ -f $ENV_FILE ]] || die "$ENV_FILE est absent alors que la base existe déjà : impossible de retrouver le mot de passe de la base."
 
@@ -312,6 +329,10 @@ setenv() {  # met à jour ou ajoute une variable dans api.env
   cat "$tmp" > "$ENV_FILE"
   rm -f "$tmp"
 }
+# Mot de passe de la base repris de l'installation précédente, adresse recalculée
+DBPWD="$(saved MM_DATABASE_URL | sed -n "s|^'\\{0,1\\}postgresql+asyncpg://mindmapper:\\([^@]*\\)@.*|\\1|p")"
+[[ -n $DBPWD ]] || die "mot de passe de la base introuvable dans $ENV_FILE"
+setenv MM_DATABASE_URL "'$(db_url "$DBPWD")'"
 setenv MM_DOMAIN "$DOMAIN"
 setenv MM_PUBLIC_PORT "$PORT"
 setenv MM_API_PORT "$API_PORT"
@@ -331,20 +352,23 @@ rsync -a --delete "$SRC/api/" "$PREFIX/api/"
 "$PREFIX/venv/bin/pip" install -q "$PREFIX/api"
 rm -rf "$PREFIX"/api/*.egg-info "$PREFIX"/api/build
 
+chown -R root:mindmapper "$PREFIX/api" "$PREFIX/venv"
+chmod -R u=rwX,g=rX,o= "$PREFIX/api" "$PREFIX/venv"
+
+# Les commandes tournent sous le compte de service, comme l'API elle-même.
 # shellcheck source=/dev/null
-with_env() { (cd "$PREFIX/api" && set -a && . "$ENV_FILE" && set +a && "$@"); }
+with_env() { (cd "$PREFIX/api" && set -a && . "$ENV_FILE" && set +a && runuser -u mindmapper -- "$@"); }
 with_env "$PREFIX/venv/bin/alembic" upgrade head
 
-if [[ $FIRST_INSTALL == 1 ]]; then
-  # Journal d'audit en ajout seul : l'application peut écrire, pas modifier ni effacer.
-  psql_admin <<'SQL'
+# Journal d'audit en ajout seul : l'application peut écrire, pas modifier ni effacer.
+# Réappliqué à chaque passage, sans effet s'il est déjà en place.
+psql_admin <<'SQL'
 \connect mindmapper
 ALTER TABLE audit_log OWNER TO postgres;
 GRANT SELECT, INSERT ON audit_log TO mindmapper;
 GRANT USAGE ON SEQUENCE audit_log_id_seq TO mindmapper;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM mindmapper;
 SQL
-fi
 
 ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "$ADMIN_EMAIL" "Administrateur")"
 ADMIN_TEMP="$(sed -n 's/^ADMIN_TEMP_PASSWORD=//p' <<<"$ADMIN_OUT")"

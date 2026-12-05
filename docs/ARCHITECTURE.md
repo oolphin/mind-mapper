@@ -1,0 +1,210 @@
+# Mind Mapper : architecture et choix techniques
+
+Version de travail du 5 décembre 2026.
+
+Mind Mapper sert à préparer, piloter et clôturer des interventions d'infrastructure : migrations de serveurs, remplacement de switchs, routeurs et firewalls, déploiement de bornes wifi, renouvellement de postes et re-IP complet d'un site. L'idée est de tout centraliser au même endroit, de la carte des étapes jusqu'au rapport remis au client.
+
+Ce document pose la stack, le découpage de l'application, le modèle de données et les règles de sécurité. Il sert de base de discussion avant d'écrire la première ligne du vrai code.
+
+---
+
+## 1. Ce que l'outil doit faire
+
+| Besoin | Ce que ça donne concrètement |
+|---|---|
+| Planifier en mind map | Une carte par intervention : phases, jalons, tâches, points clés. On clique sur un nœud pour l'éditer. |
+| Check-lists | Chaque nœud porte sa check-list (pré-requis, actions, contrôles de recette). Cochable sur le terrain. |
+| Attribution | Une tâche est confiée à une équipe ou à une personne, avec une échéance et un statut. |
+| Re-IP / migration IP | Plan d'adressage ancien vers nouveau, par équipement, avec contrôle des doublons et des plages. |
+| Mise en supervision | Suivi de chaque équipement : ajouté dans l'outil de supervision, sondes actives, état remonté. |
+| Livrables | Plans réseau, plan d'adressage, matrice de flux, DAT, procédures, sauvegardes de configuration, PV de recette. Versionnés et validés. |
+| Rapport d'après intervention | Généré à partir des données réelles : avancement, incidents, écarts, état de la supervision, livrables remis, signature. |
+| Traçabilité | Qui a fait quoi et quand, sur chaque action sensible. |
+
+---
+
+## 2. Stack proposée
+
+### Ma recommandation
+
+| Couche | Choix | Pourquoi |
+|---|---|---|
+| Front | React 19 + TypeScript + Vite | Écosystème mûr, typage fort, build rapide. |
+| Mind map | React Flow (@xyflow/react) + elkjs pour le placement | Gère le zoom, le glisser-déposer, les nœuds personnalisés. elkjs calcule une disposition d'arbre propre. |
+| État serveur côté front | TanStack Query | Cache, invalidation, gestion des erreurs réseau sans réinventer la roue. |
+| API | Python 3.13 + FastAPI + Pydantic v2 | Voir ci-dessous, c'est le point le plus important. |
+| ORM et migrations | SQLAlchemy 2 + Alembic | Standard solide, migrations versionnées. |
+| Base de données | PostgreSQL 17 | Types `inet` et `cidr` natifs, contraintes d'exclusion, JSONB pour les champs souples, row level security si besoin. |
+| Tâches de fond | Redis + arq | Synchronisation supervision, génération de PDF, imports CSV. |
+| Fichiers | MinIO (compatible S3) + scan ClamAV à l'upload | Les livrables restent chez vous, pas sur un cloud tiers. |
+| PDF du rapport | WeasyPrint (HTML vers PDF) | Le rapport est un template HTML, facile à habiller à la charte LAB-INF0. |
+| Plans réseau | diagrams.net auto-hébergé en iframe | Le fichier `.drawio` est stocké comme livrable versionné, éditable directement depuis l'application. |
+| Déploiement | Docker Compose derrière Caddy (TLS automatique ou certificat interne) | Simple à installer sur une VM, sur site ou chez un hébergeur. |
+
+### Pourquoi Python côté API plutôt que Node
+
+Le métier de l'outil, c'est le réseau et le système. Or tout l'outillage d'automatisation réseau sérieux est en Python :
+
+- `ipaddress` dans la bibliothèque standard pour valider les plans de re-IP (appartenance à un sous-réseau, chevauchements, passerelles) ;
+- Netmiko, NAPALM et Nornir pour récupérer les configurations avant et après bascule ;
+- pynetbox pour se synchroniser avec NetBox ;
+- les API Zabbix, Centreon et LibreNMS ont toutes des clients Python maintenus.
+
+Avec une API en Node, on finirait par écrire ces briques en Python à côté, avec deux langages à maintenir. Autant partir directement sur le bon.
+
+### Les points où je ne suis pas d'accord avec l'approche intuitive
+
+1. **La mind map est une vue, pas le modèle.** Si on stocke la carte comme un dessin, on ne peut plus en tirer de planning, de liste de tâches ou de rapport. Je propose de stocker un arbre de travail (phases, jalons, tâches) et d'afficher cet arbre en mind map. La même donnée alimente ensuite la vue liste, la vue par équipe, et plus tard un Gantt. Le prototype fonctionne déjà comme ça.
+
+2. **Ne pas reconstruire un IPAM.** Le plan de re-IP vit dans l'intervention, mais la référence des adresses doit rester un vrai IPAM. Si NetBox est présent chez le client, on lit et on écrit dedans. S'il n'y en a pas, l'outil se suffit à lui-même avec import et export CSV. Refaire un IPAM complet serait un projet à part entière.
+
+3. **La supervision ne se coche pas à la main en production.** Dans le prototype on change l'état manuellement pour la démonstration. Dans la vraie version, l'état vient de l'API de l'outil de supervision. L'humain valide, il ne déclare pas.
+
+4. **Pas d'édition collaborative en temps réel dans la première version.** C'est coûteux (CRDT, gestion des conflits) pour un gain faible. On met un verrouillage optimiste (un numéro de version par objet) et des notifications. Le temps réel viendra si le besoin se confirme sur le terrain.
+
+5. **Un monolithe modulaire, pas des microservices.** Une seule API découpée en modules clairs. C'est plus simple à sécuriser, à sauvegarder et à faire tourner sur une seule VM.
+
+### Alternative si vous préférez un seul langage
+
+Tout en TypeScript (Next.js ou NestJS + Prisma) reste tout à fait viable. On gagne un langage unique, on perd l'accès direct aux bibliothèques réseau. Je le déconseille pour ce projet précis, mais c'est un choix défendable.
+
+---
+
+## 3. Découpage de l'application
+
+```
+mind-mapper/
+├── api/                    FastAPI
+│   ├── auth/               OIDC, sessions, MFA, comptes locaux
+│   ├── projects/           interventions, sites, clients
+│   ├── plan/               arbre de travail, check-lists, attributions
+│   ├── addressing/         plans de re-IP, contrôles, import et export CSV
+│   ├── monitoring/         connecteurs Zabbix, Centreon, LibreNMS, PRTG
+│   ├── deliverables/       fichiers, versions, validation
+│   ├── reports/            génération du rapport, PDF
+│   ├── audit/              journal des actions
+│   └── integrations/       NetBox, notifications mail et Teams
+├── web/                    React + Vite
+├── worker/                 tâches de fond (arq)
+├── deploy/                 docker-compose, Caddyfile, sauvegardes
+└── docs/
+```
+
+---
+
+## 4. Modèle de données
+
+Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` et `version` (verrouillage optimiste). Les suppressions sont logiques (`deleted_at`) sur les objets métier.
+
+### Organisation et accès
+
+| Table | Champs principaux |
+|---|---|
+| `user` | email, display_name, auth_source (oidc ou local), password_hash (argon2id, local seulement), mfa_secret chiffré, is_active, last_login_at |
+| `team` | name, description (ex. Réseau, Systèmes, Poste de travail, Sécurité, prestataire) |
+| `team_member` | team_id, user_id |
+| `client` | name, contact principal, notes |
+| `site` | client_id, name, adresse, contraintes d'accès (horaires, badge, interlocuteur sur place) |
+
+### Intervention et plan de travail
+
+| Table | Champs principaux |
+|---|---|
+| `project` | client_id, site_id, code, title, type (migration serveurs, réseau, wifi, postes, re-IP, mixte), status, window_start, window_end, rollback_deadline, template_id |
+| `project_member` | project_id, user_id, role (chef_projet, technicien, lecteur) |
+| `plan_node` | project_id, parent_id, position, kind (phase, jalon, tache), title, description, status (a_faire, en_cours, termine, bloque), due_at, is_key_point |
+| `assignment` | node_id, team_id ou user_id (exactement l'un des deux, contrainte CHECK) |
+| `checklist_item` | node_id, position, label, is_done, done_by, done_at, is_blocking |
+| `node_dependency` | node_id, depends_on_id (pour bloquer une tâche tant qu'une autre n'est pas finie) |
+| `template` | name, description, arbre de nœuds et check-lists en JSONB (ex. « Remplacement switch d'accès », « Migration firewall ») |
+
+### Équipements et adressage
+
+| Table | Champs principaux |
+|---|---|
+| `asset` | project_id, hostname, kind (switch, routeur, firewall, borne_wifi, serveur, poste, imprimante, autre), vendor, model, serial, location, netbox_id |
+| `subnet_plan` | project_id, old_cidr (`cidr`), new_cidr (`cidr`), old_vlan, new_vlan, new_gateway (`inet`), label |
+| `ip_mapping` | project_id, asset_id, subnet_plan_id, old_ip (`inet`), new_ip (`inet`), status (a_faire, bascule, valide, rollback), switched_at, switched_by |
+
+Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `new_cidr` du plan associé (vérifiée par trigger), et pas deux plans dont les `new_cidr` se chevauchent (contrainte d'exclusion GiST).
+
+### Supervision
+
+| Table | Champs principaux |
+|---|---|
+| `monitoring_source` | name, kind (zabbix, centreon, librenms, prtg), base_url, credential_ref (référence vers le coffre, jamais le secret en clair) |
+| `monitoring_check` | asset_id, source_id, check_type (ping, snmp, https, service, port), external_id, state (non_configure, en_attente, ok, alerte), last_seen_at, validated_by, validated_at |
+
+### Livrables, incidents et rapport
+
+| Table | Champs principaux |
+|---|---|
+| `deliverable` | project_id, kind (plan_reseau, plan_adressage, matrice_flux, dat, procedure, backup_config, pv_recette, autre), title, owner_id, status (brouillon, relecture, valide, livre) |
+| `deliverable_version` | deliverable_id, number, object_key (MinIO), sha256, size, mime, scan_status, uploaded_by |
+| `incident` | project_id, node_id optionnel, severity (mineur, majeur, critique), description, resolution, opened_at, closed_at |
+| `report` | project_id, summary, deviations, recommendations, generated_pdf_key, signed_by_client, signed_at, locked |
+| `audit_log` | at, user_id, ip, action, object_type, object_id, before et after en JSONB. Table en ajout seul : pas d'UPDATE ni de DELETE accordés au rôle applicatif. |
+
+---
+
+## 5. Sécurité
+
+L'outil va contenir des plans réseau, des adresses, des matrices de flux et parfois des procédures d'accès. C'est exactement ce qu'un attaquant cherche avant une intrusion. La sécurité n'est pas une option.
+
+**Authentification**
+- OIDC en priorité (Entra ID, Keycloak, Authentik) pour s'appuyer sur l'annuaire du client et son MFA.
+- Comptes locaux en secours : argon2id, TOTP obligatoire pour les administrateurs et chefs de projet, verrouillage progressif après échecs.
+- Session côté serveur dans un cookie `HttpOnly`, `Secure`, `SameSite=Strict`. Pas de JWT stocké dans le navigateur.
+- Protection CSRF par jeton synchronisé sur toutes les requêtes qui modifient des données.
+
+**Autorisations**
+- Rôle global : administrateur ou utilisateur.
+- Rôle par intervention : chef de projet (tout), technicien (coche les check-lists, met à jour ses tâches et les bascules IP), lecteur (consultation seule, utile pour le client).
+- Les droits sont vérifiés côté API à chaque appel, objet par objet. Le front ne fait que masquer les boutons.
+
+**Données et fichiers**
+- Aucun mot de passe d'équipement stocké dans l'application. Les identifiants des connecteurs vont dans un coffre (Vault ou variables chiffrées), référencés par nom.
+- Uploads : liste blanche de types, taille maximale, scan antivirus, empreinte SHA-256, téléchargement via URL signée à durée courte.
+- Chiffrement au repos du volume PostgreSQL et du stockage MinIO.
+
+**Exploitation**
+- En-têtes stricts (CSP, HSTS, X-Content-Type-Options, Referrer-Policy).
+- Limitation de débit sur l'authentification et l'API.
+- Journal d'audit en ajout seul, exportable vers un SIEM (syslog ou JSON).
+- Sauvegardes chiffrées quotidiennes, test de restauration mensuel.
+- Chaîne CI : lint, tests, Semgrep et Bandit, pip-audit et npm audit, scan Trivy des images, renouvellement des dépendances par Renovate.
+- Exposition conseillée derrière VPN ou proxy d'identité, pas directement sur Internet.
+
+---
+
+## 6. Feuille de route
+
+**v0.1, le socle**
+Authentification et rôles, clients et sites, interventions, arbre de travail affiché en mind map et en liste, check-lists, attributions, plan de re-IP avec contrôles, dépôt de livrables, rapport PDF, journal d'audit.
+
+**v0.2, les intégrations**
+Modèles d'intervention réutilisables, connecteurs Zabbix et Centreon, synchronisation NetBox, notifications mail et Teams, import CSV des inventaires.
+
+**v0.3, le terrain**
+Vue Gantt, mode mobile pour les techniciens avec fonctionnement hors ligne, sauvegarde automatique des configurations avant et après bascule via Nornir, signature du PV par le client.
+
+---
+
+## 7. Prototype
+
+Le dossier `prototype/` contient une maquette fonctionnelle en un seul fichier HTML. Elle tourne dans le navigateur, sans serveur, avec des données d'exemple (re-IP d'un site fictif). Elle sert à valider les écrans et les parcours avant le développement :
+
+- mind map de l'intervention, éditable ;
+- check-lists regroupées par phase ;
+- tâches par équipe ou par personne ;
+- plan de re-IP avec détection des doublons et des adresses hors plage ;
+- suivi de la mise en supervision ;
+- livrables et leur statut ;
+- rapport d'après intervention généré à partir des données, copiable en Markdown ;
+- sélecteur de rôle pour voir ce que chaque profil peut faire.
+
+Les données sont gardées dans le navigateur uniquement. Rien n'est envoyé nulle part.
+
+---
+
+© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

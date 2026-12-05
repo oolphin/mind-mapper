@@ -1,0 +1,365 @@
+"""Modèle de données. Voir docs/ARCHITECTURE.md, section 4."""
+
+import enum
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import CIDR, INET, JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+Inet = String(45).with_variant(INET(), "postgresql")
+Cidr = String(49).with_variant(CIDR(), "postgresql")
+Json = JSON().with_variant(JSONB(), "postgresql")
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def E(enum_cls: type[enum.Enum]) -> Enum:
+    return Enum(enum_cls, native_enum=False, length=32, validate_strings=True)
+
+
+class ProjectRole(enum.StrEnum):
+    chef_projet = "chef_projet"
+    technicien = "technicien"
+    lecteur = "lecteur"
+
+
+class NodeKind(enum.StrEnum):
+    phase = "phase"
+    jalon = "jalon"
+    tache = "tache"
+
+
+class NodeStatus(enum.StrEnum):
+    a_faire = "a_faire"
+    en_cours = "en_cours"
+    termine = "termine"
+    bloque = "bloque"
+
+
+class AssetKind(enum.StrEnum):
+    switch = "switch"
+    routeur = "routeur"
+    firewall = "firewall"
+    borne_wifi = "borne_wifi"
+    serveur = "serveur"
+    poste = "poste"
+    imprimante = "imprimante"
+    autre = "autre"
+
+
+class IpStatus(enum.StrEnum):
+    a_faire = "a_faire"
+    bascule = "bascule"
+    valide = "valide"
+    rollback = "rollback"
+
+
+class MonitoringState(enum.StrEnum):
+    non_configure = "non_configure"
+    en_attente = "en_attente"
+    ok = "ok"
+    alerte = "alerte"
+
+
+class DeliverableKind(enum.StrEnum):
+    plan_reseau = "plan_reseau"
+    plan_adressage = "plan_adressage"
+    matrice_flux = "matrice_flux"
+    dat = "dat"
+    procedure = "procedure"
+    backup_config = "backup_config"
+    pv_recette = "pv_recette"
+    autre = "autre"
+
+
+class DeliverableStatus(enum.StrEnum):
+    brouillon = "brouillon"
+    relecture = "relecture"
+    valide = "valide"
+    livre = "livre"
+
+
+class Severity(enum.StrEnum):
+    mineur = "mineur"
+    majeur = "majeur"
+    critique = "critique"
+
+
+class Timestamped:
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+
+# --- Accès -------------------------------------------------------------------
+
+
+class User(Timestamped, Base):
+    __tablename__ = "user_account"
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    auth_source: Mapped[str] = mapped_column(String(16), default="local")
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    mfa_secret: Mapped[str | None] = mapped_column(String(255))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSession(Base):
+    """Session côté serveur. Seule l'empreinte SHA-256 du jeton est stockée."""
+
+    __tablename__ = "user_session"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ip: Mapped[str | None] = mapped_column(String(45))
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class Team(Timestamped, Base):
+    __tablename__ = "team"
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_member"
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Client(Timestamped, Base):
+    __tablename__ = "client"
+    name: Mapped[str] = mapped_column(String(160))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class Site(Timestamped, Base):
+    __tablename__ = "site"
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    address: Mapped[str | None] = mapped_column(Text)
+    access_notes: Mapped[str | None] = mapped_column(Text)
+
+
+# --- Intervention et plan ----------------------------------------------------------
+
+
+class Project(Timestamped, Base):
+    __tablename__ = "project"
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("client.id"))
+    site_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("site.id"))
+    kind: Mapped[str] = mapped_column(String(32), default="mixte")
+    status: Mapped[NodeStatus] = mapped_column(E(NodeStatus), default=NodeStatus.a_faire)
+    window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rollback_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_member"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[ProjectRole] = mapped_column(E(ProjectRole))
+
+
+class PlanNode(Timestamped, Base):
+    __tablename__ = "plan_node"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[NodeKind] = mapped_column(E(NodeKind))
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[NodeStatus] = mapped_column(E(NodeStatus), default=NodeStatus.a_faire)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_key_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    checklist: Mapped[list["ChecklistItem"]] = relationship(
+        cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
+    )
+    assignment: Mapped["Assignment | None"] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+
+class Assignment(Base):
+    __tablename__ = "assignment"
+    __table_args__ = (CheckConstraint("(team_id IS NULL) <> (user_id IS NULL)", name="assignment_team_xor_user"),)
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    team_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team.id"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+
+
+class ChecklistItem(Timestamped, Base):
+    __tablename__ = "checklist_item"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    label: Mapped[str] = mapped_column(String(300))
+    is_done: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_blocking: Mapped[bool] = mapped_column(Boolean, default=False)
+    done_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NodeDependency(Base):
+    __tablename__ = "node_dependency"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    depends_on_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Template(Timestamped, Base):
+    __tablename__ = "template"
+    name: Mapped[str] = mapped_column(String(160), unique=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    tree: Mapped[dict] = mapped_column(Json, default=dict)
+
+
+# --- Équipements et adressage ----------------------------------------------------
+
+
+class Asset(Timestamped, Base):
+    __tablename__ = "asset"
+    __table_args__ = (UniqueConstraint("project_id", "hostname"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    hostname: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[AssetKind] = mapped_column(E(AssetKind))
+    vendor: Mapped[str | None] = mapped_column(String(80))
+    model: Mapped[str | None] = mapped_column(String(80))
+    serial: Mapped[str | None] = mapped_column(String(80))
+    location: Mapped[str | None] = mapped_column(String(160))
+    netbox_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class SubnetPlan(Timestamped, Base):
+    __tablename__ = "subnet_plan"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(120))
+    old_cidr: Mapped[str] = mapped_column(Cidr)
+    new_cidr: Mapped[str] = mapped_column(Cidr)
+    old_vlan: Mapped[int | None] = mapped_column(Integer)
+    new_vlan: Mapped[int | None] = mapped_column(Integer)
+    new_gateway: Mapped[str | None] = mapped_column(Inet)
+
+
+class IpMapping(Timestamped, Base):
+    __tablename__ = "ip_mapping"
+    __table_args__ = (UniqueConstraint("project_id", "new_ip", name="ip_mapping_new_ip_unique"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("asset.id", ondelete="CASCADE"))
+    subnet_plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("subnet_plan.id"))
+    old_ip: Mapped[str] = mapped_column(Inet)
+    new_ip: Mapped[str] = mapped_column(Inet)
+    status: Mapped[IpStatus] = mapped_column(E(IpStatus), default=IpStatus.a_faire)
+    switched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    switched_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+
+
+# --- Supervision ----------------------------------------------------------------
+
+
+class MonitoringSource(Timestamped, Base):
+    __tablename__ = "monitoring_source"
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))  # zabbix, centreon, librenms, prtg
+    base_url: Mapped[str] = mapped_column(String(300))
+    credential_ref: Mapped[str] = mapped_column(String(160))  # nom du secret dans le coffre, jamais la valeur
+
+
+class MonitoringCheck(Timestamped, Base):
+    __tablename__ = "monitoring_check"
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("asset.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitoring_source.id"))
+    check_type: Mapped[str] = mapped_column(String(32))
+    external_id: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[MonitoringState] = mapped_column(E(MonitoringState), default=MonitoringState.non_configure)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# --- Livrables, incidents, rapport, audit ----------------------------------------
+
+
+class Deliverable(Timestamped, Base):
+    __tablename__ = "deliverable"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[DeliverableKind] = mapped_column(E(DeliverableKind))
+    title: Mapped[str] = mapped_column(String(200))
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+    status: Mapped[DeliverableStatus] = mapped_column(E(DeliverableStatus), default=DeliverableStatus.brouillon)
+
+
+class DeliverableVersion(Timestamped, Base):
+    __tablename__ = "deliverable_version"
+    __table_args__ = (UniqueConstraint("deliverable_id", "number"),)
+    deliverable_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("deliverable.id", ondelete="CASCADE"))
+    number: Mapped[int] = mapped_column(Integer)
+    object_key: Mapped[str] = mapped_column(String(300))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    mime: Mapped[str] = mapped_column(String(120))
+    scan_status: Mapped[str] = mapped_column(String(16), default="pending")
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+
+
+class Incident(Timestamped, Base):
+    __tablename__ = "incident"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plan_node.id", ondelete="SET NULL"))
+    severity: Mapped[Severity] = mapped_column(E(Severity))
+    description: Mapped[str] = mapped_column(Text)
+    resolution: Mapped[str | None] = mapped_column(Text)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Report(Timestamped, Base):
+    __tablename__ = "report"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), unique=True)
+    summary: Mapped[str | None] = mapped_column(Text)
+    deviations: Mapped[str | None] = mapped_column(Text)
+    recommendations: Mapped[str | None] = mapped_column(Text)
+    generated_pdf_key: Mapped[str | None] = mapped_column(String(300))
+    signed_by_client: Mapped[str | None] = mapped_column(String(160))
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AuditLog(Base):
+    """Journal en ajout seul : le rôle applicatif n'a ni UPDATE ni DELETE sur cette table."""
+
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+    ip: Mapped[str | None] = mapped_column(String(45))
+    action: Mapped[str] = mapped_column(String(64))
+    object_type: Mapped[str] = mapped_column(String(64))
+    object_id: Mapped[str | None] = mapped_column(String(64))
+    before: Mapped[dict | None] = mapped_column(Json)
+    after: Mapped[dict | None] = mapped_column(Json)

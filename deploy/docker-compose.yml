@@ -1,0 +1,60 @@
+name: mind-mapper
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mindmapper
+      POSTGRES_USER: mindmapper
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [db:/var/lib/postgresql/data]
+    networks: [back]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mindmapper"]
+      interval: 10s
+      retries: 5
+
+  api:
+    build: ../api
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [back, front]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  web:
+    build: ../web
+    restart: unless-stopped
+    depends_on: [api]
+    networks: [front]
+    security_opt: ["no-new-privileges:true"]
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["443:443", "80:80"]
+    environment:
+      MM_DOMAIN: ${MM_DOMAIN:-mindmapper.local}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [web]
+    networks: [front]
+
+networks:
+  back: { internal: true }
+  front: {}
+
+volumes:
+  db: {}
+  caddy: {}
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt

@@ -1,0 +1,7 @@
+# Remplacez le nom par celui de votre serveur. Pour un réseau interne, utilisez "tls internal"
+# ou vos propres certificats : tls /certs/fullchain.pem /certs/privkey.pem
+{$MM_DOMAIN:mindmapper.local} {
+	tls internal
+	reverse_proxy web:8080
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains"
+}

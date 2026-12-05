@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind Mapper prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool for network and systems teams, dense and exact
+   IDEA an intervention binder: map of the operation, then the tabs a field team flips through
+   PICTURE the live mind map of the intervention, nodes coloured by status, phase progress on each node
+   COLOUR ice ground, ink bar and text, hot pink for what needs attention, quiet status colours
+   TYPE Space Grotesk for titles and node labels, Inter for everything else
+   LAYOUT ink bar with project and role, tab row, map wide with the editing panel on its right; stacked on phones */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--panel:light-dark(#ffffff,#0b3140);--soft:light-dark(#eef8fb,#0f3a4a);--line:light-dark(#b7d4de,#24566a);--muted:light-dark(#3b5c69,#9dc2ce);--pink:#ff2e7e;--pinkink:light-dark(#c4004f,#ff6fa6);--ok:light-dark(#0b7a55,#45d6a0);--warn:light-dark(#9a5b00,#ffbb55);--crit:light-dark(#c3102b,#ff7085);--doing:light-dark(#1a63c4,#7ab6ff);--todo:light-dark(#7a96a1,#6f93a0)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+.bar{background:#06222e;color:#dff1f7;padding:12px max(16px,3vw);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;border-bottom:1px solid #24566a}
+.brand{font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:15px;color:#9dc2ce}
+.bar h1{font-size:clamp(20px,2.6vw,28px);color:#fff}
+.bar .meta{color:#9dc2ce;font-size:14px}
+.grow{flex:1 1 280px}
+.role{display:flex;align-items:center;gap:8px;font-size:14px;color:#9dc2ce}
+.role select{background:#0f3a4a;color:#fff;border:1px solid #3a6f84;border-radius:8px;padding:8px 10px;min-height:40px;font-size:15px}
+.prog{display:flex;align-items:center;gap:10px;font-size:14px;color:#dff1f7;white-space:nowrap}
+.prog i{display:block;width:120px;height:8px;border-radius:4px;background:#24566a;overflow:hidden}
+.prog i b{display:block;height:100%;background:var(--pink)}
+nav{display:flex;gap:4px;overflow-x:auto;padding:0 max(16px,3vw);background:var(--panel);border-bottom:1px solid var(--line)}
+nav a{flex:none;padding:12px 14px;color:var(--muted);text-decoration:none;font-weight:500;border-bottom:3px solid transparent;white-space:nowrap}
+nav a[aria-current=page]{color:var(--ink);border-color:var(--pink)}
+nav a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+main{padding:20px max(16px,3vw) 40px;max-width:1400px;margin:0 auto}
+.note{font-size:13px;color:var(--muted);margin:6px 0 0}
+.roleinfo{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px;color:var(--muted);margin-bottom:16px}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:14px}
+.head h2{font-size:clamp(22px,2.4vw,30px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.map{overflow:auto;max-height:72vh;padding:0}
+.map svg{display:block}
+.map svg text{font-family:"Space Grotesk",Inter,sans-serif}
+.nd{cursor:pointer}
+.nd:focus{outline:none}
+.nd:focus-visible rect.box{stroke:var(--pink);stroke-width:3}
+.panel{position:sticky;top:12px;display:grid;gap:12px}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+input[type=text],input[type=datetime-local],input[type=date],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px;min-height:44px;width:100%}
+textarea{min-height:96px;resize:vertical;line-height:1.5}
+input:disabled,select:disabled,textarea:disabled{opacity:.65;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer;font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.warn{background:transparent;color:var(--crit);border:1px solid var(--crit)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn:hover:not(:disabled){filter:brightness(1.15)}
+.chk{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}
+.chk:first-child{border-top:0}
+.chk input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--pink);flex:none}
+.chk.done span{color:var(--muted);text-decoration:line-through}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap}
+.pill::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.s-a_faire,.s-non_configure,.s-brouillon{color:var(--todo)}
+.s-en_cours,.s-bascule,.s-en_attente,.s-relecture{color:var(--doing)}
+.s-termine,.s-valide,.s-ok,.s-livre{color:var(--ok)}
+.s-bloque,.s-alerte,.s-rollback{color:var(--crit)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.phase h3{font-size:19px;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.phase h3 small{font:500 14px Inter,sans-serif;color:var(--muted);white-space:nowrap}
+.meter{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin:8px 0 10px}
+.meter b{display:block;height:100%;background:var(--pink)}
+.task{margin-top:12px}
+.task h4{margin:0 0 2px;font-size:15px;font-weight:600}
+.task .who{font-size:13px;color:var(--muted)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td code,.mono{font:500 14px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+td select,td input[type=text]{min-height:40px;padding:6px 8px;font-size:15px}
+.err{color:var(--pinkink);font-size:13px;font-weight:500}
+.okk{color:var(--ok);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:12px;margin:14px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font:600 clamp(24px,3vw,32px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--muted)}
+.kpi.hot b{color:var(--pinkink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px}
+.chip b{font-weight:600}
+form.add{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;margin-top:14px}
+.doc{max-width:900px}
+.doc section{margin-top:22px}
+.doc h3{font-size:20px;margin-bottom:8px}
+.sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+details summary{cursor:pointer;font-weight:600;padding:8px 0}
+.log{font-size:13px;color:var(--muted);max-height:260px;overflow:auto}
+.log div{padding:4px 0;border-top:1px solid var(--line)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#06222e;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+footer{padding:16px max(16px,3vw);font-size:13px;color:var(--muted);border-top:1px solid var(--line);text-align:center}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:900px){.mapwrap{grid-template-columns:minmax(0,1fr)}.panel{position:static}.map{max-height:60vh}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--muted);text-align:left}.prog i{width:80px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').querySelector('thead tr')?.cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="bar">
+  <div class="grow">
+    <div class="brand">Mind Mapper</div>
+    <h1 id="ptitle">Re-IP du site de Lyon</h1>
+    <div class="meta" id="pmeta">Société Exemple · fenêtre d'intervention le samedi 16 janvier 2027, 8 h à 20 h</div>
+  </div>
+  <div class="prog" id="gprog"></div>
+  <label class="role" for="role">Profil
+    <select id="role">
+      <option value="admin">Administrateur</option>
+      <option value="cp">Chef de projet</option>
+      <option value="tech">Technicien</option>
+      <option value="read">Lecteur (client)</option>
+    </select>
+  </label>
+</header>
+<nav id="tabs" aria-label="Sections">
+  <a href="#carte">Mind map</a>
+  <a href="#checklists">Check-lists</a>
+  <a href="#taches">Tâches et équipes</a>
+  <a href="#reip">Plan de re-IP</a>
+  <a href="#supervision">Supervision</a>
+  <a href="#livrables">Livrables</a>
+  <a href="#rapport">Rapport</a>
+</nav>
+<main id="main"><p>Chargement du prototype…</p></main>
+<footer>Prototype de démonstration, données fictives, enregistrées uniquement dans ce navigateur. <button class="btn ghost" id="reset" type="button">Réinitialiser les données</button><br>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const KEY='mm-proto-v1';
+const TEAMS=[['t-res','Équipe Réseau'],['t-sys','Équipe Systèmes'],['t-pdt','Équipe Poste de travail'],['t-sec','Équipe Sécurité'],['t-ext','Prestataire wifi']];
+const PEOPLE=[['u1','K. Diallo','t-res'],['u2','M. Laurent','t-res'],['u3','S. Benali','t-sys'],['u4','J. Morel','t-sec'],['u5','L. Petit','t-pdt'],['u6','A. Rossi','t-sys']];
+const ST={a_faire:'À faire',en_cours:'En cours',termine:'Terminé',bloque:'Bloqué'};
+const KIND={root:'Intervention',phase:'Phase',jalon:'Jalon',tache:'Tâche'};
+const IPST={a_faire:'À faire',bascule:'Basculé',valide:'Validé',rollback:'Rollback'};
+const MONST={non_configure:'Non configuré',en_attente:'En attente',ok:'OK',alerte:'Alerte'};
+const DST={brouillon:'Brouillon',relecture:'En relecture',valide:'Validé',livre:'Livré'};
+const DKIND={plan_reseau:'Plan réseau',plan_adressage:"Plan d'adressage",matrice_flux:'Matrice de flux',dat:'DAT',procedure:'Procédure',backup_config:'Sauvegarde config',pv_recette:'PV de recette',autre:'Autre'};
+const AKIND={switch:'Switch',routeur:'Routeur',firewall:'Firewall',borne_wifi:'Wifi',serveur:'Serveur',poste:'Poste',imprimante:'Imprimante',autre:'Autre'};
+const SEV={mineur:'Mineur',majeur:'Majeur',critique:'Critique'};
+const ROLES={admin:'Administrateur',cp:'Chef de projet',tech:'Technicien',read:'Lecteur'};
+const RINFO={admin:'Administrateur : tous les droits, y compris la gestion des comptes et des connecteurs dans la version complète.',cp:"Chef de projet : construit le plan, attribue les tâches, valide les livrables et rédige le rapport.",tech:'Technicien : coche les check-lists, met à jour les statuts, les bascules IP, la supervision et déclare les incidents. La structure du plan reste en lecture.',read:'Lecteur : consultation seule, pensé pour le client ou la direction. Dans la version complète, ces droits sont contrôlés par le serveur.'};
+const PERM={structure:['admin','cp'],progress:['admin','cp','tech'],ipedit:['admin','cp'],ipstatus:['admin','cp','tech'],mon:['admin','cp','tech'],deliv:['admin','cp'],report:['admin','cp'],incident:['admin','cp','tech']};
+
+let n=0;const uid=()=>'x'+Date.now().toString(36)+(n++).toString(36);
+const C=(...l)=>l.map((t,i)=>({id:'c'+(n++),t:t.replace(/^\+/,''),d:t[0]==='+'}));
+function seed(){
+  const N=(id,p,k,title,st,who,due,key,cl)=>({id,p,k,title,st,who:who||'',due:due||'',key:!!key,cl:cl||[]});
+  return {role:'cp',sel:'root',fold:[],flt:'',left:false,audit:[],
+  nodes:[
+    N('root',null,'root','Re-IP du site de Lyon','en_cours','user:u1','2027-01-16T20:00',true),
+    N('p1','root','phase','Préparation','en_cours','user:u1'),
+    N('n11','p1','tache',"Inventaire et audit de l'existant",'termine','team:t-res','2026-12-10T18:00',0,C('+Export ARP et MAC des switchs','+Relevé des IP fixes (imprimantes, caméras, badgeuses)','+Inventaire des serveurs et de leurs dépendances')),
+    N('n12','p1','jalon',"Plan d'adressage cible validé",'termine','user:u1','2026-12-18T12:00',1,C('+Découpage VLAN validé','+Plan de re-IP signé par le client')),
+    N('n13','p1','tache','Matrice de flux firewall','en_cours','team:t-sec','2027-01-08T18:00',0,C('+Recensement des flux existants','+Nouvelles règles rédigées','Relecture sécurité')),
+    N('n14','p1','tache','Communication aux utilisateurs','a_faire','user:u5','2027-01-11T10:00',0,C('Mail d\'information à J-5','Rappel la veille au soir')),
+    N('p2','root','phase','Cœur de réseau','a_faire','team:t-res'),
+    N('n21','p2','tache','Sauvegarde des configurations','a_faire','user:u2','2027-01-15T17:00',0,C('Backup running-config des switchs','Backup routeur et firewall','Copie hors site des sauvegardes')),
+    N('n22','p2','tache','Nouveaux VLAN et SVI','a_faire','team:t-res','2027-01-16T09:00',0,C('VLAN 110, 120, 130 et 199 créés','SVI et HSRP configurés','Relais DHCP mis à jour')),
+    N('n23','p2','jalon','Bascule du routage','a_faire','user:u1','2027-01-16T10:30',1,C('Routes statiques mises à jour','Tests ping inter-VLAN')),
+    N('p3','root','phase','Firewall','a_faire','team:t-sec'),
+    N('n31','p3','tache','Objets et règles','a_faire','user:u4','2027-01-16T11:00',0,C('Objets réseau mis à jour','Règles appliquées','NAT revu')),
+    N('n32','p3','tache','VPN site à site','a_faire','user:u4','2027-01-16T12:00',0,C('Sélecteurs de trafic modifiés','Tunnel remonté côté siège')),
+    N('p4','root','phase','Wifi','a_faire','team:t-ext'),
+    N('n41','p4','tache','Re-IP contrôleur et bornes','a_faire','team:t-ext','2027-01-16T13:00',0,C('Contrôleur basculé','14 bornes rejointes','SSID invités toujours isolé')),
+    N('p5','root','phase','Serveurs','a_faire','team:t-sys'),
+    N('n51','p5','tache','AD, DNS et DHCP','a_faire','user:u3','2027-01-16T11:30',1,C('Nouvelles étendues DHCP','Zones DNS mises à jour','Réplication AD vérifiée')),
+    N('n52','p5','tache','Serveurs applicatifs','a_faire','user:u6','2027-01-16T14:00',0,C('ERP','Serveur de fichiers','Licences liées à l\'IP vérifiées')),
+    N('p6','root','phase','Postes et périphériques','a_faire','team:t-pdt'),
+    N('n61','p6','tache','Renouvellement DHCP des postes','a_faire','team:t-pdt','2027-01-16T15:00',0,C('Renouvellement forcé par GPO','Contrôle sur un échantillon de 10 postes')),
+    N('n62','p6','tache','Imprimantes et IP fixes','a_faire','user:u5','2027-01-16T15:30',0,C('6 imprimantes réadressées','Files d\'impression mises à jour')),
+    N('p7','root','phase','Recette et supervision','a_faire','user:u1'),
+    N('n71','p7','jalon','Point de non-retour','a_faire','user:u1','2027-01-16T16:00',1,C('Décision go ou rollback')),
+    N('n72','p7','tache','Mise en supervision','a_faire','user:u2','2027-01-16T17:00',0,C('Hôtes mis à jour dans Zabbix','Alertes testées')),
+    N('n73','p7','jalon','Recette avec le client','a_faire','user:u1','2027-01-16T18:30',1,C('Tests applicatifs','PV de recette signé'))
+  ],
+  subnets:[
+    {id:'s1',label:'Utilisateurs',oc:'192.168.1.0/24',ov:1,nc:'10.69.10.0/24',nv:110,gw:'10.69.10.1'},
+    {id:'s2',label:'Serveurs',oc:'192.168.10.0/24',ov:10,nc:'10.69.20.0/24',nv:120,gw:'10.69.20.1'},
+    {id:'s3',label:'Wifi',oc:'192.168.50.0/24',ov:50,nc:'10.69.30.0/24',nv:130,gw:'10.69.30.1'},
+    {id:'s4',label:'Management',oc:'192.168.99.0/24',ov:99,nc:'10.69.99.0/24',nv:199,gw:'10.69.99.1'}
+  ],
+  assets:[
+    ['LYO-CORE-01','switch','s4','192.168.99.2','10.69.99.2','valide','ok','Ping, SNMP, interfaces'],
+    ['LYO-ACC-01','switch','s4','192.168.99.11','10.69.99.11','valide','ok','Ping, SNMP'],
+    ['LYO-ACC-02','switch','s4','192.168.99.12','10.69.99.12','bascule','alerte','Ping, SNMP'],
+    ['LYO-RTR-01','routeur','s4','192.168.99.1','10.69.99.3','a_faire','ok','Ping, SNMP, BGP'],
+    ['LYO-FW-01','firewall','s4','192.168.99.254','10.69.99.254','a_faire','ok','Ping, HTTPS, VPN'],
+    ['LYO-WLC-01','borne_wifi','s4','192.168.99.20','10.69.99.20','a_faire','en_attente','Ping, SNMP'],
+    ['LYO-AP-03','borne_wifi','s3','192.168.50.13','10.69.30.13','a_faire','non_configure',''],
+    ['LYO-DC-01','serveur','s2','192.168.10.10','10.69.20.10','a_faire','ok','Ping, services AD'],
+    ['LYO-DC-02','serveur','s2','192.168.10.11','10.69.20.11','a_faire','ok','Ping, services AD'],
+    ['LYO-ERP-01','serveur','s2','192.168.10.20','10.69.20.20','a_faire','ok','Ping, HTTPS'],
+    ['LYO-FS-01','serveur','s2','192.168.10.25','10.69.20.20','a_faire','en_attente','Ping, SMB'],
+    ['LYO-PRT-RDC','imprimante','s1','192.168.1.200','10.69.11.200','a_faire','non_configure',''],
+    ['LYO-PRT-ETG1','imprimante','s1','192.168.1.201','10.69.10.201','a_faire','non_configure','']
+  ].map(a=>({id:uid(),h:a[0],k:a[1],s:a[2],o:a[3],nw:a[4],st:a[5],mon:a[6],chk:a[7],tool:'Zabbix',val:a[6]==='ok'?'M. Laurent':''})),
+  delivs:[
+    ['Plan réseau L2 et L3 cible','plan_reseau',3,'u1','valide','lyon-l2l3-v3.drawio'],
+    ["Plan d'adressage IP",'plan_adressage',2,'u2','valide','lyon-adressage-v2.xlsx'],
+    ['Matrice de flux firewall','matrice_flux',1,'u4','relecture','lyon-flux-v1.xlsx'],
+    ["Dossier d'architecture technique",'dat',1,'u1','brouillon','lyon-dat-v1.docx'],
+    ['Procédure de bascule et de rollback','procedure',2,'u1','relecture','lyon-bascule-v2.pdf'],
+    ['Sauvegardes des configurations avant bascule','backup_config',0,'u2','brouillon',''],
+    ['PV de recette','pv_recette',0,'u1','brouillon','']
+  ].map(d=>({id:uid(),t:d[0],k:d[1],v:d[2],o:d[3],st:d[4],f:d[5]})),
+  incidents:[{id:uid(),sev:'mineur',at:'02/12/2026 21:40',d:"LYO-ACC-02 : supervision SNMP perdue après la bascule pilote, l'ACL de management n'autorise pas encore la nouvelle IP du collecteur.",r:'',open:true}],
+  rep:{sum:"Bascule pilote du VLAN de management réalisée le 2 décembre 2026 sur trois switchs. Deux équipements validés, un en attente de correction de l'ACL SNMP. La préparation de la fenêtre du 16 janvier se poursuit : matrice de flux en relecture, communication aux utilisateurs à envoyer.",dev:"Le serveur de fichiers LYO-FS-01 reprend l'adresse prévue pour l'ERP et l'imprimante du rez-de-chaussée sort du nouveau plan utilisateurs. Les deux lignes sont à corriger avant le gel du plan.",rec:"Ajouter la nouvelle IP du collecteur Zabbix dans l'ACL de management de tous les switchs avant la fenêtre. Prévoir une personne dédiée au contrôle des imprimantes, souvent oubliées lors des re-IP.",signer:'',signdate:''}};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+if(!S||!S.nodes)S=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const can=a=>PERM[a].includes(S.role);
+const dis=a=>can(a)?'':' disabled';
+const nowS=()=>new Date().toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
+const log=a=>{S.audit.unshift({at:nowS(),r:ROLES[S.role],a});S.audit=S.audit.slice(0,200)};
+const toastEl=document.getElementById('toast');let tt;
+const toast=m=>{toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),2200)};
+const who=w=>{if(!w)return 'Non attribué';const[t,i]=w.split(':');const r=t==='team'?TEAMS.find(x=>x[0]===i):PEOPLE.find(x=>x[0]===i);return r?r[1]:'Non attribué'};
+const pname=i=>(PEOPLE.find(p=>p[0]===i)||[,''])[1];
+function fdate(s){if(!s)return '';const m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);if(!m)return '';const d=new Date(+m[1],m[2]-1,+m[3]);return d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})+(m[4]?' '+m[4]+':'+m[5]:'')}
+const kids=id=>S.nodes.filter(x=>x.p===id);
+const node=id=>S.nodes.find(x=>x.id===id);
+function sub(id){const out=[];const w=i=>{for(const k of kids(i)){out.push(k);w(k.id)}};w(id);return out}
+function cl(list){let t=0,d=0;for(const x of list)for(const c of x.cl){t++;if(c.d)d++}return{t,d,p:t?Math.round(d*100/t):0}}
+const phaseOf=x=>{let c=x;while(c&&c.p!=='root'&&c.p)c=node(c.p);return c};
+const opts=(m,v)=>Object.entries(m).map(([k,l])=>`<option value="${k}"${k===v?' selected':''}>${esc(l)}</option>`).join('');
+const whoOpts=v=>`<option value="">Non attribué</option><optgroup label="Équipes">${TEAMS.map(t=>`<option value="team:${t[0]}"${v==='team:'+t[0]?' selected':''}>${esc(t[1])}</option>`).join('')}</optgroup><optgroup label="Personnes">${PEOPLE.map(p=>`<option value="user:${p[0]}"${v==='user:'+p[0]?' selected':''}>${esc(p[1])}</option>`).join('')}</optgroup>`;
+const pill=(st,m)=>`<span class="pill s-${st}">${esc(m[st]||st)}</span>`;
+
+/* ---- adressage IPv4 ---- */
+function ip2n(s){const m=String(s).trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);if(!m)return null;const o=m.slice(1).map(Number);if(o.some(x=>x>255))return null;return((o[0]<<24)>>>0)+(o[1]<<16)+(o[2]<<8)+o[3]}
+function cidr(c){const[b,l]=String(c).split('/');const bn=ip2n(b),len=+l;if(bn===null||!(len>=0&&len<=32))return null;const mask=len===0?0:(0xffffffff<<(32-len))>>>0;const net=(bn&mask)>>>0;return{net,bc:(net|(~mask>>>0))>>>0,mask}}
+const inC=(ipn,c)=>c&&((ipn&c.mask)>>>0)===c.net;
+function ipIssues(a){const out=[];const sn=S.subnets.find(s=>s.id===a.s);const nn=ip2n(a.nw),on=ip2n(a.o);
+  if(on===null)out.push('ancienne IP invalide');else if(sn&&!inC(on,cidr(sn.oc)))out.push('ancienne IP hors '+sn.oc);
+  if(nn===null){out.push('nouvelle IP invalide');return out}
+  if(sn){const c=cidr(sn.nc);if(!inC(nn,c))out.push('hors du plan '+sn.nc);else if(nn===c.net||nn===c.bc)out.push('adresse réseau ou broadcast');if(nn===ip2n(sn.gw))out.push('identique à la passerelle')}
+  const dup=S.assets.filter(b=>b!==a&&ip2n(b.nw)===nn);if(dup.length)out.push('doublon avec '+dup.map(b=>b.h).join(', '));return out}
+
+/* ---- rendu ---- */
+const main=document.getElementById('main');
+const VIEWS=['carte','checklists','taches','reip','supervision','livrables','rapport'];
+const view=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:'carte'};
+function header(){const all=S.nodes.filter(x=>x.k!=='phase'&&x.k!=='root');const c=cl(all);
+  document.getElementById('ptitle').textContent=node('root').title;
+  document.getElementById('gprog').innerHTML=`Check-lists <i><b style="width:${c.p}%"></b></i> ${c.p} %`;
+  document.getElementById('role').value=S.role;
+  for(const a of document.querySelectorAll('#tabs a')){if(a.getAttribute('href')==='#'+view())a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}}
+function render(){header();const v=view();main.innerHTML=`<div class="roleinfo">${esc(RINFO[S.role])}</div>`+({carte:vMap,checklists:vCl,taches:vTasks,reip:vIp,supervision:vMon,livrables:vDel,rapport:vRep}[v])();if(v==='carte')drawMap();save()}
+
+function vMap(){const x=node(S.sel)||node('root');S.sel=x.id;const isRoot=x.k==='root';const c=cl(x.k==='tache'||x.k==='jalon'?[x]:sub(x.id));
+  return `<div class="head"><div><h2>Carte de l'intervention</h2><p class="note">Cliquez sur un nœud pour l'éditer. La même donnée alimente les check-lists, les tâches et le rapport.</p></div>
+  <div class="row"><button class="btn ghost" data-act="foldall" type="button">Tout replier</button><button class="btn ghost" data-act="unfold" type="button">Tout déplier</button></div></div>
+  <div class="mapwrap"><div class="card map" id="map" aria-label="Mind map de l'intervention"></div>
+  <aside class="card panel" aria-label="Détail du nœud">
+    <div class="row" style="justify-content:space-between"><strong>${esc(KIND[x.k])}</strong>${pill(x.st,ST)}</div>
+    <label class="f" for="f-title">Intitulé<input type="text" id="f-title" data-nf="title" value="${esc(x.title)}"${dis('structure')}></label>
+    ${isRoot?'':`<label class="f" for="f-kind">Type<select id="f-kind" data-nf="k"${dis('structure')}>${opts({phase:'Phase',jalon:'Jalon',tache:'Tâche'},x.k)}</select></label>`}
+    <label class="f" for="f-st">Statut<select id="f-st" data-nf="st"${dis('progress')}>${opts(ST,x.st)}</select></label>
+    <label class="f" for="f-who">Attribué à<select id="f-who" data-nf="who"${dis('structure')}>${whoOpts(x.who)}</select></label>
+    <label class="f" for="f-due">Échéance<input type="datetime-local" id="f-due" data-nf="due" value="${esc(x.due)}"${dis('structure')}></label>
+    <label class="chk" for="f-key" style="border:0"><input type="checkbox" id="f-key" data-nf="key"${x.key?' checked':''}${dis('structure')}><span>Point clé, affiché en rose sur la carte</span></label>
+    <div><strong>Check-list</strong> <span class="note">${c.d}/${c.t}${isRoot||x.k==='phase'?' sur la branche':''}</span>
+      <div class="meter"><b style="width:${c.p}%"></b></div>
+      ${(isRoot||x.k==='phase')?'<p class="note">Les éléments se gèrent sur les tâches et jalons de cette branche.</p>':x.cl.map(i=>`<label class="chk${i.d?' done':''}" for="ci-${i.id}"><input type="checkbox" id="ci-${i.id}" data-ci="${i.id}"${i.d?' checked':''}${dis('progress')}><span>${esc(i.t)}</span></label>`).join('')+
+      (can('structure')?`<form class="row" data-form="addci" style="margin-top:8px"><input type="text" id="f-newci" name="t" placeholder="Nouvel élément" aria-label="Nouvel élément de check-list" style="flex:1 1 160px"><button class="btn ghost" type="submit">Ajouter</button></form>`:'')}
+    </div>
+    <div class="row">
+      <button class="btn" data-act="addnode" type="button"${dis('structure')}>Ajouter un sous-nœud</button>
+      ${isRoot?'':`<button class="btn warn" data-act="delnode" type="button"${dis('structure')}>Supprimer</button>`}
+    </div>
+  </aside></div>`}
+
+function drawMap(){const el=document.getElementById('map');if(!el)return;
+  const NW=210,NH=50,GX=46,RH=62,P=20;const pos={};let leaf=0,maxD=0;
+  const place=(id,d)=>{maxD=Math.max(maxD,d);const ks=S.fold.includes(id)?[]:kids(id);let y;if(!ks.length){y=leaf++*RH}else{const ys=ks.map(k=>place(k.id,d+1));y=(ys[0]+ys[ys.length-1])/2}pos[id]={x:P+d*(NW+GX),y:P+y};return y};
+  place('root',0);
+  const W=P*2+(maxD+1)*NW+maxD*GX,H=P*2+(leaf-1)*RH+NH;
+  const col=st=>`var(--${{a_faire:'todo',en_cours:'doing',termine:'ok',bloque:'crit'}[st]})`;
+  let lines='',nodes='';
+  for(const x of S.nodes){const p=pos[x.id];if(!p)continue;
+    if(x.p&&pos[x.p]){const q=pos[x.p];const x1=q.x+NW,y1=q.y+NH/2,x2=p.x,y2=p.y+NH/2,m=(x1+x2)/2;lines+=`<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}" fill="none" stroke="var(--line)" stroke-width="2"/>`}
+    const root=x.k==='root',ph=x.k==='phase',sel=x.id===S.sel;const c=cl(ph||root?sub(x.id):[x]);const folded=S.fold.includes(x.id)&&kids(x.id).length;
+    const fill=root?'var(--ink)':ph?'var(--panel)':'var(--soft)';const tc=root?'var(--bg)':'var(--ink)';
+    const t=x.title.length>24?x.title.slice(0,23)+'…':x.title;
+    const meta=(x.k==='jalon'?'◆ ':'')+(x.due?fdate(x.due):who(x.who));
+    nodes+=`<g class="nd" tabindex="0" role="button" data-node="${esc(x.id)}" aria-label="${esc(KIND[x.k]+' '+x.title+', '+ST[x.st])}" transform="translate(${p.x},${p.y})">
+      <title>${esc(x.title)}\n${esc(who(x.who))}${x.due?' · '+esc(fdate(x.due)):''}\n${esc(ST[x.st])} · check-list ${c.d}/${c.t}</title>
+      <rect class="box" width="${NW}" height="${NH}" rx="9" fill="${fill}" stroke="${sel?'var(--pink)':x.key?'var(--pinkink)':'var(--line)'}" stroke-width="${sel?3:x.key?2:1}"/>
+      ${root?'':`<circle cx="14" cy="17" r="5" fill="${col(x.st)}"/>`}
+      <text x="${root?12:26}" y="21" font-size="14" font-weight="600" fill="${tc}">${esc(t)}</text>
+      <text x="${root?12:26}" y="39" font-size="13" fill="${root?'var(--bg)':'var(--muted)'}" opacity=".85">${esc(meta.length>27?meta.slice(0,26)+'…':meta)}${folded?' · +'+sub(x.id).length:''}</text>
+      ${c.t?`<rect x="0" y="${NH-4}" width="${NW}" height="4" rx="2" fill="${root?'#24566a':'var(--line)'}" opacity=".6"/><rect x="0" y="${NH-4}" width="${NW*c.p/100}" height="4" rx="2" fill="var(--pink)"/>`:''}
+    </g>`}
+  el.innerHTML=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Arbre de l'intervention">${lines}${nodes}</svg>`}
+
+function vCl(){const ph=kids('root');const f=S.left;
+  return `<div class="head"><div><h2>Check-lists par phase</h2><p class="note">Cochez directement sur le terrain. Chaque coche est tracée dans le journal.</p></div>
+  <label class="chk" for="f-left" style="border:0"><input type="checkbox" id="f-left" data-act="left"${f?' checked':''}><span>Afficher seulement ce qui reste</span></label></div>
+  <div class="grid2">${ph.map(p=>{const ts=sub(p.id).filter(x=>x.cl.length);const c=cl(ts);
+    const body=ts.map(t=>{const items=t.cl.filter(i=>!f||!i.d);if(!items.length)return '';return `<div class="task"><h4>${esc(t.title)}</h4><div class="who">${esc(who(t.who))}${t.due?' · '+esc(fdate(t.due)):''} · ${pill(t.st,ST)}</div>${items.map(i=>`<label class="chk${i.d?' done':''}" for="cc-${i.id}"><input type="checkbox" id="cc-${i.id}" data-ci="${i.id}"${i.d?' checked':''}${dis('progress')}><span>${esc(i.t)}</span></label>`).join('')}</div>`}).join('');
+    return `<section class="card phase"><h3>${esc(p.title)}<small>${c.d}/${c.t}</small></h3><div class="meter"><b style="width:${c.p}%"></b></div>${body||'<p class="note">Tout est coché sur cette phase.</p>'}</section>`}).join('')}</div>`}
+
+function vTasks(){const all=S.nodes.filter(x=>x.k==='tache'||x.k==='jalon').sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
+  const match=x=>{if(!S.flt)return true;if(x.who===S.flt)return true;if(S.flt.startsWith('team:')&&x.who.startsWith('user:')){const p=PEOPLE.find(q=>'user:'+q[0]===x.who);return p&&'team:'+p[2]===S.flt}return false};
+  const list=all.filter(match);const load={};for(const x of all){const k=who(x.who);if(x.st!=='termine')load[k]=(load[k]||0)+1}
+  return `<div class="head"><div><h2>Tâches et attributions</h2><p class="note">Filtrer sur une équipe inclut les tâches de ses membres.</p></div>
+  <label class="f" for="f-flt" style="min-width:240px">Afficher<select id="f-flt" data-act="flt"><option value="">Toutes les équipes et personnes</option>${whoOpts(S.flt).replace('<option value="">Non attribué</option>','')}</select></label></div>
+  <div class="chips">${Object.entries(load).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="chip">${esc(k)} <b>${v}</b> en cours ou à faire</span>`).join('')}</div>
+  <div class="card scroll"><table class="stack"><thead><tr><th>Tâche</th><th>Phase</th><th>Attribuée à</th><th>Échéance</th><th>Check-list</th><th>Statut</th></tr></thead><tbody>
+  ${list.map(x=>{const c=cl([x]);return `<tr><td><strong>${x.k==='jalon'?'◆ ':''}${esc(x.title)}</strong></td><td>${esc(phaseOf(x)?.title||'')}</td>
+  <td><select aria-label="Attribution de ${esc(x.title)}" data-tn="${x.id}" data-k="who"${dis('structure')}>${whoOpts(x.who)}</select></td>
+  <td style="white-space:nowrap">${esc(fdate(x.due))}</td><td class="num">${c.d}/${c.t}</td>
+  <td><select aria-label="Statut de ${esc(x.title)}" data-tn="${x.id}" data-k="st"${dis('progress')}>${opts(ST,x.st)}</select></td></tr>`}).join('')||'<tr><td colspan="6">Aucune tâche pour ce filtre.</td></tr>'}
+  </tbody></table></div>`}
+
+function vIp(){const iss=S.assets.map(a=>[a,ipIssues(a)]);const bad=iss.filter(x=>x[1].length).length;const done=S.assets.filter(a=>a.st==='valide').length;const sw=S.assets.filter(a=>a.st==='bascule').length;
+  return `<div class="head"><div><h2>Plan de re-IP</h2><p class="note">Contrôles automatiques : format, appartenance au nouveau sous-réseau, passerelle, réseau ou broadcast, doublons.</p></div>
+  <button class="btn ghost" data-act="csv" type="button">Copier en CSV</button></div>
+  <div class="kpis"><div class="kpi"><b>${S.assets.length}</b><span>équipements au plan</span></div><div class="kpi"><b>${done}</b><span>validés</span></div><div class="kpi"><b>${sw}</b><span>basculés, à valider</span></div><div class="kpi${bad?' hot':''}"><b>${bad}</b><span>lignes en anomalie</span></div></div>
+  <div class="card scroll" style="margin-bottom:16px"><table><thead><tr><th>Plan</th><th>Ancien</th><th class="num">VLAN</th><th>Nouveau</th><th class="num">VLAN</th><th>Passerelle</th></tr></thead><tbody>
+  ${S.subnets.map(s=>`<tr><td>${esc(s.label)}</td><td><code>${esc(s.oc)}</code></td><td class="num">${esc(s.ov)}</td><td><code>${esc(s.nc)}</code></td><td class="num">${esc(s.nv)}</td><td><code>${esc(s.gw)}</code></td></tr>`).join('')}</tbody></table></div>
+  <div class="card scroll"><table class="stack"><thead><tr><th>Équipement</th><th>Type</th><th>Plan</th><th>Ancienne IP</th><th>Nouvelle IP</th><th>Contrôle</th><th>Statut</th></tr></thead><tbody>
+  ${iss.map(([a,e])=>`<tr><td><strong class="mono">${esc(a.h)}</strong></td><td>${esc(AKIND[a.k])}</td><td>${esc(S.subnets.find(s=>s.id===a.s)?.label||'')}</td><td><code>${esc(a.o)}</code></td>
+  <td><input type="text" class="mono" aria-label="Nouvelle IP de ${esc(a.h)}" data-ip="${a.id}" data-k="nw" value="${esc(a.nw)}" size="14"${dis('ipedit')}></td>
+  <td>${e.length?`<span class="err">${esc(e.join(' ; '))}</span>`:'<span class="okk">Conforme</span>'}</td>
+  <td><select aria-label="Statut de ${esc(a.h)}" data-ip="${a.id}" data-k="st"${dis('ipstatus')}>${opts(IPST,a.st)}</select></td></tr>`).join('')}</tbody></table>
+  ${can('ipedit')?`<form class="add" data-form="addasset"><label class="f" for="a-h">Nom d'hôte<input type="text" id="a-h" name="h" required></label><label class="f" for="a-k">Type<select id="a-k" name="k">${opts(AKIND,'switch')}</select></label><label class="f" for="a-s">Plan<select id="a-s" name="s">${S.subnets.map(s=>`<option value="${s.id}">${esc(s.label)}</option>`).join('')}</select></label><label class="f" for="a-o">Ancienne IP<input type="text" id="a-o" name="o" required></label><label class="f" for="a-n">Nouvelle IP<input type="text" id="a-n" name="nw" required></label><button class="btn" type="submit">Ajouter l'équipement</button></form>`:''}</div>`}
+
+function vMon(){const ok=S.assets.filter(a=>a.mon==='ok').length,al=S.assets.filter(a=>a.mon==='alerte').length,nc=S.assets.filter(a=>a.mon==='non_configure').length;const p=Math.round(ok*100/S.assets.length);
+  return `<div class="head"><div><h2>Mise en supervision</h2><p class="note">Ici l'état se change à la main pour la démonstration. Dans la version complète, il remonte de l'API Zabbix ou Centreon et le technicien valide.</p></div></div>
+  <div class="kpis"><div class="kpi"><b>${p} %</b><span>couverture OK</span></div><div class="kpi${al?' hot':''}"><b>${al}</b><span>en alerte</span></div><div class="kpi"><b>${nc}</b><span>pas encore déclarés</span></div></div>
+  <div class="meter" style="height:10px"><b style="width:${p}%"></b></div>
+  <div class="card scroll"><table class="stack"><thead><tr><th>Équipement</th><th>Nouvelle IP</th><th>Outil</th><th>Sondes</th><th>État</th><th>Validé par</th></tr></thead><tbody>
+  ${S.assets.map(a=>`<tr><td><strong class="mono">${esc(a.h)}</strong></td><td><code>${esc(a.nw)}</code></td><td>${esc(a.tool)}</td>
+  <td><input type="text" aria-label="Sondes de ${esc(a.h)}" data-mon="${a.id}" data-k="chk" value="${esc(a.chk)}" placeholder="Ping, SNMP…"${dis('mon')}></td>
+  <td><select aria-label="État de supervision de ${esc(a.h)}" data-mon="${a.id}" data-k="mon"${dis('mon')}>${opts(MONST,a.mon)}</select></td><td>${esc(a.val)}</td></tr>`).join('')}</tbody></table></div>`}
+
+function vDel(){const cnt=k=>S.delivs.filter(d=>d.st===k).length;
+  return `<div class="head"><div><h2>Livrables</h2><p class="note">Chaque dépôt crée une version, avec empreinte et scan antivirus dans la version complète.</p></div></div>
+  <div class="chips">${Object.entries(DST).map(([k,l])=>`<span class="chip">${esc(l)} <b>${cnt(k)}</b></span>`).join('')}</div>
+  <div class="card scroll"><table class="stack"><thead><tr><th>Livrable</th><th>Type</th><th class="num">Version</th><th>Responsable</th><th>Fichier</th><th>Statut</th></tr></thead><tbody>
+  ${S.delivs.map(d=>`<tr><td><strong>${esc(d.t)}</strong></td><td>${esc(DKIND[d.k])}</td><td class="num">${d.v?'v'+esc(d.v):'–'}</td><td>${esc(pname(d.o))}</td><td>${d.f?`<code>${esc(d.f)}</code>`:'<span class="note">aucun dépôt</span>'}</td>
+  <td><select aria-label="Statut de ${esc(d.t)}" data-dl="${d.id}"${dis('deliv')}>${opts(DST,d.st)}</select></td></tr>`).join('')}</tbody></table>
+  ${can('deliv')?`<form class="add" data-form="adddel"><label class="f" for="d-t">Intitulé<input type="text" id="d-t" name="t" required></label><label class="f" for="d-k">Type<select id="d-k" name="k">${opts(DKIND,'autre')}</select></label><label class="f" for="d-o">Responsable<select id="d-o" name="o">${PEOPLE.map(p=>`<option value="${p[0]}">${esc(p[1])}</option>`).join('')}</select></label><label class="f" for="d-f">Fichier<input type="file" id="d-f" name="f"></label><button class="btn" type="submit">Ajouter</button></form>`:''}</div>`}
+
+function stats(){const t=S.nodes.filter(x=>x.k==='tache'||x.k==='jalon');const c=cl(t);return{td:t.filter(x=>x.st==='termine').length,tt:t.length,c,ipd:S.assets.filter(a=>a.st==='valide').length,ipt:S.assets.length,mon:Math.round(S.assets.filter(a=>a.mon==='ok').length*100/S.assets.length),dl:S.delivs.filter(d=>d.st==='livre'||d.st==='valide').length,dt:S.delivs.length,inc:S.incidents.filter(i=>i.open).length,bad:S.assets.filter(a=>ipIssues(a).length).length}}
+function vRep(){const s=stats();const r=S.rep;const ed=dis('report');
+  return `<div class="doc"><div class="head"><div><h2>Rapport d'après intervention</h2><p class="note">Les chiffres sont calculés à partir du plan, état au ${esc(nowS())}. Le PDF sera généré côté serveur dans la version complète.</p></div><button class="btn" data-act="md" type="button">Copier en Markdown</button></div>
+  <div class="kpis"><div class="kpi"><b>${s.td}/${s.tt}</b><span>tâches terminées</span></div><div class="kpi"><b>${s.c.p} %</b><span>check-lists</span></div><div class="kpi"><b>${s.ipd}/${s.ipt}</b><span>bascules IP validées</span></div><div class="kpi"><b>${s.mon} %</b><span>supervision OK</span></div><div class="kpi"><b>${s.dl}/${s.dt}</b><span>livrables validés</span></div><div class="kpi${s.inc?' hot':''}"><b>${s.inc}</b><span>incidents ouverts</span></div></div>
+  <section class="card"><h3>Synthèse</h3><textarea id="r-sum" data-rep="sum" aria-label="Synthèse"${ed}>${esc(r.sum)}</textarea></section>
+  <section class="card"><h3>Avancement par phase</h3><div class="scroll"><table><thead><tr><th>Phase</th><th class="num">Tâches</th><th class="num">Check-list</th><th>Statut</th></tr></thead><tbody>
+  ${kids('root').map(p=>{const ts=sub(p.id);const c=cl(ts);return `<tr><td>${esc(p.title)}</td><td class="num">${ts.filter(x=>x.st==='termine').length}/${ts.length}</td><td class="num">${c.p} %</td><td>${pill(p.st,ST)}</td></tr>`}).join('')}</tbody></table></div></section>
+  <section class="card"><h3>Incidents</h3>${S.incidents.map(i=>`<div class="chk"><span class="pill ${i.open?'s-alerte':'s-ok'}">${esc(SEV[i.sev])}</span><div style="flex:1"><div>${esc(i.d)}</div><div class="note">${esc(i.at)}${i.open?' · ouvert':' · clos'}</div></div>${can('incident')?`<button class="btn ghost" data-act="inc" data-id="${i.id}" type="button">${i.open?'Clore':'Rouvrir'}</button>`:''}</div>`).join('')||'<p class="note">Aucun incident déclaré.</p>'}
+  ${can('incident')?`<form class="add" data-form="addinc"><label class="f" for="i-s">Gravité<select id="i-s" name="sev">${opts(SEV,'mineur')}</select></label><label class="f" for="i-d" style="grid-column:span 2">Description<input type="text" id="i-d" name="d" required></label><button class="btn" type="submit">Déclarer</button></form>`:''}</section>
+  <section class="card"><h3>Écarts par rapport au plan</h3>${s.bad?`<p class="err">${s.bad} ligne(s) du plan de re-IP en anomalie, voir l'onglet Plan de re-IP.</p>`:''}<textarea id="r-dev" data-rep="dev" aria-label="Écarts"${ed}>${esc(r.dev)}</textarea></section>
+  <section class="card"><h3>Recommandations</h3><textarea id="r-rec" data-rep="rec" aria-label="Recommandations"${ed}>${esc(r.rec)}</textarea></section>
+  <section class="card"><h3>Livrables remis</h3><ul>${S.delivs.map(d=>`<li>${esc(d.t)}${d.v?' (v'+esc(d.v)+')':''} : ${pill(d.st,DST)}</li>`).join('')}</ul></section>
+  <section class="card"><h3>Validation client</h3><div class="sig"><label class="f" for="r-signer">Nom du signataire<input type="text" id="r-signer" data-rep="signer" value="${esc(r.signer)}"${ed}></label><label class="f" for="r-sd">Date<input type="date" id="r-sd" data-rep="signdate" value="${esc(r.signdate)}"${ed}></label></div></section>
+  <section><details><summary>Journal des actions (${S.audit.length})</summary><div class="log">${S.audit.map(a=>`<div>${esc(a.at)} · ${esc(a.r)} · ${esc(a.a)}</div>`).join('')||'Aucune action enregistrée pour l\'instant.'}</div></details></section></div>`}
+
+function md(){const s=stats(),r=S.rep,root=node('root');
+  return [`# Rapport d'après intervention : ${root.title}`,'',`Société Exemple, site de Lyon. Fenêtre du 16 janvier 2027. Rapport établi le ${nowS()}.`,'','## Chiffres clés','',`- Tâches terminées : ${s.td}/${s.tt}`,`- Check-lists : ${s.c.p} %`,`- Bascules IP validées : ${s.ipd}/${s.ipt}`,`- Supervision OK : ${s.mon} %`,`- Livrables validés : ${s.dl}/${s.dt}`,`- Incidents ouverts : ${s.inc}`,'','## Synthèse','',r.sum,'','## Avancement par phase','','| Phase | Tâches | Check-list | Statut |','|---|---|---|---|',...kids('root').map(p=>{const ts=sub(p.id);return `| ${p.title} | ${ts.filter(x=>x.st==='termine').length}/${ts.length} | ${cl(ts).p} % | ${ST[p.st]} |`}),'','## Incidents','',...(S.incidents.length?S.incidents.map(i=>`- [${SEV[i.sev]}] ${i.d} (${i.at}, ${i.open?'ouvert':'clos'})`):['Aucun.']),'','## Écarts','',r.dev,'','## Recommandations','',r.rec,'','## Livrables','',...S.delivs.map(d=>`- ${d.t}${d.v?' v'+d.v:''} : ${DST[d.st]}`),'','## Validation client','',`Signataire : ${r.signer||'________'}  Date : ${r.signdate||'________'}`,'','---','© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr'].join('\n')}
+async function copy(t,m){try{await navigator.clipboard.writeText(t);toast(m)}catch(e){toast('Copie refusée par le navigateur')}}
+
+/* ---- événements ---- */
+function findCi(id){for(const x of S.nodes){const i=x.cl.find(c=>c.id===id);if(i)return[x,i]}return[]}
+main.addEventListener('click',e=>{const g=e.target.closest('[data-node]');if(g){S.sel=g.dataset.node;render();return}
+  const b=e.target.closest('[data-act]');if(!b||b.tagName==='INPUT'||b.tagName==='SELECT')return;const a=b.dataset.act;const x=node(S.sel);
+  if(a==='foldall'){S.fold=kids('root').map(p=>p.id)}
+  else if(a==='unfold'){S.fold=[]}
+  else if(a==='addnode'&&can('structure')){const k=x.k==='root'?'phase':'tache';const nn={id:uid(),p:x.id,k,title:k==='phase'?'Nouvelle phase':'Nouvelle tâche',st:'a_faire',who:'',due:'',key:false,cl:[]};S.nodes.push(nn);S.fold=S.fold.filter(f=>f!==x.id);S.sel=nn.id;log(`ajout de « ${nn.title} » sous « ${x.title} »`)}
+  else if(a==='delnode'&&can('structure')){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmer la suppression';return}const ids=[x.id,...sub(x.id).map(y=>y.id)];S.nodes=S.nodes.filter(y=>!ids.includes(y.id));S.sel=x.p;log(`suppression de « ${x.title} » et ${ids.length-1} sous-nœud(s)`)}
+  else if(a==='csv'){copy(['hostname;type;plan;ancienne_ip;nouvelle_ip;statut',...S.assets.map(a=>[a.h,a.k,S.subnets.find(s=>s.id===a.s)?.label,a.o,a.nw,a.st].join(';'))].join('\n'),'Plan copié au format CSV');return}
+  else if(a==='md'){copy(md(),'Rapport copié en Markdown');return}
+  else if(a==='inc'&&can('incident')){const i=S.incidents.find(z=>z.id===b.dataset.id);i.open=!i.open;log(`incident ${i.open?'rouvert':'clos'} : ${i.d.slice(0,60)}`)}
+  else return;render()});
+main.addEventListener('keydown',e=>{const g=e.target.closest('[data-node]');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();S.sel=g.dataset.node;render();document.querySelector(`[data-node="${CSS.escape(S.sel)}"]`)?.focus()}});
+main.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+  if(d.nf){const x=node(S.sel);const v=t.type==='checkbox'?t.checked:t.value;if(d.nf==='title'&&!v.trim())return render();const perm=d.nf==='st'?'progress':'structure';if(!can(perm))return render();const old=x[d.nf];x[d.nf]=d.nf==='title'?v.trim():v;log(`« ${x.title} » : ${{title:'intitulé',k:'type',st:'statut',who:'attribution',due:'échéance',key:'point clé'}[d.nf]} ${d.nf==='st'?ST[old]+' → '+ST[v]:d.nf==='who'?'→ '+who(v):'modifié'}`)}
+  else if(d.ci){if(!can('progress'))return render();const[x,i]=findCi(d.ci);if(!i)return;i.d=t.checked;if(x.cl.every(c=>c.d)&&x.st!=='termine'){x.st='termine';toast(`« ${x.title} » passe en Terminé`)}else if(!t.checked&&x.st==='termine')x.st='en_cours';else if(t.checked&&x.st==='a_faire')x.st='en_cours';log(`${t.checked?'coché':'décoché'} : ${i.t} (${x.title})`)}
+  else if(d.act==='left'){S.left=t.checked}
+  else if(d.act==='flt'){S.flt=t.value}
+  else if(d.tn){const x=node(d.tn);if(!can(d.k==='st'?'progress':'structure'))return render();x[d.k]=t.value;log(`« ${x.title} » : ${d.k==='st'?'statut → '+ST[t.value]:'attribution → '+who(t.value)}`)}
+  else if(d.ip){const a=S.assets.find(z=>z.id===d.ip);if(!can(d.k==='st'?'ipstatus':'ipedit'))return render();a[d.k]=t.value.trim();log(`${a.h} : ${d.k==='st'?'re-IP → '+IPST[a.st]:'nouvelle IP → '+a.nw}`)}
+  else if(d.mon){const a=S.assets.find(z=>z.id===d.mon);if(!can('mon'))return render();a[d.k]=t.value;if(d.k==='mon')a.val=t.value==='ok'?ROLES[S.role]:'';log(`${a.h} : supervision ${d.k==='mon'?'→ '+MONST[a.mon]:'sondes modifiées'}`)}
+  else if(d.dl){const x=S.delivs.find(z=>z.id===d.dl);if(!can('deliv'))return render();x.st=t.value;log(`livrable « ${x.t} » → ${DST[x.st]}`)}
+  else if(d.rep){if(!can('report'))return render();S.rep[d.rep]=t.value;log(`rapport : champ « ${{sum:'synthèse',dev:'écarts',rec:'recommandations',signer:'signataire',signdate:'date'}[d.rep]} » mis à jour`)}
+  else return;render()});
+main.addEventListener('submit',e=>{e.preventDefault();const f=e.target,fd=new FormData(f),g=k=>String(fd.get(k)||'').trim(),k=f.dataset.form;
+  if(k==='addci'&&can('structure')){const x=node(S.sel);if(!g('t'))return;x.cl.push({id:uid(),t:g('t'),d:false});if(x.st==='termine')x.st='en_cours';log(`élément ajouté à « ${x.title} » : ${g('t')}`)}
+  else if(k==='addasset'&&can('ipedit')){if(!g('h'))return;S.assets.push({id:uid(),h:g('h').toUpperCase(),k:g('k'),s:g('s'),o:g('o'),nw:g('nw'),st:'a_faire',mon:'non_configure',chk:'',tool:'Zabbix',val:''});log(`équipement ajouté au plan : ${g('h').toUpperCase()}`)}
+  else if(k==='adddel'&&can('deliv')){const file=fd.get('f');S.delivs.push({id:uid(),t:g('t'),k:g('k'),v:file&&file.name?1:0,o:g('o'),st:'brouillon',f:file&&file.name?file.name:''});log(`livrable ajouté : ${g('t')}`)}
+  else if(k==='addinc'&&can('incident')){S.incidents.unshift({id:uid(),sev:g('sev'),at:nowS(),d:g('d'),r:'',open:true});log(`incident ${SEV[g('sev')].toLowerCase()} déclaré : ${g('d').slice(0,60)}`)}
+  else return;render();toast('Enregistré')});
+document.getElementById('role').addEventListener('change',e=>{S.role=e.target.value;log('changement de profil');render()});
+const rb=document.getElementById('reset');rb.addEventListener('click',()=>{if(rb.dataset.sure!=='1'){rb.dataset.sure='1';rb.textContent='Confirmer : tout remettre à zéro';setTimeout(()=>{rb.dataset.sure='';rb.textContent='Réinitialiser les données'},4000);return}S=seed();rb.dataset.sure='';rb.textContent='Réinitialiser les données';render();toast('Données d\'exemple rechargées')});
+window.addEventListener('hashchange',render);
+render();
+}
+</script>
+</body>
+</html>

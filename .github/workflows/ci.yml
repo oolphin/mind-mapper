@@ -167,6 +167,8 @@ jobs:
           c() { docker exec mm curl -fsSk --resolve "mm.test:$PORT:127.0.0.1" "$@"; }
           docker exec mm systemctl is-active mind-mapper-api mind-mapper-backup.timer
           docker exec mm systemctl start mind-mapper-backup.service
+          # Pas d'écoute UDP (HTTP/3) : SELinux la refuse sur un port non standard
+          test -z "$(docker exec mm ss -Huln "sport = :$PORT")"
           docker exec mm sh -c 'ls /var/backups/mind-mapper/mindmapper-*.dump'
           c "$url/api/health"
           c "$url/" | grep -q 'id="root"'

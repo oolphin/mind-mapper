@@ -493,10 +493,15 @@ CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';
 log "Configuration de $PROXY"
 if [[ $PROXY == caddy ]]; then
   if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
-  # Hors 443, Caddy n'ouvre pas le port 80 pour ses redirections : il pourrait
-  # être pris par un autre service et empêcher Caddy de démarrer.
-  GLOBAL=""
-  [[ $PORT == 443 ]] || GLOBAL=$'{\n\tauto_https disable_redirects\n}\n'
+  # Options globales :
+  # - skip_install_trust : Caddy n'essaie pas d'ajouter sa racine locale au magasin
+  #   du système (il passerait par sudo, refusé au compte caddy) ;
+  # - HTTP/1.1 et HTTP/2 seulement : HTTP/3 écoute en UDP, ce que SELinux et le
+  #   pare-feu bloquent sur un port non standard, et n'apporte rien en réseau interne ;
+  # - hors 443, pas de port 80 pour les redirections, il peut être pris ailleurs.
+  GLOBAL=$'{\n\tskip_install_trust\n\tservers {\n\t\tprotocols h1 h2\n\t}\n'
+  [[ $PORT == 443 ]] || GLOBAL+=$'\tauto_https disable_redirects\n'
+  GLOBAL+=$'}\n'
   cat > /etc/caddy/Caddyfile <<EOF
 # Généré par l'installation de Mind Mapper.
 # Réseau interne : "tls internal". Pour vos certificats :

@@ -50,18 +50,29 @@ cd api && pytest -q && ruff check . && bandit -q -r app
 
 ## Déployer
 
-Le dossier `deploy/` contient un Docker Compose : PostgreSQL sur un réseau interne, l'API, le front et un Caddy frontal en HTTPS.
+L'installation est native, sans conteneur : PostgreSQL sur l'hôte, l'API comme service systemd durci qui n'écoute qu'en local, et Caddy (ou nginx) en frontal HTTPS qui sert aussi le front.
+
+Sur une Debian 13 ou une Ubuntu 24.04 :
 
 ```bash
-cd deploy
-cp .env.example .env                       # adapter le domaine et l'URL de base
-openssl rand -base64 32 > secrets/db_password.txt
-# reporter ce mot de passe dans MM_DATABASE_URL du fichier .env
-docker compose up -d --build
-docker compose exec api alembic revision --autogenerate -m "schéma initial"   # première fois seulement
-docker compose exec api alembic upgrade head
-docker compose exec api python -m app.cli create-admin admin@votre-domaine.fr "Votre nom"
+git clone https://github.com/oolphin/mind-mapper.git && cd mind-mapper
+sudo ./deploy/install.sh mindmapper.votre-domaine.fr
 ```
+
+Le script installe les paquets, crée le compte de service `mindmapper` et la base avec un mot de passe aléatoire. Il écrit la configuration dans `/etc/mind-mapper/api.env`, applique les migrations, construit le front et active les services. Il affiche à la fin la commande qui crée le premier administrateur. On peut le relancer pour une mise à jour : il ne touche ni à la base ni à la configuration existante.
+
+Ce qui est en place après l'installation :
+
+| Élément | Emplacement |
+|---|---|
+| Code et environnement Python | `/opt/mind-mapper` |
+| Configuration | `/etc/mind-mapper/api.env` (droits 640) |
+| Service API | `mind-mapper-api.service`, sur 127.0.0.1:8000 |
+| Sauvegarde | `mind-mapper-backup.timer`, chaque nuit vers `/var/backups/mind-mapper`, 14 jours gardés |
+| Reverse proxy | `/etc/caddy/Caddyfile`, ou `deploy/nginx/mind-mapper.conf` si vous préférez nginx |
+| Journal d'audit | table en ajout seul, droits posés par `deploy/postgresql/02-audit.sql` |
+
+Le Caddyfile utilise `tls internal` par défaut, ce qui convient à un réseau interne. Remplacez-le par vos certificats ou par le TLS automatique si le serveur est joignable publiquement.
 
 Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
 
@@ -70,7 +81,7 @@ Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient d
 ```
 api/        API FastAPI, modèle SQLAlchemy, migrations Alembic, tests
 web/        Front React + TypeScript + Vite
-deploy/     Docker Compose et Caddy
+deploy/     Script d'installation, services systemd, Caddy, nginx, PostgreSQL
 docs/       Architecture et choix techniques
 prototype/  Maquette autonome en un fichier HTML
 ```

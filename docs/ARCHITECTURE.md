@@ -36,10 +36,10 @@ Ce document pose la stack, le découpage de l'application, le modèle de donnée
 | ORM et migrations | SQLAlchemy 2 + Alembic | Standard solide, migrations versionnées. |
 | Base de données | PostgreSQL 17 | Types `inet` et `cidr` natifs, contraintes d'exclusion, JSONB pour les champs souples, row level security si besoin. |
 | Tâches de fond | Redis + arq | Synchronisation supervision, génération de PDF, imports CSV. |
-| Fichiers | MinIO (compatible S3) + scan ClamAV à l'upload | Les livrables restent chez vous, pas sur un cloud tiers. |
+| Fichiers | Stockage disque local (ou MinIO installé nativement) + scan ClamAV à l'upload | Les livrables restent chez vous, pas sur un cloud tiers. |
 | PDF du rapport | WeasyPrint (HTML vers PDF) | Le rapport est un template HTML, facile à habiller à la charte LAB-INF0. |
 | Plans réseau | diagrams.net auto-hébergé en iframe | Le fichier `.drawio` est stocké comme livrable versionné, éditable directement depuis l'application. |
-| Déploiement | Docker Compose derrière Caddy (TLS automatique ou certificat interne) | Simple à installer sur une VM, sur site ou chez un hébergeur. |
+| Déploiement | Installation native : services systemd, PostgreSQL sur l'hôte, Caddy ou nginx en frontal | Pas de conteneur à maintenir, tout se gère avec les outils habituels d'un admin Linux. |
 
 ### Pourquoi Python côté API plutôt que Node
 
@@ -62,7 +62,7 @@ Avec une API en Node, on finirait par écrire ces briques en Python à côté, a
 
 4. **Pas d'édition collaborative en temps réel dans la première version.** C'est coûteux (CRDT, gestion des conflits) pour un gain faible. On met un verrouillage optimiste (un numéro de version par objet) et des notifications. Le temps réel viendra si le besoin se confirme sur le terrain.
 
-5. **Un monolithe modulaire, pas des microservices.** Une seule API découpée en modules clairs. C'est plus simple à sécuriser, à sauvegarder et à faire tourner sur une seule VM.
+5. **Un monolithe modulaire, pas des microservices.** Une seule API découpée en modules clairs. C'est plus simple à sécuriser, à sauvegarder et à faire tourner sur une seule VM, installée nativement sans conteneur.
 
 ### Alternative si vous préférez un seul langage
 
@@ -86,7 +86,7 @@ mind-mapper/
 │   └── integrations/       NetBox, notifications mail et Teams
 ├── web/                    React + Vite
 ├── worker/                 tâches de fond (arq)
-├── deploy/                 docker-compose, Caddyfile, sauvegardes
+├── deploy/                 install.sh, services systemd, Caddy, nginx, PostgreSQL, sauvegardes
 └── docs/
 ```
 
@@ -172,7 +172,7 @@ L'outil va contenir des plans réseau, des adresses, des matrices de flux et par
 - Limitation de débit sur l'authentification et l'API.
 - Journal d'audit en ajout seul, exportable vers un SIEM (syslog ou JSON).
 - Sauvegardes chiffrées quotidiennes, test de restauration mensuel.
-- Chaîne CI : lint, tests, Semgrep et Bandit, pip-audit et npm audit, scan Trivy des images, renouvellement des dépendances par Renovate.
+- Chaîne CI : lint, tests, Semgrep et Bandit, pip-audit et npm audit, scan Trivy du dépôt (dépendances, secrets, configurations), renouvellement des dépendances par Renovate.
 - Exposition conseillée derrière VPN ou proxy d'identité, pas directement sur Internet.
 
 ---

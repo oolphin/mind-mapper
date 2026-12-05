@@ -1,0 +1,44 @@
+[Unit]
+Description=Mind Mapper - API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=mindmapper
+Group=mindmapper
+WorkingDirectory=/opt/mind-mapper/api
+EnvironmentFile=/etc/mind-mapper/api.env
+ExecStartPre=/opt/mind-mapper/venv/bin/alembic upgrade head
+# Écoute uniquement en local : seul le reverse proxy est exposé.
+ExecStart=/opt/mind-mapper/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+
+# Durcissement
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+ReadWritePaths=/var/lib/mind-mapper
+
+[Install]
+WantedBy=multi-user.target

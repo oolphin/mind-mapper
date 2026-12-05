@@ -1,7 +1,0 @@
-# Exceptions Trivy, chacune justifiée et datée. À relire à chaque mise à jour de l'image de base.
-
-# 05/12/2026 - setuptools 70.3.0 (CVE-2025-47273), exception validée par Guy SOW.
-# Trivy le remonte sans chemin de fichier, sous la cible générique « Python ».
-# Vérifié dans l'image construite : le seul setuptools présent est la version 84.2.1
-# dans site-packages, installée explicitement par le Dockerfile.
-CVE-2025-47273

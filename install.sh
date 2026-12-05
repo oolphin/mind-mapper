@@ -102,6 +102,7 @@ done
 # =============================================================================
 
 saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; return 0; }
+[[ -z $DOMAIN ]] && DOMAIN="$(saved MM_DOMAIN)"
 [[ -z $PORT ]] && PORT="$(saved MM_PUBLIC_PORT)"
 [[ -z $API_PORT ]] && API_PORT="$(saved MM_API_PORT)"
 [[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
@@ -267,6 +268,7 @@ setenv() {  # met à jour ou ajoute une variable dans api.env
   cat "$tmp" > "$ENV_FILE"
   rm -f "$tmp"
 }
+setenv MM_DOMAIN "$DOMAIN"
 setenv MM_PUBLIC_PORT "$PORT"
 setenv MM_API_PORT "$API_PORT"
 setenv MM_PROXY "$PROXY"

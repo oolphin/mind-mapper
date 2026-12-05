@@ -97,7 +97,7 @@ Le script fait toute la procédure, dans cet ordre :
 
 Il vérifie que les ports sont libres. À la fin, il affiche une seule fois le mot de passe provisoire de l'administrateur, que l'interface oblige à remplacer dès la première connexion. Les autres comptes se créent ensuite dans l'onglet Comptes.
 
-**Mettre à jour.** Lancez simplement le fichier d'une version plus récente. La base, les comptes, les ports et le proxy choisis sont conservés.
+**Mettre à jour.** Lancez simplement le fichier d'une version plus récente. La base, les comptes, le nom du serveur, les ports et le proxy choisis sont conservés.
 
 Distributions prises en charge :
 

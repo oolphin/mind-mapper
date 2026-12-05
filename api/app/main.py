@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routers import addressing, admin, auth, projects
+from .routers import addressing, admin, auth, projects, server
 
 cfg = get_settings()
 app = FastAPI(
@@ -37,7 +37,7 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-for r in (auth.router, admin.router, admin.directory, projects.router, addressing.router):
+for r in (auth.router, admin.router, admin.directory, server.router, projects.router, addressing.router):
     app.include_router(r, prefix="/api")
 
 

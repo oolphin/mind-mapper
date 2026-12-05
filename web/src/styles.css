@@ -67,3 +67,8 @@ td{padding:8px;border-bottom:1px solid var(--line)}
 .secret{border:2px solid var(--pink);display:grid;gap:8px}
 .secret code{font:600 22px ui-monospace,Menlo,monospace;letter-spacing:.04em}
 .linkish{background:none;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);resize:vertical}
+.narrow{max-width:760px}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+.facts dt{color:var(--muted);font-size:13px}.facts dd{margin:0;word-break:break-word}

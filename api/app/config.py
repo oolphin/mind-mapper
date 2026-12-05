@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # True (choix retenu) : un administrateur voit et gère toutes les interventions.
     # False : il gère les comptes mais ne voit une intervention que s'il en est membre.
     admin_sees_all_projects: bool = True
+    # Nom DNS public du serveur, choisi à l'installation : le certificat HTTPS doit le couvrir.
+    domain: str = ""
+    # Dossier d'échange avec le service root qui installe les certificats (mind-mapper-tls).
+    tls_state_dir: str = "/var/lib/mind-mapper/tls"
 
 
 @lru_cache

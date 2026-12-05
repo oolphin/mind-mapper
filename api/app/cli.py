@@ -5,18 +5,24 @@ python -m app.cli create-admin admin@exemple.fr "Nom affiché"
 
 python -m app.cli bootstrap-admin admin@exemple.fr "Nom affiché"
     Utilisé par l'installation automatique : crée le premier administrateur avec un mot de
-    passe provisoire affiché une seule fois, à changer à la première connexion. Ne fait rien
-    si un administrateur existe déjà.
+    passe provisoire affiché une seule fois, à changer à la première connexion.
+    Si les administrateurs existants n'ont encore jamais choisi leur mot de passe (une
+    installation interrompue avant l'affichage, par exemple), un nouveau mot de passe
+    provisoire est généré pour le premier d'entre eux. Sinon, rien n'est modifié.
+
+python -m app.cli reset-admin admin@exemple.fr
+    Dépannage : donne un nouveau mot de passe provisoire à un administrateur, débloque son
+    compte et ferme ses sessions.
 """
 
 import asyncio
 import getpass
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from .db import SessionLocal
-from .models import User
+from .models import User, UserSession
 from .schemas import _email
 from .security import hash_password, password_problems, temporary_password
 
@@ -34,32 +40,73 @@ async def create_admin(email: str, name: str) -> None:
     print(f"Administrateur {email} créé.")
 
 
+def _print_credentials(email: str, temp: str) -> None:
+    print(f"ADMIN_EMAIL={email}")
+    print(f"ADMIN_TEMP_PASSWORD={temp}")
+
+
+async def _give_temporary_password(db, user: User) -> str:
+    temp = temporary_password()
+    user.password_hash = hash_password(temp)
+    user.must_change_password = True
+    user.failed_logins = 0
+    user.locked_until = None
+    await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    return temp
+
+
 async def bootstrap_admin(email: str, name: str) -> None:
     try:
         email = _email(email)
     except ValueError:
         sys.exit(f"Adresse d'administrateur invalide : {email}")
     async with SessionLocal() as db:
-        if (await db.execute(select(User.id).where(User.is_admin.is_(True)))).first():
-            print("Un administrateur existe déjà, rien à faire.")
-            return
-        temp = temporary_password()
-        db.add(
-            User(
+        admins = (
+            (await db.execute(select(User).where(User.is_admin.is_(True)).order_by(User.created_at))).scalars().all()
+        )
+        if not admins:
+            temp = temporary_password()
+            user = User(
                 email=email.lower(),
                 display_name=name,
                 password_hash=hash_password(temp),
                 is_admin=True,
                 must_change_password=True,
             )
-        )
+            db.add(user)
+            await db.commit()
+            _print_credentials(user.email, temp)
+            return
+        if any(a.password_changed_at is not None or not a.must_change_password for a in admins):
+            print("Un administrateur a déjà choisi son mot de passe, rien à faire.")
+            return
+        # Aucun administrateur n'a jamais pu se connecter : le mot de passe provisoire
+        # n'a sans doute jamais été vu. On en donne un nouveau.
+        user = admins[0]
+        temp = await _give_temporary_password(db, user)
         await db.commit()
-    print(f"ADMIN_EMAIL={email.lower()}")
-    print(f"ADMIN_TEMP_PASSWORD={temp}")
+        _print_credentials(user.email, temp)
+
+
+async def reset_admin(email: str) -> None:
+    async with SessionLocal() as db:
+        user = (
+            await db.execute(select(User).where(User.email == email.lower(), User.is_admin.is_(True)))
+        ).scalar_one_or_none()
+        if user is None:
+            sys.exit(f"Aucun administrateur avec l'adresse {email}")
+        user.is_active = True
+        temp = await _give_temporary_password(db, user)
+        await db.commit()
+        _print_credentials(user.email, temp)
 
 
 if __name__ == "__main__":
-    commands = {"create-admin": create_admin, "bootstrap-admin": bootstrap_admin}
-    if len(sys.argv) != 4 or sys.argv[1] not in commands:
+    commands = {
+        "create-admin": (create_admin, 2),
+        "bootstrap-admin": (bootstrap_admin, 2),
+        "reset-admin": (reset_admin, 1),
+    }
+    if len(sys.argv) < 2 or sys.argv[1] not in commands or len(sys.argv) != commands[sys.argv[1]][1] + 2:
         sys.exit(__doc__)
-    asyncio.run(commands[sys.argv[1]](sys.argv[2], sys.argv[3]))
+    asyncio.run(commands[sys.argv[1]][0](*sys.argv[2:]))

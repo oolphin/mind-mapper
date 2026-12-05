@@ -86,6 +86,7 @@ sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --api-port 91
 | `--proxy` | `caddy` ou `nginx` | caddy, nginx sur RHEL |
 | `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
 | `--yes` | aucune question, valeurs par défaut pour le reste | |
+| `--reset-admin` | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur | |
 | `--version` | affiche la version contenue dans le fichier | |
 
 Le script fait toute la procédure, dans cet ordre :
@@ -100,9 +101,9 @@ Le script fait toute la procédure, dans cet ordre :
 - la sauvegarde quotidienne ;
 - SELinux et firewalld.
 
-Il vérifie que les ports sont libres. À la fin, il affiche une seule fois le mot de passe provisoire de l'administrateur, que l'interface oblige à remplacer dès la première connexion. Les autres comptes se créent ensuite dans l'onglet Comptes.
+Il vérifie que les ports sont libres. Dès que l'administrateur est créé, son mot de passe provisoire s'affiche, puis encore une fois à la fin. L'interface oblige à le remplacer dès la première connexion. Si l'installation s'arrête avant que vous l'ayez noté, relancez-la : tant que l'administrateur ne s'est jamais connecté, chaque passage lui en donne un nouveau. Les autres comptes se créent ensuite dans l'onglet Comptes.
 
-**Mettre à jour.** Lancez simplement le fichier d'une version plus récente. La base, les comptes, le nom du serveur, les ports et le proxy choisis sont conservés.
+**Mettre à jour ou changer de réglages.** Relancez le fichier, ou celui d'une version plus récente. Les questions sont reposées avec les réglages actuels proposés par défaut : Entrée pour les garder, ou une nouvelle valeur pour changer le nom DNS ou les ports. La base, les comptes et le proxy choisi sont conservés.
 
 Distributions prises en charge :
 
@@ -125,7 +126,9 @@ Après l'installation :
 | Reverse proxy | `/etc/caddy/Caddyfile` ou `/etc/nginx/conf.d/mind-mapper.conf` |
 | Journal d'audit | table en ajout seul : le compte de l'application ne peut ni modifier ni effacer |
 
-Avec Caddy, le certificat vient de `tls internal`, ce qui convient à un réseau interne. Avec nginx, un certificat autosigné provisoire est créé dans `/etc/ssl/mind-mapper/`. Dans les deux cas, remplacez-le par un certificat de votre PKI.
+**Certificat HTTPS.** Au départ, Caddy utilise son autorité interne (`tls internal`) et nginx un certificat autosigné provisoire. Pour mettre le certificat de votre PKI, connectez-vous en administrateur et ouvrez l'onglet **Serveur** : déposez le certificat, la clé privée (sans mot de passe) et la chaîne, au format PEM. Avant toute installation, le serveur vérifie que la clé correspond au certificat, que le certificat couvre le nom DNS choisi et qu'il est en cours de validité, et que la chaîne est dans l'ordre. Il recharge ensuite le proxy sans coupure. Si quelque chose échoue, l'ancien certificat reste en place. Un bouton permet de revenir au certificat interne.
+
+L'API n'a aucun droit sur le proxy. Elle dépose le certificat dans `/var/lib/mind-mapper/tls`, et c'est le service système `mind-mapper-tls` (déclenché par `mind-mapper-tls.path`) qui refait ses propres vérifications, puis installe le certificat dans `/etc/ssl/mind-mapper/custom` et recharge Caddy ou nginx.
 
 Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
 

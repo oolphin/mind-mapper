@@ -10,7 +10,7 @@
 #
 # Distributions prises en charge :
 #   Debian 13, Ubuntu 24.04 et plus                       apt, Caddy par défaut
-#   Fedora (version courante)                             dnf, Caddy par défaut
+#   Fedora 44 et suivantes                                dnf, Caddy par défaut
 #   RHEL 9 et 10, AlmaLinux, Rocky Linux, CentOS Stream   dnf, nginx par défaut
 #
 # Options :
@@ -19,18 +19,21 @@
 #   --proxy NOM        caddy ou nginx (mémorisé pour les mises à jour)
 #   --admin-email A    identifiant du premier administrateur (défaut admin@<nom du serveur>)
 #   --yes              aucune question : valeurs par défaut pour ce qui n'est pas précisé
+#   --reset-admin      avec --admin-email : nouveau mot de passe provisoire pour cet administrateur
 #   --version          affiche la version embarquée
 #
 # Ce que fait le script : paquets système, PostgreSQL, compte de service, code de l'API et
 # environnement Python, migrations, premier administrateur avec un mot de passe provisoire
-# (affiché une seule fois et à changer à la première connexion), interface, service systemd
-# durci, reverse proxy HTTPS, sauvegarde quotidienne, SELinux et firewalld.
+# (à changer à la première connexion), interface, service systemd durci, reverse proxy HTTPS,
+# sauvegarde quotidienne, SELinux et firewalld.
 #
-# Relancer une version plus récente du fichier met l'application à jour sans toucher à la base,
-# aux comptes ni aux réglages (ports et proxy sont mémorisés dans /etc/mind-mapper/api.env).
+# Relancer le fichier met l'application à jour sans toucher à la base ni aux comptes. Les
+# questions sont reposées avec les réglages actuels proposés par défaut : Entrée pour les
+# garder, ou une autre valeur pour changer de port. Tant que l'administrateur ne s'est jamais
+# connecté, chaque passage lui donne un nouveau mot de passe provisoire.
 #
 # Pour les développeurs, depuis le dépôt : ./install.sh --bundle dist/mind-mapper-install.sh
-# fabrique ce fichier (Node.js est alors nécessaire pour construire l'interface).
+# fabrique ce fichier. Lancé directement depuis le dépôt, install.sh construit l'interface lui-même.
 set -euo pipefail
 
 BUNDLE_VERSION="dev"
@@ -120,7 +123,7 @@ bundle() {
 # Options
 # =============================================================================
 
-DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
@@ -130,6 +133,7 @@ while [[ $# -gt 0 ]]; do
     --proxy) PROXY="${2:-}"; shift 2 ;;
     --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
+    --reset-admin) RESET_ADMIN=1; shift ;;
     -h|--help) sed -n '2,35p' "$SELF"; exit 0 ;;
     -*) die "option inconnue : $1" ;;
     *) DOMAIN="$1"; shift ;;
@@ -142,12 +146,11 @@ done
 # =============================================================================
 
 saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; return 0; }
-[[ -z $DOMAIN ]] && DOMAIN="$(saved MM_DOMAIN)"
-[[ -z $PORT ]] && PORT="$(saved MM_PUBLIC_PORT)"
-[[ -z $API_PORT ]] && API_PORT="$(saved MM_API_PORT)"
+# Les réglages d'une installation précédente servent de valeurs par défaut :
+# les questions sont reposées, il suffit d'appuyer sur Entrée pour les garder.
 [[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
 
-ask() {  # ask VARIABLE "question" défaut
+ask() {  # ask VARIABLE "question" défaut : une option passée en ligne de commande l'emporte
   local var=$1 question=$2 default=$3 answer
   [[ -n ${!var} ]] && return 0
   if [[ $ASSUME_YES == 0 && -t 0 ]]; then
@@ -159,11 +162,16 @@ ask() {  # ask VARIABLE "question" défaut
 }
 
 echo "Mind Mapper $BUNDLE_VERSION - installation"
-ask DOMAIN "Nom DNS du serveur" "$(hostname -f 2>/dev/null || hostname)"
+prev="$(saved MM_DOMAIN)"; ask DOMAIN "Nom DNS du serveur" "${prev:-$(hostname -f 2>/dev/null || hostname)}"
 [[ $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]] || die "nom de domaine invalide : $DOMAIN"
-ask PORT "Port HTTPS public" 443
-ask API_PORT "Port local de l'API (127.0.0.1)" 8000
-ask ADMIN_EMAIL "Identifiant du premier administrateur" "admin@$DOMAIN"
+prev="$(saved MM_PUBLIC_PORT)"; ask PORT "Port HTTPS public" "${prev:-443}"
+prev="$(saved MM_API_PORT)"; ask API_PORT "Port local de l'API (127.0.0.1)" "${prev:-8000}"
+if [[ -f $ENV_FILE ]]; then
+  ADMIN_EMAIL="${ADMIN_EMAIL:-admin@$DOMAIN}"   # mise à jour : l'administrateur existe déjà
+else
+  ask ADMIN_EMAIL "Identifiant du premier administrateur" "admin@$DOMAIN"
+fi
+if [[ $RESET_ADMIN == 1 && -z $ADMIN_EMAIL ]]; then die "--reset-admin demande --admin-email"; fi
 
 valid_port() { [[ $1 =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 )); }
 valid_port "$PORT" || die "port HTTPS invalide : $PORT"
@@ -392,8 +400,18 @@ GRANT USAGE ON SEQUENCE audit_log_id_seq TO mindmapper;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM mindmapper;
 SQL
 
-ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "$ADMIN_EMAIL" "Administrateur")"
+if [[ $RESET_ADMIN == 1 ]]; then
+  ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli reset-admin "$ADMIN_EMAIL")"
+else
+  ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "$ADMIN_EMAIL" "Administrateur")"
+fi
 ADMIN_TEMP="$(sed -n 's/^ADMIN_TEMP_PASSWORD=//p' <<<"$ADMIN_OUT")"
+if [[ -n $ADMIN_TEMP ]]; then
+  ADMIN_EMAIL="$(sed -n 's/^ADMIN_EMAIL=//p' <<<"$ADMIN_OUT")"
+  # Affiché tout de suite, pour qu'il ne soit pas perdu si une étape suivante échoue.
+  # Tant que personne ne l'a utilisé, une nouvelle installation en génère un autre.
+  printf '\n  Administrateur : %s\n  Mot de passe provisoire : %s\n' "$ADMIN_EMAIL" "$ADMIN_TEMP"
+fi
 
 log "Installation de l'interface"
 install -d "$PREFIX/web"
@@ -471,6 +489,158 @@ ExecStartPost=/usr/bin/find /var/backups/mind-mapper -name "mindmapper-*.dump" -
 EOF
 sed -i "s|@PGHOST@|$PG_SOCKET|; s|@PGPORT@|$PG_PORT|" /etc/systemd/system/mind-mapper-backup.service
 
+# --- Certificats HTTPS -------------------------------------------------------------------
+# L'API tourne sans droits : quand un administrateur dépose un certificat dans l'interface,
+# elle l'écrit dans /var/lib/mind-mapper/tls avec une demande (request.json). Ce dépôt
+# déclenche mind-mapper-tls.service (root), qui refait ses propres vérifications, installe
+# le certificat, contrôle la configuration du proxy, recharge, et revient en arrière si besoin.
+install -d -o mindmapper -g mindmapper -m 750 /var/lib/mind-mapper/tls
+install -d -m 755 "$PREFIX/bin"
+cat > "$PREFIX/bin/mind-mapper-tls" <<'HELPER'
+#!/bin/bash
+# Mind Mapper - installation des certificats HTTPS déposés depuis l'interface.
+#   mind-mapper-tls apply   traite la demande en attente (lancé par mind-mapper-tls.path)
+#   mind-mapper-tls sync    réécrit la configuration TLS du proxy selon le certificat en place
+set -euo pipefail
+umask 077
+ENV_FILE=/etc/mind-mapper/api.env
+STATE=/var/lib/mind-mapper/tls
+SSL=/etc/ssl/mind-mapper
+CUSTOM=$SSL/custom
+REQ=$STATE/request.json
+get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; }
+PROXY="$(get MM_PROXY)"
+DOMAIN="$(get MM_DOMAIN)"
+
+self_signed() {  # certificat provisoire de nginx, refait si le nom du serveur a changé
+  install -d -m 755 "$SSL"
+  if [[ -f $SSL/fullchain.pem ]] && openssl x509 -in "$SSL/fullchain.pem" -noout -checkhost "$DOMAIN" 2>/dev/null | grep -q 'does match'; then
+    return 0
+  fi
+  openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" \
+    -keyout "$SSL/privkey.pem" -out "$SSL/fullchain.pem" 2>/dev/null
+  chmod 600 "$SSL/privkey.pem"
+  chmod 644 "$SSL/fullchain.pem"
+}
+
+write_snippet() {
+  if [[ $PROXY == caddy ]]; then
+    if [[ -f $CUSTOM/fullchain.pem ]]; then
+      echo "tls $CUSTOM/fullchain.pem $CUSTOM/privkey.pem"
+    else
+      echo "tls internal"
+    fi > /etc/caddy/mind-mapper-tls.caddy
+    chmod 644 /etc/caddy/mind-mapper-tls.caddy
+  else
+    local cert=$CUSTOM/fullchain.pem key=$CUSTOM/privkey.pem
+    if [[ ! -f $cert ]]; then self_signed; cert=$SSL/fullchain.pem key=$SSL/privkey.pem; fi
+    printf 'ssl_certificate     %s;\nssl_certificate_key %s;\n' "$cert" "$key" > /etc/nginx/mind-mapper-tls.conf
+    chmod 644 /etc/nginx/mind-mapper-tls.conf
+  fi
+}
+
+publish_current() {  # partie publique, lue par l'API pour l'afficher
+  if [[ -f $CUSTOM/fullchain.pem ]]; then
+    openssl x509 -in "$CUSTOM/fullchain.pem" -out "$STATE/current.pem"
+    chown mindmapper:mindmapper "$STATE/current.pem"
+    chmod 640 "$STATE/current.pem"
+  else
+    rm -f "$STATE/current.pem"
+  fi
+}
+
+proxy_check() {
+  if [[ $PROXY == caddy ]]; then caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; else nginx -t -q; fi
+}
+proxy_reload() { systemctl reload "$PROXY" 2>/dev/null || systemctl restart "$PROXY"; }
+
+report() {  # report true|false "message"
+  local msg=${2//\"/\'}
+  printf '{"ok": %s, "message": "%s", "at": "%s"}\n' "$1" "$msg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE/status.json.tmp"
+  chown mindmapper:mindmapper "$STATE/status.json.tmp"
+  chmod 640 "$STATE/status.json.tmp"
+  mv -f "$STATE/status.json.tmp" "$STATE/status.json"
+}
+
+case "${1:-}" in
+  sync) write_snippet; publish_current; exit 0 ;;
+  apply) ;;
+  *) echo "usage : $0 apply|sync" >&2; exit 2 ;;
+esac
+
+[[ -f $REQ ]] || exit 0
+action="$(sed -n 's/.*"action": *"\([a-z]*\)".*/\1/p' "$REQ")"
+backup="$(mktemp -d)"
+[[ -d $CUSTOM ]] && cp -a "$CUSTOM" "$backup/custom"
+finish() { rm -f "$REQ" "$STATE/fullchain.pem" "$STATE/privkey.pem"; rm -rf "$backup" "$CUSTOM.new"; }
+restore() {
+  rm -rf "$CUSTOM"
+  if [[ -d $backup/custom ]]; then cp -a "$backup/custom" "$CUSTOM"; fi
+  write_snippet
+  proxy_reload || true
+}
+fail() { report false "$1"; finish; exit 0; }
+trap 'report false "Erreur inattendue, voir journalctl -u mind-mapper-tls"; finish' ERR
+
+case "$action" in
+  custom)
+    c=$STATE/fullchain.pem k=$STATE/privkey.pem
+    openssl x509 -in "$c" -noout 2>/dev/null || fail "Certificat illisible"
+    openssl pkey -in "$k" -noout -passin pass: 2>/dev/null || fail "Clé privée illisible ou protégée par un mot de passe"
+    [[ "$(openssl x509 -in "$c" -noout -pubkey)" == "$(openssl pkey -in "$k" -pubout)" ]] \
+      || fail "La clé privée ne correspond pas au certificat"
+    openssl x509 -in "$c" -noout -checkend 0 >/dev/null || fail "Certificat expiré"
+    if [[ -n $DOMAIN ]] && ! openssl x509 -in "$c" -noout -checkhost "$DOMAIN" | grep -q 'does match'; then
+      fail "Le certificat ne couvre pas $DOMAIN"
+    fi
+    group=root
+    [[ $PROXY == caddy ]] && group=caddy
+    install -d -m 750 -o root -g "$group" "$CUSTOM.new"
+    install -m 640 -o root -g "$group" "$c" "$CUSTOM.new/fullchain.pem"
+    install -m 640 -o root -g "$group" "$k" "$CUSTOM.new/privkey.pem"
+    rm -rf "$CUSTOM"
+    mv "$CUSTOM.new" "$CUSTOM"
+    msg="Certificat installé et pris en compte par $PROXY"
+    ;;
+  internal)
+    rm -rf "$CUSTOM"
+    msg="Retour au certificat interne"
+    ;;
+  *) fail "Demande inconnue" ;;
+esac
+if command -v restorecon >/dev/null; then restorecon -R "$SSL" 2>/dev/null || true; fi
+write_snippet
+if ! proxy_check >/dev/null 2>&1; then restore; fail "Configuration refusée par $PROXY : certificat précédent conservé"; fi
+if ! proxy_reload; then restore; fail "$PROXY n'a pas pu recharger : certificat précédent conservé"; fi
+publish_current
+report true "$msg"
+finish
+HELPER
+chmod 755 "$PREFIX/bin/mind-mapper-tls"
+
+cat > /etc/systemd/system/mind-mapper-tls.path <<'EOF'
+[Unit]
+Description=Mind Mapper - surveillance des certificats déposés depuis l'interface
+
+[Path]
+PathExists=/var/lib/mind-mapper/tls/request.json
+
+[Install]
+WantedBy=paths.target
+EOF
+
+cat > /etc/systemd/system/mind-mapper-tls.service <<EOF
+[Unit]
+Description=Mind Mapper - installation d'un certificat HTTPS
+
+[Service]
+Type=oneshot
+ExecStart=$PREFIX/bin/mind-mapper-tls apply
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+EOF
+
 cat > /etc/systemd/system/mind-mapper-backup.timer <<'EOF'
 [Unit]
 Description=Mind Mapper - sauvegarde quotidienne
@@ -490,6 +660,14 @@ EOF
 
 CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
+custom_cert_warning() {  # après un changement de nom, le certificat déposé peut ne plus convenir
+  local c=/etc/ssl/mind-mapper/custom/fullchain.pem
+  if [[ -f $c ]] && ! openssl x509 -in "$c" -noout -checkhost "$DOMAIN" | grep -q 'does match'; then
+    printf '\n  Attention : le certificat déposé dans l'"'"'interface ne couvre pas %s.\n' "$DOMAIN"
+    printf '  Déposez-en un nouveau (onglet Serveur) ou revenez au certificat interne.\n'
+  fi
+}
+
 log "Configuration de $PROXY"
 if [[ $PROXY == caddy ]]; then
   if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
@@ -504,12 +682,11 @@ if [[ $PROXY == caddy ]]; then
   GLOBAL+=$'}\n'
   cat > /etc/caddy/Caddyfile <<EOF
 # Généré par l'installation de Mind Mapper.
-# Réseau interne : "tls internal". Pour vos certificats :
-#   tls /etc/ssl/mind-mapper/fullchain.pem /etc/ssl/mind-mapper/privkey.pem
+# Certificat : /etc/caddy/mind-mapper-tls.caddy, géré depuis l'interface (onglet Serveur).
 # Journaux : journalctl -u caddy
 $GLOBAL
 $SITE {
-	tls internal
+	import /etc/caddy/mind-mapper-tls.caddy
 	encode zstd gzip
 
 	handle /api/* {
@@ -534,18 +711,11 @@ $SITE {
 	log
 }
 EOF
+  "$PREFIX/bin/mind-mapper-tls" sync
+  custom_cert_warning
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
     || { caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; die "configuration Caddy invalide"; }
 else
-  CERT_DIR=/etc/ssl/mind-mapper
-  install -d -m 755 "$CERT_DIR"
-  if [[ ! -f $CERT_DIR/fullchain.pem ]]; then
-    # Certificat autosigné provisoire : à remplacer par un certificat de votre PKI.
-    openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$DOMAIN" \
-      -addext "subjectAltName=DNS:$DOMAIN" \
-      -keyout "$CERT_DIR/privkey.pem" -out "$CERT_DIR/fullchain.pem" 2>/dev/null
-    chmod 600 "$CERT_DIR/privkey.pem"
-  fi
   {
     echo "# Généré par l'installation de Mind Mapper."
     if [[ $PORT == 443 ]]; then
@@ -562,8 +732,8 @@ server {
     listen $PORT ssl http2;
     server_name $DOMAIN;
 
-    ssl_certificate     $CERT_DIR/fullchain.pem;
-    ssl_certificate_key $CERT_DIR/privkey.pem;
+    # Certificat géré depuis l'interface (onglet Serveur)
+    include /etc/nginx/mind-mapper-tls.conf;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
     server_tokens off;
@@ -591,6 +761,8 @@ server {
 EOF
   } > /etc/nginx/conf.d/mind-mapper.conf
   if [[ -L /etc/nginx/sites-enabled/default ]]; then rm -f /etc/nginx/sites-enabled/default; fi
+  "$PREFIX/bin/mind-mapper-tls" sync
+  custom_cert_warning
   nginx -t -q
 fi
 
@@ -637,7 +809,7 @@ start_service() {
 }
 
 systemctl daemon-reload
-systemctl enable -q --now mind-mapper-backup.timer
+systemctl enable -q --now mind-mapper-backup.timer mind-mapper-tls.path
 start_service mind-mapper-api.service
 # L'autre reverse proxy, s'il tourne (installation précédente ou poste déjà équipé),
 # est arrêté pour libérer les ports.
@@ -655,7 +827,7 @@ echo "Mind Mapper $BUNDLE_VERSION est installé : $PUBLIC_URL"
 if [[ -n $ADMIN_TEMP ]]; then
   printf '\n  Premier administrateur\n'
   printf '    Identifiant  : %s\n' "$ADMIN_EMAIL"
-  printf '    Mot de passe : %s   (provisoire, affiché une seule fois)\n\n' "$ADMIN_TEMP"
+  printf '    Mot de passe : %s   (provisoire)\n\n' "$ADMIN_TEMP"
   printf '  Il devra être changé dès la première connexion.\n'
   printf "  Les autres comptes se créent ensuite dans l'onglet Comptes de l'interface.\n"
 fi

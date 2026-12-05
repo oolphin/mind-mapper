@@ -51,6 +51,14 @@ export interface Account {
 export interface Member { user_id: string; email: string; display_name: string; role: ProjectRole }
 export interface Person { id: string; email: string; display_name: string }
 
+export interface CertInfo {
+  subject: string; issuer: string; names: string[]; not_before: string; not_after: string; self_signed: boolean;
+}
+export interface TlsStatus {
+  domain: string; mode: "internal" | "custom"; certificate: CertInfo | null; pending: boolean;
+  last_result: { ok: boolean; message: string; at: string | null } | null;
+}
+
 export const ROLE_LABEL: Record<ProjectRole, string> = {
   chef_projet: "Chef de projet", technicien: "Technicien", lecteur: "Lecteur",
 };
@@ -82,6 +90,10 @@ export const api = {
     call<{ user: Account; temporary_password: string }>("POST", `/admin/users/${id}/reset-password`),
   unlock: (id: string) => call<Account>("POST", `/admin/users/${id}/unlock`),
   directory: () => call<Person[]>("GET", "/users"),
+  tls: () => call<TlsStatus>("GET", "/admin/tls"),
+  uploadTls: (body: { certificate: string; private_key: string; chain: string }) =>
+    call<TlsStatus>("POST", "/admin/tls", body),
+  resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
     call<Member[]>("PUT", `/projects/${pid}/members`, { user_id, role }),

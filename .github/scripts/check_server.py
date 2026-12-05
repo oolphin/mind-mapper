@@ -1,0 +1,143 @@
+"""Vérification de bout en bout sur une machine fraîchement installée (lancé par la CI).
+
+Premier login avec le mot de passe provisoire, changement obligatoire, puis dépôt d'un
+certificat depuis l'API, contrôle du certificat réellement servi, et retour à l'interne.
+Usage : python check_server.py DOMAINE PORT ADMIN MOT_DE_PASSE_PROVISOIRE
+"""
+
+import http.cookiejar
+import json
+import os
+import socket
+import ssl
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime, timedelta
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+domain, port, email, temp = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+base = f"https://{domain}:{port}/api"
+NEW = "Ci-nouveau-mot-de-passe-2026"
+# Vérification TLS complète (nom et chaîne) : on fait confiance aux autorités internes du
+# serveur, puis à l'autorité de test une fois le certificat déposé.
+ctx = ssl.create_default_context()
+INTERNAL = [
+    "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt",  # Caddy, tls internal
+    "/etc/ssl/mind-mapper/fullchain.pem",  # nginx, certificat autosigné provisoire
+]
+for path in INTERNAL:
+    if os.path.exists(path):
+        ctx.load_verify_locations(path)
+opener = urllib.request.build_opener(
+    urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+)
+csrf = ""
+
+
+def call(method, path, body=None, expect=200):
+    global csrf
+    req = urllib.request.Request(
+        base + path, method=method, data=json.dumps(body).encode() if body is not None else None
+    )
+    req.add_header("Content-Type", "application/json")
+    if csrf:
+        req.add_header("X-CSRF-Token", csrf)
+    try:
+        with opener.open(req, timeout=20) as r:
+            code, data = r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        code, data = e.code, json.loads(e.read() or b"null")
+    assert code == expect, f"{method} {path} : {code} au lieu de {expect} : {data}"
+    if isinstance(data, dict) and "csrf_token" in data:
+        csrf = data["csrf_token"]
+    return data
+
+
+def served_issuer():
+    with (
+        socket.create_connection(("127.0.0.1", port), timeout=10) as raw,
+        ctx.wrap_socket(raw, server_hostname=domain) as s,
+    ):
+        cert = x509.load_der_x509_certificate(s.getpeercert(binary_form=True))
+    return cert.issuer.rfc4514_string()
+
+
+def wait_done():
+    for _ in range(40):
+        st = call("GET", "/admin/tls")
+        if not st["pending"]:
+            return st
+        time.sleep(1)
+    raise AssertionError("la demande de certificat n'a pas été traitée")
+
+
+def make(cn, names, issuer=None, ca=False):
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(UTC)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    b = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer[0].subject if issuer else subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(hours=1))
+        .not_valid_after(now + timedelta(days=90))
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+    )
+    if names:
+        b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), critical=False)
+    return b.sign(issuer[1] if issuer else key, hashes.SHA256()), key
+
+
+def pem(obj):
+    if isinstance(obj, x509.Certificate):
+        return obj.public_bytes(serialization.Encoding.PEM).decode()
+    return obj.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+
+
+# 1. Mot de passe provisoire : connexion possible, mais tout est bloqué jusqu'au changement
+me = call("POST", "/auth/login", {"email": email, "password": temp})
+assert me["user"]["must_change_password"] is True
+call("GET", "/admin/tls", expect=403)
+call("POST", "/auth/password", {"current_password": temp, "new_password": NEW})
+print("changement de mot de passe obligatoire : ok")
+
+# 2. Certificat interne au départ
+assert call("GET", "/admin/tls")["mode"] == "internal"
+before = served_issuer()
+
+# 3. Un certificat qui ne couvre pas le nom du serveur est refusé
+bad, bad_key = make("autre", ["autre.example"])
+r = call("POST", "/admin/tls", {"certificate": pem(bad), "private_key": pem(bad_key)}, expect=422)
+assert any("ne couvre pas" in p for p in r["detail"]["problems"]), r
+
+# 4. Certificat signé par une autorité de test, avec sa chaîne
+ca = make("Autorite de test Mind Mapper", [], ca=True)
+leaf, key = make(domain, [domain], issuer=ca)
+with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
+    f.write(pem(ca[0]))
+ctx.load_verify_locations(f.name)
+call("POST", "/admin/tls", {"certificate": pem(leaf), "private_key": pem(key), "chain": pem(ca[0])}, expect=202)
+st = wait_done()
+assert st["last_result"]["ok"] and st["mode"] == "custom", st
+time.sleep(1)
+assert "Autorite de test Mind Mapper" in served_issuer(), served_issuer()
+print("certificat déposé depuis l'interface et servi :", served_issuer())
+
+# 5. Retour au certificat interne
+call("DELETE", "/admin/tls", expect=202)
+st = wait_done()
+assert st["last_result"]["ok"] and st["mode"] == "internal", st
+time.sleep(1)
+assert "Autorite de test" not in served_issuer()
+print("retour au certificat interne : ok,", served_issuer(), "(avant :", before + ")")

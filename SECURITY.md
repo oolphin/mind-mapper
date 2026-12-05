@@ -17,4 +17,6 @@ Nous accusons réception sous 72 heures et vous tenons informé jusqu'à la corr
 - En-têtes stricts (CSP, HSTS, X-Frame-Options, nosniff).
 - API sous un compte système dédié, service systemd durci (ProtectSystem, NoNewPrivileges, filtrage des appels système), écoute en local uniquement.
 - Journal d'audit en ajout seul au niveau PostgreSQL : le compte applicatif ne peut ni modifier ni effacer.
+- Connexion à PostgreSQL par le socket local uniquement, sans port réseau à ouvrir.
+- Certificat HTTPS géré depuis l'interface par un administrateur, avec séparation des droits : l'API (sans privilèges) vérifie le certificat et le dépose dans un dossier d'échange ; un service root distinct refait les contrôles (clé assortie, nom DNS, dates), installe la clé lisible par le seul proxy, valide la configuration et revient en arrière en cas d'échec. Chaque changement est inscrit au journal d'audit.
 - CI : Ruff, Bandit, pip-audit, npm audit, Semgrep, Trivy (dépendances, secrets et configurations), actions épinglées par SHA.

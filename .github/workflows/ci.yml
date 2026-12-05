@@ -129,8 +129,7 @@ jobs:
       PRE: ${{ matrix.pre }}
       SCRIPT: ${{ matrix.source == 'repo' && '/root/mind-mapper/install.sh' || '/root/mind-mapper-install.sh' }}
     steps:
-      - if: matrix.source == 'repo'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: src, persist-credentials: false }
       - if: matrix.source != 'repo'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -174,17 +173,25 @@ jobs:
           c "$url/" | grep -q 'id="root"'
           c -I "$url/" | grep -qi 'content-security-policy'
           docker exec mm stat -c '%a %U:%G' /etc/mind-mapper/api.env | grep -q '^640 root:mindmapper$'
+          docker exec mm systemctl is-enabled mind-mapper-tls.path
+          # Parcours complet : mot de passe provisoire à changer, dépôt d'un certificat depuis l'API,
+          # certificat réellement servi par le proxy, puis retour au certificat interne.
           temp="$(sed -n 's/.*Mot de passe : \([^ ]*\).*/\1/p' install.log)"
-          c -H 'Content-Type: application/json' -d "{\"email\":\"admin@mm.test\",\"password\":\"$temp\"}" \
-            "$url/api/auth/login" | grep -q '"must_change_password":true'
-      - name: Deuxième passage (mise à jour, réglages repris)
+          docker exec mm sh -c 'echo "127.0.0.1 mm.test mm2.test" >> /etc/hosts'
+          docker cp src/.github/scripts/check_server.py mm:/root/check_server.py
+          docker exec mm /opt/mind-mapper/venv/bin/python /root/check_server.py mm.test "$PORT" admin@mm.test "$temp"
+      - name: Deuxième passage (mise à jour avec changement de nom DNS, ports repris)
         run: |
-          docker exec mm bash "$SCRIPT" --yes | tee update.log
-          ! grep -q "Mot de passe :" update.log
-          docker exec mm curl -fsSk --resolve "mm.test:$PORT:127.0.0.1" "https://mm.test:$PORT/api/health"
+          docker exec mm bash "$SCRIPT" mm2.test --yes | tee update.log
+          # L'administrateur a choisi son mot de passe : aucun nouveau mot de passe provisoire
+          ! grep -q "Mot de passe" update.log
+          docker exec mm grep -q '^MM_DOMAIN=mm2.test$' /etc/mind-mapper/api.env
+          docker exec mm grep -q "mm2.test:$PORT\|mm2.test\"" /etc/mind-mapper/api.env
+          docker exec mm curl -fsSk --resolve "mm2.test:$PORT:127.0.0.1" "https://mm2.test:$PORT/api/health"
+          docker exec mm curl -fsSk --resolve "mm2.test:$PORT:127.0.0.1" "https://mm2.test:$PORT/" | grep -q 'id="root"'
       - name: Journaux en cas d'échec
         if: failure()
-        run: docker exec mm journalctl -u mind-mapper-api -u caddy -u nginx -u postgresql --no-pager -n 150 || true
+        run: docker exec mm journalctl -u mind-mapper-api -u mind-mapper-tls -u caddy -u nginx -u postgresql --no-pager -n 150 || true
 
   release:
     name: publication

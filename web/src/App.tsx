@@ -8,8 +8,9 @@ import { Login } from "./views/Login";
 import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
+import { Server } from "./views/Server";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "motdepasse";
+type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "serveur" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
@@ -55,6 +56,7 @@ export function App() {
         {tabBtn("membres", "Membres")}
         {tabBtn("nouveau", "Nouvelle intervention")}
         {me.data.is_admin && tabBtn("comptes", "Comptes")}
+        {me.data.is_admin && tabBtn("serveur", "Serveur")}
       </nav>
       <main>
         {needsProject && !project && (
@@ -68,6 +70,7 @@ export function App() {
         {project && tab === "membres" && <Members projectId={project.id} />}
         {tab === "nouveau" && <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
+        {tab === "serveur" && me.data.is_admin && <Server />}
         {tab === "motdepasse" && <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />}
       </main>
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>

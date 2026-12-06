@@ -261,7 +261,7 @@ uninstall() {
   fi
 
   log "Fichiers"
-  rm -rf "$PREFIX" /var/lib/mind-mapper /etc/ssl/mind-mapper /var/tmp/mind-mapper-install.*
+  rm -rf "$PREFIX" /var/lib/mind-mapper /var/lib/mind-mapper-precedent /etc/ssl/mind-mapper /var/tmp/mind-mapper-install.*
   if [[ $PURGE == 1 ]]; then
     log "Base de données"
     (cd / && runuser -u postgres -- psql -q -c "DROP DATABASE IF EXISTS mindmapper" -c "DROP ROLE IF EXISTS mindmapper") || true
@@ -376,7 +376,14 @@ log "Système : ${PRETTY_NAME:-$ID}, proxy : $PROXY, HTTPS : $PORT, API : 127.0.
 # =============================================================================
 
 WORK="$(mktemp -d /var/tmp/mind-mapper-install.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
+UPGRADE_STARTED=0
+on_exit() {
+  local rc=$?
+  if [[ $rc != 0 && $UPGRADE_STARTED == 1 ]]; then rollback || true; fi
+  rm -rf "$WORK"
+  exit "$rc"
+}
+trap on_exit EXIT
 SRC="" OFFLINE=0
 payload_line() { grep -a -n -m1 -x "$1" "$SELF" | cut -d: -f1; }
 if line="$(payload_line "$PAYLOAD_MARK")" && [[ -n $line ]]; then
@@ -409,11 +416,14 @@ if [[ $OFFLINE == 1 ]]; then
     # shellcheck disable=SC2046
     apt-get "${APT_OFF[@]}" install -y -q --no-install-recommends $(package_list "$PROXY")
   else
-    EXTRA=""
+    EXTRA="" HOTFIX=()
     command -v curl >/dev/null || EXTRA="curl"
+    # RHEL 9 : PostgreSQL 16 vient d'un module d'AppStream. Sans les métadonnées de module,
+    # module_hotfixes autorise ces paquets depuis le dépôt local.
+    [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && HOTFIX=(--setopt=mm-hors-ligne.module_hotfixes=true)
     # shellcheck disable=SC2046,SC2086
     dnf -y -q install --disablerepo='*' --repofrompath="mm-hors-ligne,$OFFDIR/repo" --enablerepo=mm-hors-ligne \
-      --nogpgcheck --setopt=install_weak_deps=False $(package_list "$PROXY") $EXTRA
+      --nogpgcheck --setopt=install_weak_deps=False "${HOTFIX[@]}" $(package_list "$PROXY") $EXTRA
   fi
 elif [[ $FAMILY == debian ]]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -524,6 +534,71 @@ done
 [[ -n $PG_SOCKET ]] || die "socket PostgreSQL introuvable hors de /tmp (réglage unix_socket_directories)"
 db_url() { printf 'postgresql+asyncpg://mindmapper:%s@/mindmapper?host=%s&port=%s' "$1" "$PG_SOCKET" "$PG_PORT"; }
 
+# =============================================================================
+# Mise à jour d'une installation existante : sauvegarde, puis retour arrière si besoin
+# =============================================================================
+# Avant de toucher à quoi que ce soit, on sauvegarde la base et on met de côté la version
+# en place (code, environnement Python, interface, configuration, proxy, services). Si une
+# étape échoue ensuite, y compris le démarrage de l'API, tout est remis comme avant et la
+# base est restaurée depuis cette sauvegarde.
+ROLLBACK_DIR=/var/lib/mind-mapper-precedent
+OLD_VERSION=""
+if [[ -f $PREFIX/VERSION && -f $ENV_FILE ]] \
+   && (cd / && runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_database WHERE datname='mindmapper'") | grep -q 1; then
+  OLD_VERSION="$(cat "$PREFIX/VERSION")"
+  log "Mise à jour de la version $OLD_VERSION : sauvegarde avant toute modification"
+  PRE_DUMP="/var/backups/mind-mapper/avant-mise-a-jour-$(date +%Y%m%d-%H%M%S).dump"
+  install -d -o postgres -g postgres -m 700 /var/backups/mind-mapper
+  (cd / && runuser -u postgres -- pg_dump --format=custom --file="$PRE_DUMP" mindmapper) \
+    || die "sauvegarde de la base impossible : mise à jour annulée, rien n'a été modifié"
+  echo "Base sauvegardée : $PRE_DUMP"
+  # On garde les 5 dernières sauvegardes d'avant mise à jour
+  # shellcheck disable=SC2012
+  ls -1t /var/backups/mind-mapper/avant-mise-a-jour-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f
+  rm -rf "$ROLLBACK_DIR"
+  install -d -m 700 "$ROLLBACK_DIR/etc"
+  cp -a "$PREFIX" "$ROLLBACK_DIR/app"
+  cp -a "$ENV_FILE" "$ROLLBACK_DIR/etc/api.env"
+  for f in /etc/caddy/Caddyfile /etc/caddy/mind-mapper-tls.caddy /etc/nginx/conf.d/mind-mapper.conf \
+           /etc/nginx/mind-mapper-tls.conf /etc/systemd/system/mind-mapper-*; do
+    [[ -e $f ]] && cp -a --parents "$f" "$ROLLBACK_DIR/etc/"
+  done
+  UPGRADE_STARTED=1
+fi
+
+rollback() {
+  set +e
+  echo >&2
+  echo "== La mise à jour a échoué : retour à la version $OLD_VERSION" >&2
+  systemctl stop mind-mapper-api.service 2>/dev/null
+  rm -rf "$PREFIX"
+  cp -a "$ROLLBACK_DIR/app" "$PREFIX"
+  cp -a "$ROLLBACK_DIR/etc/api.env" "$ENV_FILE"
+  (cd "$ROLLBACK_DIR/etc" && find etc -type f) | while read -r f; do cp -a "$ROLLBACK_DIR/etc/$f" "/$f"; done
+  if [[ -n ${PRE_DUMP:-} && -f $PRE_DUMP ]]; then
+    echo "   Restauration de la base depuis $PRE_DUMP" >&2
+    (cd / && runuser -u postgres -- psql -q -c "DROP DATABASE IF EXISTS mindmapper WITH (FORCE)" \
+      -c "CREATE DATABASE mindmapper OWNER mindmapper ENCODING 'UTF8' TEMPLATE template0")
+    (cd / && runuser -u postgres -- pg_restore --no-acl --exit-on-error -d mindmapper "$PRE_DUMP") \
+      || echo "   Attention : restauration incomplète, la sauvegarde reste dans $PRE_DUMP" >&2
+    (cd / && runuser -u postgres -- psql -q -d mindmapper <<'SQL'
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT SELECT, INSERT ON audit_log TO mindmapper;
+GRANT USAGE ON SEQUENCE audit_log_id_seq TO mindmapper;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM mindmapper;
+SQL
+    )
+  fi
+  systemctl daemon-reload
+  systemctl restart mind-mapper-api.service
+  systemctl restart "$PROXY" 2>/dev/null
+  if curl -fsS --retry 10 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$(sed -n 's/^MM_API_PORT=//p' "$ENV_FILE" | tail -1)/api/health" >/dev/null; then
+    echo "   Version $OLD_VERSION remise en service, données intactes." >&2
+  else
+    echo "   La version $OLD_VERSION ne répond pas : voir journalctl -u mind-mapper-api" >&2
+  fi
+}
+
 if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='mindmapper'" | grep -q 1; then
   log "Création de la base"
   DBPWD="$(openssl rand -hex 24)"
@@ -588,6 +663,8 @@ chmod -R u=rwX,g=rX,o= "$PREFIX/api" "$PREFIX/venv"
 # shellcheck source=/dev/null
 with_env() { (cd "$PREFIX/api" && set -a && . "$ENV_FILE" && set +a && runuser -u mindmapper -- "$@"); }
 with_env "$PREFIX/venv/bin/alembic" upgrade head
+# Pour les tests de la CI : simule une panne juste après les migrations
+if [[ ${MM_SIMULER_ECHEC:-} == apres-migrations ]]; then die "échec simulé après les migrations (test)"; fi
 
 # Journal d'audit en ajout seul : l'application peut écrire, pas modifier ni effacer.
 # Réappliqué à chaque passage, sans effet s'il est déjà en place.
@@ -1030,6 +1107,13 @@ for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev
 curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null || service_failed mind-mapper-api.service
 
 echo
+UPGRADE_STARTED=0
+rm -rf "$ROLLBACK_DIR"
+echo
+if [[ -n $OLD_VERSION ]]; then
+  echo "Mise à jour terminée : $OLD_VERSION -> $BUNDLE_VERSION. Données, comptes, réglages et certificat conservés."
+  echo "Sauvegarde faite avant la mise à jour : $PRE_DUMP"
+fi
 echo "Mind Mapper $BUNDLE_VERSION est installé : $PUBLIC_URL"
 if [[ -n $ADMIN_TEMP ]]; then
   printf '\n  Premier administrateur\n'

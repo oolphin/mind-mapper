@@ -12,9 +12,12 @@ const PERSON = "application/x-mind-mapper-person";
 const NONE: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
 
+type Who = { id: string; name: string; lead: boolean };
 type CardData = {
-  node: PlanNode; done: number; total: number; who: string; waiting: string[];
-  canEdit: boolean; dropTarget: boolean; onAssign: (nodeId: string, personId: string) => void;
+  node: PlanNode; done: number; total: number; who: Who[]; waiting: string[];
+  canEdit: boolean; dropTarget: boolean;
+  onAssign: (nodeId: string, personId: string) => void;
+  onUnassign: (nodeId: string, personId: string) => void;
 };
 type Card = Node<CardData>;
 
@@ -29,12 +32,12 @@ function progress(n: PlanNode, all: PlanNode[]): { done: number; total: number }
 /** Disposition en arbre horizontal : une feuille par ligne, le parent centré sur ses enfants. */
 function autoLayout(all: PlanNode[]): Map<string, { x: number; y: number }> {
   const pos = new Map<string, { x: number; y: number }>();
-  let row = 0;
+  let cursor = 0;
   const place = (n: PlanNode, depth: number): number => {
     const kids = all.filter((k) => k.parent_id === n.id).sort((a, b) => a.position - b.position);
     const y = kids.length
       ? (() => { const ys = kids.map((k) => place(k, depth + 1)); return (ys[0] + ys[ys.length - 1]) / 2; })()
-      : row++ * (H + GY);
+      : (() => { const y0 = cursor; cursor += H + GY + (n.assignees.length ? 22 : 0); return y0; })();
     pos.set(n.id, { x: depth * (W + GX), y });
     return y;
   };
@@ -72,7 +75,7 @@ function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign } = data;
+  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign, onUnassign } = data;
   const [over, setOver] = useState(false);
   const pct = total ? Math.round((done * 100) / total) : 0;
   const accept = (e: DragEvent) => {
@@ -92,9 +95,21 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
       <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />{node.title}</div>
       <div className="m">
         {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${pct} %` : STATUS_LABEL[node.status]}
-        {who && <span className="who-tag"> · {who}</span>}
         {waiting.length > 0 && <span className="wait-tag" title={`Attend : ${waiting.join(", ")}`}> · ⏳ attend {waiting.length}</span>}
       </div>
+      {who.length > 0 && (
+        <div className="whos">
+          {who.map((p) => (
+            <span key={p.id} className={`who${p.lead ? " lead" : ""}`} title={p.lead ? `${p.name} (responsable)` : p.name}>
+              {p.lead && "★ "}{p.name}
+              {canEdit && (
+                <button className="nodrag x" aria-label={`Retirer ${p.name}`}
+                  onClick={(e) => { e.stopPropagation(); onUnassign(node.id, p.id); }}>×</button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {total > 0 && <div className="bar"><b style={{ width: `${pct}%` }} /></div>}
       <Handle type="source" position={Position.Right} isConnectable={canEdit} />
     </div>
@@ -136,17 +151,20 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
 
   const assign = useMutation({
-    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => {
-      const n = byId.get(nodeId);
-      if (!n) throw new Error("Tâche introuvable");
-      return api.patchNode(projectId, nodeId, { user_id: personId, version: n.version });
-    },
+    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => api.addAssignee(projectId, nodeId, personId),
     onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+  });
+  const unassign = useMutation({
+    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => api.removeAssignee(projectId, nodeId, personId),
+    onSuccess: reload, onError: fail,
   });
   // Référence stable : la fonction est passée aux tuiles sans les recalculer à chaque rendu.
   const assignRef = useRef(assign.mutate);
   assignRef.current = assign.mutate;
   const onAssign = useCallback((nodeId: string, personId: string) => assignRef.current({ nodeId, personId }), []);
+  const unassignRef = useRef(unassign.mutate);
+  unassignRef.current = unassign.mutate;
+  const onUnassign = useCallback((nodeId: string, personId: string) => unassignRef.current({ nodeId, personId }), []);
   const move = useMutation({
     mutationFn: ({ id, parent }: { id: string; parent: string | null }) =>
       api.moveNode(projectId, id, parent, byId.get(id)?.version ?? 0),
@@ -179,8 +197,9 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
     const nodes: Card[] = data.map((n) => ({
       id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
       data: {
-        node: n, ...progress(n, data), who: names.get(n.assignment?.user_id ?? "") ?? "",
-        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign,
+        node: n, ...progress(n, data),
+        who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
+        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign, onUnassign,
       },
     }));
     const edges: Edge[] = [
@@ -194,7 +213,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, onAssign]);
+  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
   useEffect(() => { setNodes(graph.nodes); }, [graph.nodes]);
@@ -265,7 +284,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       <div className="card map">
         {canEdit && data.length > 0 && (
           <div className="maptools">
-            <span className="note">Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer.</span>
+            <span className="note">Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.</span>
             <div className="pills" aria-label="Personnes à glisser sur une tâche">
               {people.map((p) => (
                 <span key={p.id} className="pill" draggable title={`Glisser sur une tâche pour l'affecter à ${p.display_name}`}

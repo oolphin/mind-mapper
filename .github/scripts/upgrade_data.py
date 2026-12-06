@@ -58,14 +58,22 @@ if mode == "create":
     phase = call(
         "POST", f"/projects/{p['id']}/nodes", {"parent_id": None, "kind": "phase", "title": "Phase A"}, expect=201
     )
-    for i in range(3):
+    tasks = [
         call(
             "POST",
             f"/projects/{p['id']}/nodes",
             {"parent_id": phase["id"], "kind": "tache", "title": f"Tâche {i}"},
             expect=201,
         )
-    call("POST", "/admin/users", {"email": "tech@mm.test", "display_name": "Technicien"}, expect=201)
+        for i in range(3)
+    ]
+    tech = call("POST", "/admin/users", {"email": "tech@mm.test", "display_name": "Technicien"}, expect=201)
+    # Affectation à l'ancienne (une seule personne par tâche) : doit devenir la responsable après la mise à jour
+    call(
+        "PATCH",
+        f"/projects/{p['id']}/nodes/{tasks[0]['id']}",
+        {"version": tasks[0]["version"], "user_id": tech["user"]["id"]},
+    )
     print("données créées")
 else:
     call("POST", "/auth/login", {"email": EMAIL, "password": NEW})
@@ -73,5 +81,8 @@ else:
     assert len(projects) == 1, projects
     nodes = call("GET", f"/projects/{projects[0]['id']}/nodes")
     assert sorted(n["title"] for n in nodes) == ["Phase A", "Tâche 0", "Tâche 1", "Tâche 2"], nodes
-    assert any(u["email"] == "tech@mm.test" for u in call("GET", "/admin/users"))
+    tech = next(u for u in call("GET", "/admin/users") if u["email"] == "tech@mm.test")
+    t0 = next(n for n in nodes if n["title"] == "Tâche 0")
+    if "assignees" in t0:  # versions avec plusieurs personnes par tâche
+        assert t0["assignees"] == [{"user_id": tech["id"], "is_lead": True}], t0
     print("données intactes :", projects[0]["title"], f"({len(nodes)} nœuds)")

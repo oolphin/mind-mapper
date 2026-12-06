@@ -104,3 +104,34 @@ async def test_dependances(ctx):
     # La suppression d'une tâche emporte ses liens
     assert (await chef.delete(f"/api/projects/{pid}/nodes/{a['id']}", headers=h)).status_code == 200
     assert (await chef.get(url)).json() == []
+
+
+async def test_plusieurs_personnes_sur_une_tache(ctx):
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    _, child, _ = await _tree(chef, csrf, pid)
+    people = {p["display_name"]: p["id"] for p in (await chef.get("/api/users")).json()}
+    a = (await chef.post(f"/api/projects/{pid}/people", json={"display_name": "Alice Presta"}, headers=h)).json()["id"]
+    b = (await chef.post(f"/api/projects/{pid}/people", json={"display_name": "Bruno Presta"}, headers=h)).json()["id"]
+    url = f"/api/projects/{pid}/nodes/{child['id']}/assignees"
+
+    assert (await chef.put(f"{url}/{a}", headers=h)).status_code == 200
+    r = await chef.put(f"{url}/{b}", json={"is_lead": True}, headers=h)
+    assert r.status_code == 200
+    assert {(x["user_id"], x["is_lead"]) for x in r.json()["assignees"]} == {(a, False), (b, True)}
+    # Un seul responsable : le passer à Alice le retire à Bruno
+    r = await chef.put(f"{url}/{a}", json={"is_lead": True}, headers=h)
+    assert r.json()["assignees"][0] == {"user_id": a, "is_lead": True}
+    assert {x["user_id"]: x["is_lead"] for x in r.json()["assignees"]}[b] is False
+    # Ajouter deux fois la même personne ne la duplique pas
+    assert len((await chef.put(f"{url}/{a}", headers=h)).json()["assignees"]) == 2
+
+    tech, csrf_t = await login("tech")
+    assert (await tech.put(f"{url}/{a}", headers={"X-CSRF-Token": csrf_t})).status_code == 403
+    assert (await chef.put(f"{url}/00000000-0000-0000-0000-000000000000", headers=h)).status_code == 404
+
+    r = await chef.delete(f"{url}/{b}", headers=h)
+    assert r.status_code == 200 and [x["user_id"] for x in r.json()["assignees"]] == [a]
+    assert (await chef.delete(f"{url}/{b}", headers=h)).status_code == 404
+    assert people  # annuaire lisible

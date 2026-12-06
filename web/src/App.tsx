@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { api, KIND_LABEL, type Project } from "./api";
+import { useMemo, useState } from "react";
+import { api, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
+import { Customize } from "./views/Customize";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
 import { ChangePassword } from "./views/ChangePassword";
@@ -10,10 +11,13 @@ import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
 import { Server } from "./views/Server";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "serveur" | "motdepasse";
+type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "perso" | "serveur" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
+  // Personnalisation (nom, logo, couleurs, libellés), lue avant tout le reste, même sans être connecté.
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.publicSettings, staleTime: 60_000 });
+  useMemo(() => { if (settings.data) applySettings(settings.data); }, [settings.data]);
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const ready = me.isSuccess && !me.data.must_change_password;
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
@@ -21,7 +25,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>("carte");
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
 
-  if (me.isPending) return <p className="pad">Chargement…</p>;
+  if (me.isPending || settings.isPending) return <p className="pad">Chargement…</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
   if (me.data.must_change_password) return <ChangePassword me={me.data} onDone={reloadMe} />;
 
@@ -36,7 +40,7 @@ export function App() {
     <div className="app">
       <header className="bar">
         <div className="grow">
-          <div className="brand">Mind Mapper</div>
+          <div className="brand">{BRAND.logo && <img className="logo" src={BRAND.logo} alt="" />}{BRAND.name}</div>
           <h1>{project?.title ?? "Aucune intervention"}</h1>
           {project && <div className="brand">{KIND_LABEL[project.kind] ?? project.kind}</div>}
         </div>
@@ -57,6 +61,7 @@ export function App() {
         {tabBtn("membres", "Membres")}
         {tabBtn("nouveau", "Nouvelle intervention")}
         {me.data.is_admin && tabBtn("comptes", "Comptes")}
+        {me.data.is_admin && tabBtn("perso", "Personnalisation")}
         {me.data.is_admin && tabBtn("serveur", "Serveur")}
       </nav>
       <main>
@@ -73,6 +78,7 @@ export function App() {
         )}
         {tab === "nouveau" && <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
+        {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
         {tab === "motdepasse" && <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />}
       </main>

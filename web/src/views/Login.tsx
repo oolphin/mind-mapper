@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, BRAND } from "../api";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
@@ -24,7 +24,8 @@ export function Login({ onDone }: { onDone: () => void }) {
 
   return (
     <form className="login card" onSubmit={submit}>
-      <h1>Mind Mapper</h1>
+      {BRAND.logo && <img className="logo big" src={BRAND.logo} alt="" />}
+      <h1>{BRAND.name}</h1>
       <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
       <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>
       <label>Code TOTP (si activé)<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" /></label>

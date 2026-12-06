@@ -216,6 +216,9 @@ class PlanNode(Timestamped, Base):
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )
     assignment: Mapped["Assignment | None"] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    assignees: Mapped[list["NodeAssignee"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="NodeAssignee.is_lead.desc()"
+    )
 
 
 class Assignment(Base):
@@ -224,6 +227,15 @@ class Assignment(Base):
     node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
     team_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team.id"))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+
+
+class NodeAssignee(Base):
+    """Personnes affectées à une tâche (plusieurs possibles), dont un responsable facultatif."""
+
+    __tablename__ = "node_assignee"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    is_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class ChecklistItem(Timestamped, Base):
@@ -359,6 +371,15 @@ class Report(Timestamped, Base):
     signed_by_client: Mapped[str | None] = mapped_column(String(160))
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AppSetting(Base):
+    """Personnalisation de l'application (nom, couleurs, statuts, types d'intervention)."""
+
+    __tablename__ = "app_setting"
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[dict | list] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class AuditLog(Base):

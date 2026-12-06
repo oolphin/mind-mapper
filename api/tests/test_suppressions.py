@@ -80,7 +80,7 @@ async def test_intervenant_cree_a_la_volee_puis_acces(ctx):
         json={"version": child["version"], "user_id": person["id"]},
         headers=h,
     )
-    assert r.status_code == 200 and r.json()["assignment"]["user_id"] == person["id"]
+    assert r.status_code == 200 and r.json()["assignees"] == [{"user_id": person["id"], "is_lead": True}]
     assert any(p["id"] == person["id"] for p in (await chef.get("/api/users")).json())
     # Pas membre d'une intervention tant qu'il n'a pas d'accès
     r = await chef.put(f"/api/projects/{pid}/members", json={"user_id": person["id"], "role": "technicien"}, headers=h)
@@ -122,7 +122,7 @@ async def test_suppression_compte(ctx):
     assert "tech@exemple.fr" not in emails
     assert all(m["user_id"] != tech_id for m in (await chef.get(f"/api/projects/{pid}/members")).json())
     node = next(n for n in (await chef.get(f"/api/projects/{pid}/nodes")).json() if n["id"] == child["id"])
-    assert node["assignment"] is None
+    assert node["assignees"] == []
     r = await admin.post("/api/auth/login", json={"email": "tech@exemple.fr", "password": PASSWORD})
     assert r.status_code == 401
     # L'adresse est libérée

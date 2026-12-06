@@ -22,7 +22,7 @@ export function NewProject({ onCreated }: { onCreated: (p: Project) => void }) {
     <form className="card addform narrow" onSubmit={submit}>
       <strong>Nouvelle intervention</strong>
       <label>Type d'intervention
-        <select name="kind" defaultValue="societe">
+        <select name="kind" defaultValue={"societe" in KIND_LABEL ? "societe" : undefined}>
           {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </label>

@@ -31,7 +31,9 @@ export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
 export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me { id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean }
-export type ProjectKind = "reip" | "serveurs" | "reseau" | "securite" | "wifi" | "postes" | "site" | "societe" | "mixte";
+/** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */
+export type ProjectKind = string;
+// Valeurs d'origine, remplacées au chargement par la personnalisation (applySettings).
 export const KIND_LABEL: Record<ProjectKind, string> = {
   societe: "Migration complète de société / SI",
   site: "Déménagement ou migration de site",
@@ -53,6 +55,7 @@ export interface PlanNode {
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
+  assignees: { user_id: string; is_lead: boolean }[];
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
   user_id?: string | null; team_id?: string | null;
@@ -124,6 +127,11 @@ export const api = {
   uploadTls: (body: { certificate: string; private_key: string; chain: string }) =>
     call<TlsStatus>("POST", "/admin/tls", body),
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
+  publicSettings: () => call<PublicSettings>("GET", "/settings"),
+  settings: () => call<AllSettings>("GET", "/admin/settings"),
+  saveSettings: (body: Partial<Pick<AllSettings, "branding" | "statuses" | "kinds">>) =>
+    call<AllSettings>("PUT", "/admin/settings", body),
+  resetSettings: (section: "branding" | "statuses" | "kinds") => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
@@ -135,6 +143,10 @@ export const api = {
     call<PlanNode>("POST", `/projects/${pid}/nodes`, body),
   patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>
     call<PlanNode>("PATCH", `/projects/${pid}/nodes/${id}`, body),
+  addAssignee: (pid: string, nodeId: string, userId: string, is_lead?: boolean) =>
+    call<PlanNode>("PUT", `/projects/${pid}/nodes/${nodeId}/assignees/${userId}`, is_lead === undefined ? undefined : { is_lead }),
+  removeAssignee: (pid: string, nodeId: string, userId: string) =>
+    call<PlanNode>("DELETE", `/projects/${pid}/nodes/${nodeId}/assignees/${userId}`),
   saveLayout: (pid: string, positions: { id: string; x: number | null; y: number | null }[]) =>
     call<void>("PUT", `/projects/${pid}/layout`, { positions }),
   resetLayout: (pid: string) => call<void>("DELETE", `/projects/${pid}/layout`),
@@ -150,6 +162,35 @@ export const api = {
   setIpStatus: (pid: string, id: string, status: Mapping["status"]) =>
     call<Mapping[]>("PATCH", `/projects/${pid}/addressing/${id}`, { status }),
 };
+
+export interface StatusStyle { label: string; color: string }
+export interface Branding { app_name: string; accent: string; logo: string | null }
+export type Statuses = Record<Status, StatusStyle>;
+export interface PublicSettings { branding: Branding; statuses: Statuses; kinds: { key: string; label: string }[] }
+export interface KindDef {
+  key: string; label: string; tree: { title: string; tasks: { title: string; key_point: boolean }[] }[];
+}
+export interface AllSettings { branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; customized: string[] }
+
+export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
+const DEFAULT_ACCENT = "#ff2e7e";
+
+/** Applique la personnalisation : libellés, nom, logo, couleurs. */
+export function applySettings(s: PublicSettings) {
+  for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
+  for (const k of s.kinds) KIND_LABEL[k.key] = k.label;
+  for (const [k, v] of Object.entries(s.statuses)) STATUS_LABEL[k as Status] = v.label;
+  BRAND.name = s.branding.app_name;
+  BRAND.logo = s.branding.logo;
+  document.title = s.branding.app_name;
+  const root = document.documentElement.style;
+  root.setProperty("--pink", s.branding.accent);
+  if (s.branding.accent.toLowerCase() === DEFAULT_ACCENT) root.removeProperty("--pinkink");
+  else root.setProperty("--pinkink", s.branding.accent);
+  let tag = document.getElementById("mm-status-colors");
+  if (!tag) { tag = document.createElement("style"); tag.id = "mm-status-colors"; document.head.append(tag); }
+  tag.textContent = Object.entries(s.statuses).map(([k, v]) => `.dot.s-${k}{background:${v.color}}`).join("\n");
+}
 
 export const STATUS_LABEL: Record<Status, string> = {
   a_faire: "À faire", en_cours: "En cours", termine: "Terminé", bloque: "Bloqué",

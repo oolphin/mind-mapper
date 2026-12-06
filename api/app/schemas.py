@@ -5,7 +5,6 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from .kinds import Kind
 from .models import AssetKind, IpStatus, NodeKind, NodeStatus, ProjectRole
 
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
@@ -45,7 +44,7 @@ class LoginOut(BaseModel):
 class ProjectBase(BaseModel):
     code: str = Field(min_length=2, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     title: str = Field(min_length=2, max_length=200)
-    kind: Kind = "mixte"
+    kind: str = Field(default="mixte", pattern=r"^[a-z0-9_-]{2,32}$")
     window_start: datetime | None = None
     window_end: datetime | None = None
 
@@ -75,6 +74,16 @@ class AssignmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     team_id: uuid.UUID | None
     user_id: uuid.UUID | None
+
+
+class AssigneeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    user_id: uuid.UUID
+    is_lead: bool
+
+
+class AssigneeIn(BaseModel):
+    is_lead: bool = False
 
 
 class NodeIn(BaseModel):
@@ -109,7 +118,8 @@ class NodeOut(BaseModel):
     x: float | None = None
     y: float | None = None
     checklist: list[ChecklistOut]
-    assignment: AssignmentOut | None
+    assignment: AssignmentOut | None  # équipe affectée
+    assignees: list[AssigneeOut] = []
 
 
 class TilePosition(BaseModel):

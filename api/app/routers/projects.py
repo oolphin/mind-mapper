@@ -5,12 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, kinds
+from .. import audit, custom
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..models import (
     Assignment,
     ChecklistItem,
+    NodeAssignee,
     NodeDependency,
     PlanNode,
     Project,
@@ -19,6 +20,7 @@ from ..models import (
     User,
 )
 from ..schemas import (
+    AssigneeIn,
     ChecklistToggle,
     DependencyIn,
     DependencyOut,
@@ -56,13 +58,16 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
 async def create_project(
     body: ProjectIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
+    tree = await custom.kind_tree(db, body.kind)
+    if tree is None:
+        raise HTTPException(422, f"Type d'intervention inconnu : {body.kind}")
     project = Project(**body.model_dump(exclude={"with_template"}))
     db.add(project)
     await db.flush()
     # le créateur devient chef de projet
     db.add(ProjectMember(project_id=project.id, user_id=user.id, role=ProjectRole.chef_projet))
     if body.with_template:
-        for i, (phase, tasks) in enumerate(kinds.starter_tree(body.kind)):
+        for i, (phase, tasks) in enumerate(tree):
             parent = PlanNode(project_id=project.id, position=i, kind="phase", title=phase)
             db.add(parent)
             await db.flush()
@@ -130,6 +135,13 @@ async def list_nodes(
     return (await db.execute(q)).scalars().all()
 
 
+async def _person(db: AsyncSession, user_id: uuid.UUID) -> User:
+    person = await db.get(User, user_id)
+    if person is None or not person.is_active or person.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Personne introuvable")
+    return person
+
+
 async def _node(db: AsyncSession, project_id: uuid.UUID, node_id: uuid.UUID) -> PlanNode:
     node = await db.get(PlanNode, node_id)
     if node is None or node.project_id != project_id:
@@ -191,15 +203,18 @@ async def patch_node(
         await require(Action.edit_structure)(project_id, user, db)
 
     before = {k: str(getattr(node, k, None)) for k in changes if hasattr(node, k)}
-    if "team_id" in changes or "user_id" in changes:
-        team_id, user_id = changes.pop("team_id", None), changes.pop("user_id", None)
-        if team_id and user_id:
-            raise HTTPException(422, "Une équipe ou une personne, pas les deux")
-        if user_id:
-            person = await db.get(User, user_id)
-            if person is None or not person.is_active or person.deleted_at is not None:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "Personne introuvable")
-        node.assignment = Assignment(team_id=team_id, user_id=user_id) if (team_id or user_id) else None
+    if "team_id" in changes:
+        team_id = changes.pop("team_id")
+        node.assignment = Assignment(team_id=team_id) if team_id else None
+    if "user_id" in changes:
+        # Compatibilité : user_id ajoute une personne (responsable si c'est la première), null les retire toutes.
+        user_id = changes.pop("user_id")
+        if user_id is None:
+            node.assignees = []
+        else:
+            await _person(db, user_id)
+            if all(a.user_id != user_id for a in node.assignees):
+                node.assignees.append(NodeAssignee(user_id=user_id, is_lead=not node.assignees))
     for k, v in changes.items():
         setattr(node, k, v)
     node.version += 1
@@ -253,10 +268,78 @@ async def delete_node(
             delete(NodeDependency).where((NodeDependency.node_id == nid) | (NodeDependency.depends_on_id == nid))
         )
         await db.execute(delete(Assignment).where(Assignment.node_id == nid))
+        await db.execute(delete(NodeAssignee).where(NodeAssignee.node_id == nid))
         await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
         await db.execute(delete(PlanNode).where(PlanNode.id == nid))
     await db.commit()
     return {"deleted": len(doomed)}
+
+
+@router.put("/{project_id}/nodes/{node_id}/assignees/{user_id}", response_model=NodeOut)
+async def add_assignee(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    body: AssigneeIn | None = None,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ajoute une personne à la tâche (ou change son rôle de responsable). Un seul responsable."""
+    node = await _node(db, project_id, node_id)
+    person = await _person(db, user_id)
+    lead = bool(body and body.is_lead)
+    current = next((a for a in node.assignees if a.user_id == user_id), None)
+    if current is None:
+        current = NodeAssignee(user_id=user_id, is_lead=False)
+        node.assignees.append(current)
+    if lead:
+        for a in node.assignees:
+            a.is_lead = a is current
+    elif body is not None:
+        current.is_lead = False
+    node.version += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="assign",
+        object_type="plan_node",
+        object_id=node.id,
+        after={"user_id": str(user_id), "name": person.display_name, "is_lead": current.is_lead},
+    )
+    await db.commit()
+    await db.refresh(node)
+    return node
+
+
+@router.delete("/{project_id}/nodes/{node_id}/assignees/{user_id}", response_model=NodeOut)
+async def remove_assignee(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    node = await _node(db, project_id, node_id)
+    current = next((a for a in node.assignees if a.user_id == user_id), None)
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cette personne n'est pas affectée à la tâche")
+    node.assignees.remove(current)
+    node.version += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="unassign",
+        object_type="plan_node",
+        object_id=node.id,
+        before={"user_id": str(user_id), "is_lead": current.is_lead},
+    )
+    await db.commit()
+    await db.refresh(node)
+    return node
 
 
 # --- Carte dynamique : positions, rattachements, dépendances ------------------------------

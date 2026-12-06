@@ -32,12 +32,20 @@ export function NodePanel({ projectId, node, all, onSelect }: {
     mutationFn: () => api.deleteNode(projectId, node.id),
     onSuccess: () => { onSelect(null); refresh(); }, onError,
   });
+  const addPerson = useMutation({
+    mutationFn: ({ id, lead }: { id: string; lead?: boolean }) => api.addAssignee(projectId, node.id, id, lead),
+    onSuccess: refresh, onError,
+  });
+  const dropPerson = useMutation({
+    mutationFn: (id: string) => api.removeAssignee(projectId, node.id, id),
+    onSuccess: refresh, onError,
+  });
   const person = useMutation({
     mutationFn: (body: { display_name: string; email: string | null }) => api.createPerson(projectId, body),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["directory"] });
       setCreating(false);
-      patch.mutate({ user_id: p.id });
+      addPerson.mutate({ id: p.id });
     },
     onError,
   });
@@ -55,8 +63,9 @@ export function NodePanel({ projectId, node, all, onSelect }: {
     person.mutate({ display_name: String(f.get("name")).trim(), email: email || null });
   }
 
-  const assigned = node.assignment?.user_id ?? "";
-  const list = people.data ?? [];
+  const list = (people.data ?? []).filter((p) => p.display_name !== "Compte supprimé");
+  const name = new Map(list.map((p) => [p.id, p.display_name]));
+  const taken = new Set(node.assignees.map((a) => a.user_id));
 
   return (
     <aside className="card panel" aria-label="Détail du nœud">
@@ -69,18 +78,30 @@ export function NodePanel({ projectId, node, all, onSelect }: {
           {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </label>
-      <label>Affecté à
-        <select value={assigned} onChange={(e) => {
+      <div>
+        <strong>Personnes affectées</strong>
+        {node.assignees.length === 0 && <p className="note">Personne pour l'instant.</p>}
+        <ul className="assignees">
+          {node.assignees.map((a) => (
+            <li key={a.user_id}>
+              <button className={`star${a.is_lead ? " on" : ""}`} title={a.is_lead ? "Responsable de la tâche" : "Désigner comme responsable"}
+                aria-pressed={a.is_lead} onClick={() => addPerson.mutate({ id: a.user_id, lead: !a.is_lead })}>★</button>
+              <span>{name.get(a.user_id) ?? "?"}</span>
+              <button className="linkish" onClick={() => dropPerson.mutate(a.user_id)}>Retirer</button>
+            </li>
+          ))}
+        </ul>
+        <select aria-label="Ajouter une personne" value="" onChange={(e) => {
           if (e.target.value === "__new") { setCreating(true); return; }
-          patch.mutate({ user_id: e.target.value || null });
+          if (e.target.value) addPerson.mutate({ id: e.target.value });
         }}>
-          <option value="">Personne</option>
-          {list.map((p) => (
+          <option value="">+ Ajouter une personne…</option>
+          {list.filter((p) => !taken.has(p.id)).map((p) => (
             <option key={p.id} value={p.id}>{p.display_name}{p.has_login ? "" : " (intervenant)"}</option>
           ))}
           <option value="__new">+ Nouvelle personne…</option>
         </select>
-      </label>
+      </div>
       {creating && (
         <form className="subform" onSubmit={createPerson}>
           <strong>Nouvelle personne</strong>

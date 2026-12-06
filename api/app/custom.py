@@ -1,0 +1,123 @@
+"""Personnalisation de l'application par l'administrateur.
+
+Tout ce qui est modifiable est rangé dans la table app_setting, une ligne par rubrique.
+Une rubrique absente prend les valeurs par défaut ci-dessous : une installation neuve
+fonctionne sans rien configurer, et « revenir aux valeurs d'origine » revient à effacer la ligne.
+"""
+
+import re
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from . import kinds
+from .models import AppSetting
+
+HEX = r"^#[0-9a-fA-F]{6}$"
+LOGO = re.compile(r"^data:image/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$")
+MAX_LOGO = 400_000  # caractères, soit un fichier d'environ 300 Ko
+
+
+class Branding(BaseModel):
+    app_name: str = Field(default="Mind Mapper", min_length=1, max_length=60)
+    accent: str = Field(default="#ff2e7e", pattern=HEX)
+    logo: str | None = Field(default=None, max_length=MAX_LOGO)
+
+    @field_validator("logo")
+    @classmethod
+    def _logo(cls, v: str | None) -> str | None:
+        if v and not LOGO.match(v):
+            raise ValueError("logo attendu en PNG, JPEG, WebP ou SVG")
+        return v or None
+
+
+class StatusStyle(BaseModel):
+    label: str = Field(min_length=1, max_length=40)
+    color: str = Field(pattern=HEX)
+
+
+class Statuses(BaseModel):
+    a_faire: StatusStyle = StatusStyle(label="À faire", color="#7a96a1")
+    en_cours: StatusStyle = StatusStyle(label="En cours", color="#1a63c4")
+    termine: StatusStyle = StatusStyle(label="Terminé", color="#0b7a55")
+    bloque: StatusStyle = StatusStyle(label="Bloqué", color="#c3102b")
+
+
+class TaskDef(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    key_point: bool = False
+
+
+class PhaseDef(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    tasks: list[TaskDef] = Field(default=[], max_length=60)
+
+
+class KindDef(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
+    label: str = Field(min_length=1, max_length=80)
+    tree: list[PhaseDef] = Field(default=[], max_length=40)
+
+
+class Kinds(BaseModel):
+    items: list[KindDef] = Field(min_length=1, max_length=60)
+
+    @model_validator(mode="after")
+    def _unique(self) -> "Kinds":
+        keys = [k.key for k in self.items]
+        if len(keys) != len(set(keys)):
+            raise ValueError("deux types d'intervention ont le même code")
+        return self
+
+
+def default_kinds() -> Kinds:
+    return Kinds(
+        items=[
+            KindDef(
+                key=key,
+                label=label,
+                tree=[
+                    PhaseDef(title=phase, tasks=[TaskDef(title=t, key_point=k) for t, k in tasks])
+                    for phase, tasks in kinds.starter_tree(key)
+                ],
+            )
+            for key, label in kinds.LABELS.items()
+        ]
+    )
+
+
+SECTIONS = {"branding": Branding, "statuses": Statuses, "kinds": Kinds}
+
+
+async def load(db: AsyncSession, section: str):
+    row = await db.get(AppSetting, section)
+    if row is None:
+        return default_kinds() if section == "kinds" else SECTIONS[section]()
+    return SECTIONS[section].model_validate(row.value)
+
+
+async def save(db: AsyncSession, section: str, value: BaseModel) -> None:
+    row = await db.get(AppSetting, section)
+    data = value.model_dump(mode="json")
+    if row is None:
+        db.add(AppSetting(key=section, value=data, updated_at=datetime.now(UTC)))
+    else:
+        row.value, row.updated_at = data, datetime.now(UTC)
+
+
+async def reset(db: AsyncSession, section: str) -> None:
+    await db.execute(delete(AppSetting).where(AppSetting.key == section))
+
+
+async def customized(db: AsyncSession) -> set[str]:
+    return set((await db.execute(select(AppSetting.key))).scalars().all())
+
+
+async def kind_tree(db: AsyncSession, key: str) -> list[tuple[str, list[tuple[str, bool]]]] | None:
+    """Carte de départ du type demandé, ou None s'il n'existe pas."""
+    for k in (await load(db, "kinds")).items:
+        if k.key == key:
+            return [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree]
+    return None

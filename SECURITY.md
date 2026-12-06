@@ -9,7 +9,10 @@ Nous accusons réception sous 72 heures et vous tenons informé jusqu'à la corr
 - Sessions côté serveur, cookie HttpOnly, Secure et SameSite=Strict, jeton CSRF sur toute écriture.
 - Mots de passe en argon2id : 12 caractères minimum, trois types de caractères, refus des mots de passe contenant l'identifiant. TOTP disponible, verrouillage après 5 échecs.
 - Tout compte créé ou réinitialisé reçoit un mot de passe provisoire affiché une seule fois. Tant qu'il n'est pas changé, l'API refuse toute autre action. Un changement ou une réinitialisation ferme les autres sessions du compte.
-- Gestion des comptes réservée aux administrateurs. Impossible de retirer ses propres droits ou de désactiver le dernier administrateur.
+- Gestion des comptes réservée aux administrateurs. Impossible de retirer ses propres droits, de supprimer son propre compte, ou de désactiver ou supprimer le dernier administrateur.
+- Un compte supprimé est anonymisé (nom, adresse, mot de passe et TOTP effacés), retiré des interventions et des équipes, et ne peut plus se connecter. La ligne reste en base parce que le journal d'audit, en ajout seul, y fait référence ; l'adresse est libérée.
+- Les intervenants créés à la volée depuis la carte n'ont aucun accès à l'application tant qu'un administrateur ne leur en ouvre pas un.
+- Supprimer une intervention demande de ressaisir son code ; supprimer une tâche emporte ses sous-tâches après confirmation. Toutes les suppressions sont inscrites au journal d'audit.
 - Droits vérifiés par l'API à chaque appel, par intervention (chef de projet, technicien, lecteur).
 - Un utilisateur non membre reçoit une 404 : l'existence d'une intervention n'est pas révélée. Les administrateurs voient toutes les interventions, ce que le réglage `MM_ADMIN_SEES_ALL_PROJECTS=false` désactive.
 - Verrouillage optimiste (409 en cas de modification concurrente).

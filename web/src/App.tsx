@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Project } from "./api";
+import { api, KIND_LABEL, type Project } from "./api";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
 import { ChangePassword } from "./views/ChangePassword";
@@ -38,6 +38,7 @@ export function App() {
         <div className="grow">
           <div className="brand">Mind Mapper</div>
           <h1>{project?.title ?? "Aucune intervention"}</h1>
+          {project && <div className="brand">{KIND_LABEL[project.kind] ?? project.kind}</div>}
         </div>
         {list.length > 1 && (
           <select aria-label="Intervention" value={project?.id}
@@ -52,7 +53,7 @@ export function App() {
       </header>
       <nav>
         {tabBtn("carte", "Mind map")}
-        {tabBtn("reip", "Plan de re-IP")}
+        {tabBtn("reip", "Plan d'adressage")}
         {tabBtn("membres", "Membres")}
         {tabBtn("nouveau", "Nouvelle intervention")}
         {me.data.is_admin && tabBtn("comptes", "Comptes")}
@@ -67,7 +68,9 @@ export function App() {
         )}
         {project && tab === "carte" && <MindMap projectId={project.id} />}
         {project && tab === "reip" && <Addressing projectId={project.id} />}
-        {project && tab === "membres" && <Members projectId={project.id} />}
+        {project && tab === "membres" && (
+          <Members project={project} onDeleted={() => { setCurrent(null); setTab("carte"); }} />
+        )}
         {tab === "nouveau" && <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "serveur" && me.data.is_admin && <Server />}

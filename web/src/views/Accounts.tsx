@@ -12,11 +12,12 @@ export function Accounts({ meId }: { meId: string }) {
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [message, setMessage] = useState("");
   const refresh = () => qc.invalidateQueries({ queryKey: ["accounts"] });
-  const fail = (e: Error) => setMessage(e instanceof ApiError ? e.message : "Action impossible.");
+  const fail = (e: Error) =>
+    setMessage(e instanceof ApiError ? (e.problems[0] ?? e.message) : "Action impossible.");
 
   const create = useMutation({
     mutationFn: api.createAccount,
-    onSuccess: (r) => { setSecret({ email: r.user.email, password: r.temporary_password }); setMessage(""); refresh(); },
+    onSuccess: (r) => { setSecret({ email: r.user.email ?? "", password: r.temporary_password }); setMessage(""); refresh(); },
     onError: fail,
   });
   const update = useMutation({
@@ -25,9 +26,26 @@ export function Accounts({ meId }: { meId: string }) {
   });
   const reset = useMutation({
     mutationFn: api.resetPassword,
-    onSuccess: (r) => { setSecret({ email: r.user.email, password: r.temporary_password }); refresh(); },
+    onSuccess: (r) => { setSecret({ email: r.user.email ?? "", password: r.temporary_password }); refresh(); },
     onError: fail,
   });
+  const grant = useMutation({
+    mutationFn: ({ id, email }: { id: string; email: string | null }) => api.grantAccess(id, email),
+    onSuccess: (r) => { setSecret({ email: r.user.email ?? "", password: r.temporary_password }); setMessage(""); refresh(); },
+    onError: fail,
+  });
+  const remove = useMutation({ mutationFn: api.deleteAccount, onSuccess: () => { setMessage(""); refresh(); }, onError: fail });
+
+  function openAccess(a: Account) {
+    const email = a.email ?? window.prompt(`Adresse e-mail de connexion pour ${a.display_name} :`)?.trim();
+    if (email) grant.mutate({ id: a.id, email });
+  }
+  function confirmRemove(a: Account) {
+    const msg = a.has_login
+      ? `Supprimer le compte de ${a.display_name} ? Il ne pourra plus se connecter, sera retiré de ses interventions et ses tâches redeviendront non affectées.`
+      : `Supprimer l'intervenant ${a.display_name} ? Ses tâches redeviendront non affectées.`;
+    if (confirm(msg)) remove.mutate(a.id);
+  }
   const unlock = useMutation({ mutationFn: api.unlock, onSuccess: refresh, onError: fail });
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -62,16 +80,20 @@ export function Accounts({ meId }: { meId: string }) {
             {data.map((a) => (
               <tr key={a.id}>
                 <td>{a.display_name}{a.id === meId ? " (vous)" : ""}</td>
-                <td className="mono">{a.email}</td>
-                <td>{a.is_admin ? "Administrateur" : "Utilisateur"}</td>
+                <td className="mono">{a.email ?? "—"}</td>
+                <td>{!a.has_login ? "Intervenant" : a.is_admin ? "Administrateur" : "Utilisateur"}</td>
                 <td>
-                  {!a.is_active ? <span className="err">Désactivé</span>
+                  {!a.has_login ? <span className="note">Sans accès</span>
+                    : !a.is_active ? <span className="err">Désactivé</span>
                     : locked(a) ? <span className="err">Verrouillé</span>
                     : a.must_change_password ? "Mot de passe provisoire" : <span className="ok">Actif</span>}
                 </td>
-                <td>{fmt(a.last_login_at)}</td>
+                <td>{a.has_login ? fmt(a.last_login_at) : "—"}</td>
                 <td className="row">
-                  {a.id !== meId && (
+                  {!a.has_login && (
+                    <button className="btn ghost sm" onClick={() => openAccess(a)}>Ouvrir un accès</button>
+                  )}
+                  {a.has_login && a.id !== meId && (
                     <>
                       <button className="btn ghost sm" onClick={() => update.mutate({ id: a.id, body: { is_active: !a.is_active } })}>
                         {a.is_active ? "Désactiver" : "Réactiver"}
@@ -81,8 +103,13 @@ export function Accounts({ meId }: { meId: string }) {
                       </button>
                     </>
                   )}
-                  <button className="btn ghost sm" onClick={() => reset.mutate(a.id)}>Réinitialiser le mot de passe</button>
+                  {a.has_login && (
+                    <button className="btn ghost sm" onClick={() => reset.mutate(a.id)}>Réinitialiser le mot de passe</button>
+                  )}
                   {locked(a) && <button className="btn ghost sm" onClick={() => unlock.mutate(a.id)}>Déverrouiller</button>}
+                  {a.id !== meId && (
+                    <button className="btn danger sm" onClick={() => confirmRemove(a)}>Supprimer</button>
+                  )}
                 </td>
               </tr>
             ))}

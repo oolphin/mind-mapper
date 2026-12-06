@@ -2,14 +2,25 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from .. import audit, kinds
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..models import Assignment, ChecklistItem, PlanNode, Project, ProjectMember, ProjectRole, User
-from ..schemas import ChecklistToggle, MemberIn, MemberOut, NodeIn, NodeOut, NodePatch, ProjectIn, ProjectOut
+from ..schemas import (
+    ChecklistToggle,
+    DirectoryEntry,
+    MemberIn,
+    MemberOut,
+    NodeIn,
+    NodeOut,
+    NodePatch,
+    PersonIn,
+    ProjectIn,
+    ProjectOut,
+)
 from ..security import Action
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -27,11 +38,27 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
 async def create_project(
     body: ProjectIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
-    project = Project(**body.model_dump())
+    project = Project(**body.model_dump(exclude={"with_template"}))
     db.add(project)
     await db.flush()
     # le créateur devient chef de projet
     db.add(ProjectMember(project_id=project.id, user_id=user.id, role=ProjectRole.chef_projet))
+    if body.with_template:
+        for i, (phase, tasks) in enumerate(kinds.starter_tree(body.kind)):
+            parent = PlanNode(project_id=project.id, position=i, kind="phase", title=phase)
+            db.add(parent)
+            await db.flush()
+            for j, (title, key) in enumerate(tasks):
+                db.add(
+                    PlanNode(
+                        project_id=project.id,
+                        parent_id=parent.id,
+                        position=j,
+                        kind="tache",
+                        title=title,
+                        is_key_point=key,
+                    )
+                )
     await audit.record(
         db,
         user_id=user.id,
@@ -43,6 +70,37 @@ async def create_project(
     )
     await db.commit()
     return project
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(
+    project_id: uuid.UUID,
+    confirm: str,
+    request: Request,
+    user: User = Depends(require(Action.delete_project)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Supprime définitivement une intervention et tout son contenu (carte, membres, adressage...).
+
+    Le code de l'intervention doit être renvoyé dans « confirm », comme garde-fou.
+    """
+    project = await db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Intervention introuvable")
+    if confirm.strip() != project.code:
+        raise HTTPException(422, {"problems": [f"saisissez le code « {project.code} » pour confirmer"]})
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="delete",
+        object_type="project",
+        object_id=project.id,
+        before={"code": project.code, "title": project.title},
+    )
+    # Les tables liées sont supprimées en cascade par la base (ON DELETE CASCADE).
+    await db.execute(delete(Project).where(Project.id == project_id))
+    await db.commit()
 
 
 @router.get("/{project_id}/nodes", response_model=list[NodeOut])
@@ -118,6 +176,10 @@ async def patch_node(
         team_id, user_id = changes.pop("team_id", None), changes.pop("user_id", None)
         if team_id and user_id:
             raise HTTPException(422, "Une équipe ou une personne, pas les deux")
+        if user_id:
+            person = await db.get(User, user_id)
+            if person is None or not person.is_active or person.deleted_at is not None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Personne introuvable")
         node.assignment = Assignment(team_id=team_id, user_id=user_id) if (team_id or user_id) else None
     for k, v in changes.items():
         setattr(node, k, v)
@@ -135,6 +197,75 @@ async def patch_node(
     await db.commit()
     await db.refresh(node)
     return node
+
+
+@router.delete("/{project_id}/nodes/{node_id}")
+async def delete_node(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Supprime une tâche, ses sous-tâches, leurs check-lists et leurs affectations."""
+    node = await _node(db, project_id, node_id)
+    rows = (await db.execute(select(PlanNode.id, PlanNode.parent_id).where(PlanNode.project_id == project_id))).all()
+    children: dict = {}
+    for nid, parent in rows:
+        children.setdefault(parent, []).append(nid)
+    doomed, todo = [], [node.id]
+    while todo:
+        current = todo.pop()
+        doomed.append(current)
+        todo.extend(children.get(current, []))
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="delete",
+        object_type="plan_node",
+        object_id=node.id,
+        before={"title": node.title, "kind": str(node.kind), "subtasks": len(doomed) - 1},
+    )
+    # Suppression explicite de tout le sous-arbre (le plus profond d'abord), sans dépendre
+    # des cascades de la base pour les sous-tâches.
+    for nid in reversed(doomed):
+        await db.execute(delete(Assignment).where(Assignment.node_id == nid))
+        await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
+        await db.execute(delete(PlanNode).where(PlanNode.id == nid))
+    await db.commit()
+    return {"deleted": len(doomed)}
+
+
+@router.post("/{project_id}/people", response_model=DirectoryEntry, status_code=201)
+async def create_person(
+    project_id: uuid.UUID,
+    body: PersonIn,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Crée un intervenant à la volée pour l'affecter à une tâche. Il n'a pas d'accès à
+    l'application ; un administrateur peut lui en ouvrir un plus tard."""
+    email = body.email.lower() if body.email else None
+    if email and (await db.execute(select(User.id).where(User.email == email))).first():
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Une personne existe déjà avec cette adresse : choisissez-la dans la liste"
+        )
+    person = User(email=email, display_name=body.display_name.strip(), has_login=False, password_hash=None)
+    db.add(person)
+    await db.flush()
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="person_create",
+        object_type="user",
+        object_id=person.id,
+        after={"display_name": person.display_name, "email": email, "project": str(project_id)},
+    )
+    await db.commit()
+    return person
 
 
 @router.put("/{project_id}/checklist/{item_id}", response_model=NodeOut)
@@ -201,8 +332,13 @@ async def upsert_member(
     db: AsyncSession = Depends(get_db),
 ):
     target = await db.get(User, body.user_id)
-    if target is None or not target.is_active:
+    if target is None or not target.is_active or target.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte introuvable ou désactivé")
+    if not target.has_login:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Cet intervenant n'a pas d'accès à l'application : un administrateur doit d'abord lui en ouvrir un",
+        )
     member = await db.get(ProjectMember, (project_id, body.user_id))
     before = member.role if member else None
     if member and member.role == ProjectRole.chef_projet and body.role != ProjectRole.chef_projet:

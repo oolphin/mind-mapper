@@ -115,8 +115,13 @@ class Timestamped:
 
 class User(Timestamped, Base):
     __tablename__ = "user_account"
-    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    # Vide pour un intervenant créé à la volée sans adresse
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(120))
+    # False : intervenant affectable aux tâches, sans accès à l'application
+    has_login: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # Compte supprimé : anonymisé et masqué, la ligne reste pour le journal d'audit
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     auth_source: Mapped[str] = mapped_column(String(16), default="local")
     password_hash: Mapped[str | None] = mapped_column(String(255))
     mfa_secret: Mapped[str | None] = mapped_column(String(255))

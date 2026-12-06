@@ -2,7 +2,7 @@
 
 Version de travail du 5 décembre 2026.
 
-Mind Mapper sert à préparer, piloter et clôturer des interventions d'infrastructure : migrations de serveurs, remplacement de switchs, routeurs et firewalls, déploiement de bornes wifi, renouvellement de postes et re-IP complet d'un site. L'idée est de tout centraliser au même endroit, de la carte des étapes jusqu'au rapport remis au client.
+Mind Mapper sert à préparer, piloter et clôturer des projets d'infrastructure : migration complète d'une société ou de son SI, déménagement de site, migrations de serveurs, remplacement de switchs, routeurs et firewalls, déploiement de bornes wifi, renouvellement de postes et re-IP. Le re-IP n'est qu'un type d'intervention parmi d'autres. L'idée est de tout centraliser au même endroit, de la carte des étapes jusqu'au rapport remis au client.
 
 Ce document pose la stack, le découpage de l'application, le modèle de données et les règles de sécurité. Il sert de base de discussion avant d'écrire la première ligne du vrai code.
 
@@ -110,7 +110,7 @@ Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` e
 
 | Table | Champs principaux |
 |---|---|
-| `project` | client_id, site_id, code, title, type (migration serveurs, réseau, wifi, postes, re-IP, mixte), status, window_start, window_end, rollback_deadline, template_id |
+| `project` | client_id, site_id, code, title, kind (societe, site, serveurs, reseau, securite, wifi, postes, reip, mixte : chacun propose une carte de départ), status, window_start, window_end, rollback_deadline, template_id |
 | `project_member` | project_id, user_id, role (chef_projet, technicien, lecteur) |
 | `plan_node` | project_id, parent_id, position, kind (phase, jalon, tache), title, description, status (a_faire, en_cours, termine, bloque), due_at, is_key_point |
 | `assignment` | node_id, team_id ou user_id (exactement l'un des deux, contrainte CHECK) |

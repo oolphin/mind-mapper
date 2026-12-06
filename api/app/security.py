@@ -86,6 +86,7 @@ class Action(StrEnum):
     edit_report = "edit_report"
     declare_incident = "declare_incident"
     manage_members = "manage_members"
+    delete_project = "delete_project"
 
 
 _ALL = set(Action)

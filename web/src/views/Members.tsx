@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { api, ApiError, type ProjectRole, ROLE_LABEL } from "../api";
+import { api, ApiError, type Project, type ProjectRole, ROLE_LABEL } from "../api";
 
-export function Members({ projectId }: { projectId: string }) {
+export function Members({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
+  const projectId = project.id;
   const qc = useQueryClient();
   const key = ["members", projectId];
   const members = useQuery({ queryKey: key, queryFn: () => api.members(projectId) });
@@ -19,10 +20,24 @@ export function Members({ projectId }: { projectId: string }) {
     onSuccess: (rows) => qc.setQueryData(key, rows), onError,
   });
 
+  const drop = useMutation({
+    mutationFn: (code: string) => api.deleteProject(projectId, code),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["projects"] }); onDeleted(); },
+    onError: (e: Error) =>
+      setMessage(e instanceof ApiError && e.status === 403 ? "Seul un chef de projet peut supprimer l'intervention."
+        : e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
+  });
+  function confirmDrop() {
+    const code = window.prompt(
+      `Supprimer définitivement « ${project.title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code ${project.code} pour confirmer :`,
+    );
+    if (code !== null) drop.mutate(code.trim());
+  }
+
   if (members.isPending) return <p>Chargement des membres…</p>;
   if (members.error) return <p className="err">{members.error.message}</p>;
   const inside = new Set(members.data.map((m) => m.user_id));
-  const candidates = (people.data ?? []).filter((p) => !inside.has(p.id));
+  const candidates = (people.data ?? []).filter((p) => p.has_login && !inside.has(p.id));
 
   function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -41,7 +56,7 @@ export function Members({ projectId }: { projectId: string }) {
           <tbody>
             {members.data.map((m) => (
               <tr key={m.user_id}>
-                <td>{m.display_name}</td><td className="mono">{m.email}</td>
+                <td>{m.display_name}</td><td className="mono">{m.email ?? "—"}</td>
                 <td>
                   <select aria-label={`Rôle de ${m.display_name}`} value={m.role}
                     onChange={(e) => set.mutate({ id: m.user_id, role: e.target.value as ProjectRole })}>
@@ -69,6 +84,11 @@ export function Members({ projectId }: { projectId: string }) {
         </label>
         <button className="btn" disabled={!candidates.length}>Ajouter</button>
       </form>
+      <div className="card stackv danger-zone">
+        <strong>Supprimer l'intervention</strong>
+        <p className="note">Pour une intervention créée par erreur. Tout son contenu est supprimé définitivement ; la suppression reste tracée dans le journal d'audit.</p>
+        <div className="row"><button className="btn danger" onClick={confirmDrop} disabled={drop.isPending}>Supprimer l'intervention</button></div>
+      </div>
     </section>
   );
 }

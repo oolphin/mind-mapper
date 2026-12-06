@@ -1,8 +1,10 @@
 # Mind Mapper
 
-Mind Mapper sert à préparer, piloter et clôturer des interventions d'infrastructure : migration de serveurs, remplacement de switchs, routeurs et firewalls, déploiement wifi, renouvellement de postes, re-IP d'un site complet.
+Mind Mapper sert à préparer, piloter et clôturer des projets d'infrastructure, du plus ciblé au plus large : migration complète d'une société ou de son SI (fusion, rachat, changement de système), déménagement ou migration de site, migration de serveurs, remplacement de switchs, routeurs et firewalls, déploiement wifi, renouvellement de postes, re-IP.
 
-Chaque intervention est un arbre de phases, de jalons et de tâches, affiché en mind map. Autour de cet arbre, on retrouve les check-lists terrain, l'attribution à une équipe ou à une personne, le plan de re-IP avec ses contrôles, la mise en supervision, les livrables et le rapport d'après intervention.
+À la création, on choisit le type d'intervention. Une carte de départ est proposée (cadrage, préparation, bascule, recette, clôture, avec les tâches courantes du type choisi), que l'équipe adapte ensuite librement.
+
+Chaque intervention est un arbre de phases, de jalons et de tâches, affiché en mind map. Autour de cet arbre, on retrouve les check-lists terrain, l'affectation à une équipe ou à une personne (y compris un intervenant extérieur créé à la volée, sans accès à l'application), le plan d'adressage avec ses contrôles, la mise en supervision, les livrables et le rapport d'après intervention.
 
 Le détail des choix techniques est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Une maquette complète, utilisable sans serveur, est dans [prototype/index.html](prototype/index.html) : il suffit de l'ouvrir dans un navigateur.
 
@@ -16,9 +18,10 @@ Version 0.1 en cours. Ce qui fonctionne déjà :
 - chaque utilisateur ne voit que les interventions dont il est membre (les administrateurs les voient toutes) ;
 - gestion des membres et de leur rôle par le chef de projet : chef de projet, technicien, lecteur ;
 - arbre de travail, check-lists, attribution et verrouillage optimiste ;
-- plan de re-IP avec contrôle des doublons, des adresses hors plage, des passerelles et des adresses réseau ou broadcast ;
+- plan d'adressage (re-IP) avec contrôle des doublons, des adresses hors plage, des passerelles et des adresses réseau ou broadcast ;
 - journal d'audit ;
-- front React avec la mind map (React Flow) et le plan de re-IP.
+- suppression d'une tâche, d'une intervention ou d'un compte, avec confirmation et trace dans le journal d'audit ;
+- front React avec la mind map (React Flow) et le plan d'adressage.
 
 La suite (supervision, livrables, rapport PDF, OIDC, NetBox) est décrite dans la feuille de route de l'architecture. La maquette montre déjà ces écrans.
 

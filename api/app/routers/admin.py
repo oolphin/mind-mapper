@@ -1,6 +1,7 @@
 """Gestion des comptes, réservée aux administrateurs."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
@@ -9,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..db import get_db
 from ..deps import client_ip, current_user, require_admin
-from ..models import User, UserSession
-from ..schemas import DirectoryEntry, UserCreate, UserOut, UserPatch, UserWithPassword
+from ..models import Assignment, ProjectMember, TeamMember, User, UserSession
+from ..schemas import DirectoryEntry, GrantAccess, UserCreate, UserOut, UserPatch, UserWithPassword
 from ..security import hash_password, temporary_password
 
 router = APIRouter(prefix="/admin/users", tags=["admin"])
@@ -19,19 +20,24 @@ directory = APIRouter(prefix="/users", tags=["users"])
 
 async def _get(db: AsyncSession, user_id: uuid.UUID) -> User:
     user = await db.get(User, user_id)
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Compte introuvable")
     return user
 
 
 async def _active_admins(db: AsyncSession) -> int:
-    q = select(func.count()).select_from(User).where(User.is_admin.is_(True), User.is_active.is_(True))
+    q = (
+        select(func.count())
+        .select_from(User)
+        .where(User.is_admin.is_(True), User.is_active.is_(True), User.deleted_at.is_(None))
+    )
     return (await db.execute(q)).scalar_one()
 
 
 @router.get("", response_model=list[UserOut])
 async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    return (await db.execute(select(User).order_by(User.display_name))).scalars().all()
+    q = select(User).where(User.deleted_at.is_(None)).order_by(User.display_name)
+    return (await db.execute(q)).scalars().all()
 
 
 @router.post("", response_model=UserWithPassword, status_code=201)
@@ -106,6 +112,8 @@ async def reset_password(
     user_id: uuid.UUID, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
     user = await _get(db, user_id)
+    if not user.has_login:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cet intervenant n'a pas d'accès : utilisez « Ouvrir un accès »")
     temp = temporary_password()
     user.password_hash = hash_password(temp)
     user.must_change_password = True
@@ -133,8 +141,86 @@ async def unlock(
     return user
 
 
+@router.post("/{user_id}/grant-access", response_model=UserWithPassword)
+async def grant_access(
+    user_id: uuid.UUID,
+    body: GrantAccess,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Transforme un intervenant créé depuis la carte en compte de connexion."""
+    user = await _get(db, user_id)
+    if user.has_login:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ce compte a déjà un accès")
+    email = (body.email or user.email or "").lower()
+    if not email:
+        raise HTTPException(422, {"problems": ["une adresse est nécessaire pour se connecter"]})
+    taken = await db.execute(select(User.id).where(User.email == email, User.id != user.id))
+    if taken.first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Un compte existe déjà avec cette adresse")
+    temp = temporary_password()
+    user.email = email
+    user.has_login = True
+    user.is_active = True
+    user.password_hash = hash_password(temp)
+    user.must_change_password = True
+    await audit.record(
+        db,
+        user_id=admin.id,
+        ip=client_ip(request),
+        action="user_grant_access",
+        object_type="user",
+        object_id=user.id,
+        after={"email": email},
+    )
+    await db.commit()
+    return UserWithPassword(user=UserOut.model_validate(user), temporary_password=temp)
+
+
+@router.delete("/{user_id}", status_code=204)
+async def delete_user(
+    user_id: uuid.UUID, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Supprime un compte ou un intervenant.
+
+    La ligne reste en base, anonymisée, parce que le journal d'audit (en ajout seul) y fait
+    référence. Pour tout le reste, le compte disparaît : plus de connexion possible, retiré des
+    interventions et des équipes, ses tâches redeviennent non affectées, et son adresse est
+    libérée pour un nouveau compte.
+    """
+    user = await _get(db, user_id)
+    if user.id == admin.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Vous ne pouvez pas supprimer votre propre compte")
+    if user.is_admin and user.is_active and await _active_admins(db) <= 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Il doit rester au moins un administrateur actif")
+    before = {"email": user.email, "display_name": user.display_name, "is_admin": user.is_admin}
+    await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    await db.execute(delete(ProjectMember).where(ProjectMember.user_id == user.id))
+    await db.execute(delete(TeamMember).where(TeamMember.user_id == user.id))
+    await db.execute(delete(Assignment).where(Assignment.user_id == user.id))
+    user.email = None
+    user.display_name = "Compte supprimé"
+    user.password_hash = None
+    user.mfa_secret = None
+    user.has_login = False
+    user.is_admin = False
+    user.is_active = False
+    user.deleted_at = datetime.now(UTC)
+    await audit.record(
+        db,
+        user_id=admin.id,
+        ip=client_ip(request),
+        action="user_delete",
+        object_type="user",
+        object_id=user.id,
+        before=before,
+    )
+    await db.commit()
+
+
 @directory.get("", response_model=list[DirectoryEntry])
 async def list_directory(_: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Annuaire minimal (nom, adresse) pour ajouter des membres à une intervention."""
-    q = select(User).where(User.is_active.is_(True)).order_by(User.display_name)
+    """Annuaire minimal (nom, adresse) : membres des interventions et personnes affectables."""
+    q = select(User).where(User.is_active.is_(True), User.deleted_at.is_(None)).order_by(User.display_name)
     return (await db.execute(q)).scalars().all()

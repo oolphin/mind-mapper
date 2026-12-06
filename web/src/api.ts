@@ -31,13 +31,30 @@ export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
 export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me { id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean }
-export interface Project { id: string; code: string; title: string; status: Status; window_start: string | null }
+export type ProjectKind = "reip" | "serveurs" | "reseau" | "securite" | "wifi" | "postes" | "site" | "societe" | "mixte";
+export const KIND_LABEL: Record<ProjectKind, string> = {
+  societe: "Migration complète de société / SI",
+  site: "Déménagement ou migration de site",
+  serveurs: "Migration de serveurs",
+  reseau: "Migration réseau (switchs, routeurs)",
+  securite: "Firewalls et sécurité",
+  wifi: "Wifi",
+  postes: "Postes de travail",
+  reip: "Re-IP / migration IP",
+  mixte: "Autre ou mixte",
+};
+export interface Project {
+  id: string; code: string; title: string; kind: ProjectKind; status: Status; window_start: string | null;
+}
 export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean }
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
 }
+export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
+  user_id?: string | null; team_id?: string | null;
+};
 export interface Mapping {
   id: string; hostname: string; kind: string; subnet: string; old_ip: string; new_ip: string;
   status: "a_faire" | "bascule" | "valide" | "rollback"; issues: string[];
@@ -45,11 +62,11 @@ export interface Mapping {
 
 export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
 export interface Account {
-  id: string; email: string; display_name: string; is_admin: boolean; is_active: boolean;
+  id: string; email: string | null; display_name: string; has_login: boolean; is_admin: boolean; is_active: boolean;
   must_change_password: boolean; locked_until: string | null; last_login_at: string | null;
 }
-export interface Member { user_id: string; email: string; display_name: string; role: ProjectRole }
-export interface Person { id: string; email: string; display_name: string }
+export interface Member { user_id: string; email: string | null; display_name: string; role: ProjectRole }
+export interface Person { id: string; email: string | null; display_name: string; has_login: boolean }
 
 export interface CertInfo {
   subject: string; issuer: string; names: string[]; not_before: string; not_after: string; self_signed: boolean;
@@ -80,7 +97,16 @@ export const api = {
     csrf = r.csrf_token;
     return r.user;
   },
-  createProject: (body: { code: string; title: string }) => call<Project>("POST", "/projects", body),
+  createProject: (body: { code: string; title: string; kind: ProjectKind; with_template: boolean }) =>
+    call<Project>("POST", "/projects", body),
+  deleteProject: (pid: string, code: string) =>
+    call<void>("DELETE", `/projects/${pid}?confirm=${encodeURIComponent(code)}`),
+  deleteNode: (pid: string, id: string) => call<{ deleted: number }>("DELETE", `/projects/${pid}/nodes/${id}`),
+  createPerson: (pid: string, body: { display_name: string; email: string | null }) =>
+    call<Person>("POST", `/projects/${pid}/people`, body),
+  deleteAccount: (id: string) => call<void>("DELETE", `/admin/users/${id}`),
+  grantAccess: (id: string, email: string | null) =>
+    call<{ user: Account; temporary_password: string }>("POST", `/admin/users/${id}/grant-access`, { email }),
   accounts: () => call<Account[]>("GET", "/admin/users"),
   createAccount: (body: { email: string; display_name: string; is_admin: boolean }) =>
     call<{ user: Account; temporary_password: string }>("POST", "/admin/users", body),
@@ -102,7 +128,7 @@ export const api = {
   nodes: (pid: string) => call<PlanNode[]>("GET", `/projects/${pid}/nodes`),
   addNode: (pid: string, body: { parent_id: string | null; kind: Kind; title: string }) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes`, body),
-  patchNode: (pid: string, id: string, body: Partial<PlanNode> & { version: number }) =>
+  patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>
     call<PlanNode>("PATCH", `/projects/${pid}/nodes/${id}`, body),
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),

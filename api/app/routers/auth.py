@@ -31,7 +31,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     if ok and user and user.mfa_secret:
         ok = bool(body.otp) and pyotp.TOTP(user.mfa_secret).verify(body.otp, valid_window=1)
 
-    if not ok or not user or not user.is_active:
+    if not ok or not user or not user.is_active or not user.has_login:
         if user:
             user.failed_logins += 1
             if user.failed_logins >= cfg.login_max_failures:

@@ -5,6 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from .kinds import Kind
 from .models import AssetKind, IpStatus, NodeKind, NodeStatus, ProjectRole
 
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
@@ -41,14 +42,20 @@ class LoginOut(BaseModel):
     csrf_token: str
 
 
-class ProjectIn(BaseModel):
+class ProjectBase(BaseModel):
     code: str = Field(min_length=2, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     title: str = Field(min_length=2, max_length=200)
+    kind: Kind = "mixte"
     window_start: datetime | None = None
     window_end: datetime | None = None
 
 
-class ProjectOut(ProjectIn):
+class ProjectIn(ProjectBase):
+    # Crée la carte de départ proposée pour ce type d'intervention
+    with_template: bool = True
+
+
+class ProjectOut(ProjectBase):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     status: NodeStatus
@@ -148,8 +155,9 @@ class UserPatch(BaseModel):
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
-    email: str
+    email: str | None
     display_name: str
+    has_login: bool
     is_admin: bool
     is_active: bool
     must_change_password: bool
@@ -165,8 +173,20 @@ class UserWithPassword(BaseModel):
 class DirectoryEntry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
-    email: str
+    email: str | None
     display_name: str
+    has_login: bool
+
+
+class PersonIn(BaseModel):
+    """Intervenant créé à la volée depuis la carte : un nom, l'adresse est facultative."""
+
+    display_name: str = Field(min_length=2, max_length=120)
+    email: Email | None = None
+
+
+class GrantAccess(BaseModel):
+    email: Email | None = None
 
 
 class MemberIn(BaseModel):
@@ -176,6 +196,6 @@ class MemberIn(BaseModel):
 
 class MemberOut(BaseModel):
     user_id: uuid.UUID
-    email: str
+    email: str | None
     display_name: str
     role: ProjectRole

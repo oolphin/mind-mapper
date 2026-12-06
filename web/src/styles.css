@@ -73,3 +73,7 @@ textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;pad
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 .facts dt{color:var(--muted);font-size:13px}.facts dd{margin:0;word-break:break-word}
 .card h2{margin:0;font-size:20px}
+.btn.danger{background:transparent;color:var(--pinkink);border:1px solid var(--pinkink)}
+.subform{display:grid;gap:8px;border:1px dashed var(--line);border-radius:10px;padding:10px}
+.who-tag{color:var(--muted)}
+.danger-zone{border-color:var(--pinkink)}

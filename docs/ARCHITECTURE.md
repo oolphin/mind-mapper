@@ -80,6 +80,7 @@ mind-mapper/
 │   ├── projects/           interventions, sites, clients
 │   ├── plan/               arbre de travail, check-lists, attributions
 │   ├── addressing/         plans de re-IP, contrôles, import et export CSV
+│   ├── documents/          lecture de documents (Excel, Word, PDF...) et carte proposée
 │   ├── monitoring/         connecteurs Zabbix, Centreon, LibreNMS, PRTG
 │   ├── deliverables/       fichiers, versions, validation
 │   ├── reports/            génération du rapport, PDF
@@ -165,6 +166,7 @@ L'outil va contenir des plans réseau, des adresses, des matrices de flux et par
 **Données et fichiers**
 - Aucun mot de passe d'équipement stocké dans l'application. Les identifiants des connecteurs vont dans un coffre (Vault ou variables chiffrées), référencés par nom.
 - Uploads : liste blanche de types, taille maximale, scan antivirus, empreinte SHA-256, téléchargement via URL signée à durée courte.
+- Documents analysés pour créer une intervention (Excel, Word, OpenDocument, PDF, texte) : lus en mémoire puis oubliés, jamais enregistrés sur le disque. Taille limitée à 20 Mo, taille décompressée des archives Office bornée avant lecture (bombes ZIP), XML lu avec defusedxml (pas d'entités), nombre de lignes, de colonnes et de pages plafonné. La lecture tourne hors de la boucle principale de l'API pour ne pas la bloquer.
 - Chiffrement au repos du volume PostgreSQL et du stockage MinIO.
 
 **Exploitation**
@@ -184,6 +186,9 @@ Authentification et rôles, clients et sites, interventions, arbre de travail af
 
 **v0.2, les intégrations**
 Modèles d'intervention réutilisables, connecteurs Zabbix et Centreon, synchronisation NetBox, notifications mail et Teams, import CSV des inventaires.
+
+**Analyse de documents, la suite**
+L'analyse actuelle repose sur des règles (titres, listes, en-têtes de colonnes, vocabulaire), sans service extérieur, ce qui la garde utilisable hors ligne. Une analyse par un modèle de langage pourrait venir en option, désactivée par défaut, pour les documents rédigés en prose libre : l'administrateur choisirait le service (hébergé chez lui de préférence) et le document ne partirait qu'avec son accord explicite. La reconnaissance de caractères des PDF scannés (Tesseract) est une autre piste.
 
 **v0.3, le terrain**
 Vue Gantt, mode mobile pour les techniciens avec fonctionnement hors ligne, sauvegarde automatique des configurations avant et après bascule via Nornir, signature du PV par le client.

@@ -135,9 +135,56 @@ async function importProject(content: string, check: boolean, code?: string): Pr
   return data as ImportSummary;
 }
 
+/** Tâche du brouillon produit par l'analyse d'un document (format d'export). */
+export interface DraftNode {
+  ref: string; parent: string | null; position: number; kind: Kind; title: string; description: string | null;
+  status: Status; due_at: string | null; is_key_point: boolean; from_template?: boolean;
+  assignees: { person: string; is_lead: boolean }[];
+  checklist: { label: string; is_blocking: boolean; is_done: boolean }[];
+}
+export interface Draft {
+  format: string; version: number;
+  project: { code: string; title: string; kind: string; [k: string]: unknown };
+  people: { ref: string; display_name: string; email: string | null }[];
+  nodes: DraftNode[];
+  dependencies: { node: string; depends_on: string }[];
+  plans: { ref: string; label: string; new_cidr: string; new_vlan: number | null }[];
+  assets: unknown[]; mappings: { plan: string }[];
+  [k: string]: unknown;
+}
+export interface Analysis {
+  detected_kind: string; kind: string;
+  ranking: { key: string; label: string; score: number }[];
+  notes: string[];
+  stats: {
+    format: string; tasks: number; checklist_items: number; people: number; plans: number; assets: number;
+    mappings: number; dependencies: number; from_document: number; from_template: number; completed: boolean;
+    tables: { name: string; kind: string; rows: number }[];
+  };
+}
+/** Formats acceptés par l'analyse de documents (doit suivre app/documents/readers.py). */
+export const DOC_ACCEPT = ".xlsx,.xlsm,.csv,.tsv,.docx,.docm,.odt,.ods,.txt,.md,.markdown,.text,.pdf";
+
+/** Envoie un document à analyser ; rien n'est créé côté serveur. */
+async function analyseDocument(file: File, kind?: string, complete?: boolean): Promise<{ draft: Draft; analysis: Analysis }> {
+  const q = new URLSearchParams({ filename: file.name });
+  if (kind) q.set("kind", kind);
+  if (complete !== undefined) q.set("complete", String(complete));
+  const res = await fetch(`/api/projects/analyse?${q}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf },
+    credentials: "same-origin",
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data;
+}
+
 export const api = {
   exportProject: downloadExport,
   importProject,
+  analyseDocument,
   async login(email: string, password: string, otp?: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/login", { email, password, otp: otp || null });
     csrf = r.csrf_token;

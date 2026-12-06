@@ -24,6 +24,7 @@ Version 0.1 en cours. Ce qui fonctionne déjà :
 - journal d'audit ;
 - suppression d'une tâche, d'une intervention ou d'un compte, avec confirmation et trace dans le journal d'audit ;
 - export et import d'une intervention complète d'une installation à l'autre (fichier JSON versionné) ;
+- création d'une intervention à partir d'un document (Excel, CSV, Word, OpenDocument, texte, PDF) : type d'intervention reconnu, carte, check-lists et plan d'adressage proposés, relus avant création ;
 - front React avec la mind map (React Flow) et le plan d'adressage.
 
 La suite (supervision, livrables, rapport PDF, OIDC, NetBox) est décrite dans la feuille de route de l'architecture. La maquette montre déjà ces écrans.
@@ -150,6 +151,20 @@ L'API n'a aucun droit sur le proxy. Elle dépose le certificat dans `/var/lib/mi
 **Exporter et importer une intervention.** Le bouton « Exporter », en haut à droite, télécharge toute l'intervention dans un fichier JSON : la carte avec la position des tuiles et les dépendances, les check-lists, les personnes affectées, les membres et leur rôle, les plans d'adressage et les équipements, les livrables, les incidents et le rapport. Il est réservé aux chefs de projet et à l'administrateur. Pour reprendre ce fichier sur une autre installation, ouvrez « Nouvelle intervention », puis « Importer une intervention ». Le fichier est d'abord vérifié et un résumé s'affiche avant toute création. L'import crée toujours une nouvelle intervention, il n'écrase rien. Si le code existe déjà, un suffixe est proposé (NET-02-2), et vous pouvez le changer. Vous devenez chef de projet de la copie. Les personnes sont retrouvées par leur adresse, ou par leur nom pour les intervenants sans adresse. Les comptes retrouvés gardent leur rôle. Les personnes inconnues sont créées comme intervenants, sans accès, et l'administrateur peut leur en ouvrir un. Les mots de passe, sessions, fichiers déposés et réglages du serveur ne partent jamais dans l'export.
 
 Le fichier porte un numéro de format (`"format": "mind-mapper-projet", "version": 1`). Une installation plus récente sait toujours lire les fichiers des versions précédentes. Une installation plus ancienne refuse un fichier plus récent et demande de la mettre à jour. La limite est de 20 Mo par fichier.
+
+**Créer une intervention depuis un document.** Dans « Nouvelle intervention », la rubrique « Créer une intervention depuis un document » accepte un classeur Excel (.xlsx), un CSV, un document Word (.docx), un fichier OpenDocument (.odt, .ods), du texte ou du Markdown, et un PDF qui contient du texte. Un PDF scanné n'est pas lu, il faudrait d'abord le passer en OCR. Tout se passe sur le serveur, sans service extérieur, donc aussi sur une installation hors ligne. Rien n'est créé tant que vous n'avez pas validé.
+
+Ce que l'analyse en tire :
+
+- les titres deviennent des phases (premier niveau) puis des tâches, les listes à puces ou numérotées des tâches et sous-tâches ; un titre unique en tête de document devient l'intitulé de l'intervention ;
+- les cases à cocher (`[ ]`, `[x]`, ☐, ☑, ou les cases de Word) et tout ce qui est rangé sous un titre « Check-list », « Contrôles », « Vérifications », « Points de contrôle », « Recette » ou « Prérequis » deviennent la check-list de la tâche au-dessus ;
+- « (!) », « critique », « bloquant », « impératif » ou « go/no go » marquent un point clé ; « jalon » ou « go/no go » font un jalon ; « Responsable : Paul Martin » ou « @Julie » affectent une personne ; une date (15/01/2027) devient l'échéance ;
+- un tableau est reconnu à ses en-têtes. Avec Tâche ou Action, c'est une liste de tâches : la colonne Phase (ou Lot, Étape) les regroupe, une case vide reprend la phase de la ligne du dessus, et les colonnes Responsable, Date, Statut, Critique, Contrôles (points séparés par des points-virgules), N° et Dépend de sont reprises. Un N° de la forme 1.2.3, ou une colonne Niveau comme dans un export MS Project, donne la hiérarchie. Avec Équipement et Ancienne IP / Nouvelle IP, c'est un plan d'adressage : les équipements, leur type et les réseaux cibles sont créés dans l'onglet Plan d'adressage, et une tâche « Bascule du plan d'adressage importé » est ajoutée avec un point de check-list par réseau. Avec Réseau, VLAN et Passerelle mais sans équipement, c'est une liste de réseaux ;
+- le type d'intervention est déduit du vocabulaire (VLAN, firewall, déménagement, messagerie, rachat, P2V, SSID…) et des tableaux trouvés. Le classement s'affiche, et vous pouvez choisir un autre type. Un type créé dans Personnalisation est reconnu aux mots de son libellé.
+
+La carte de départ du type peut compléter le document : les phases et tâches habituelles qui manquent sont ajoutées, marquées « modèle » dans l'aperçu, sans doublon de ce que le document dit déjà. C'est coché d'office quand le document décrit peu de tâches (moins de 15), et décoché sinon.
+
+L'aperçu montre la carte proposée : décochez ce qui ne doit pas être créé (une phase décochée emporte ses tâches), corrigez un intitulé, marquez ou retirez un point clé, changez l'intitulé et le code. Changer de type ou la case de complément relit le document, les corrections déjà faites sont alors perdues. Le bouton « Créer l'intervention » passe ensuite par le même import que les fichiers d'export : vous devenez chef de projet, les personnes citées sont retrouvées par leur adresse ou leur nom, sinon créées comme intervenants sans accès. Tout reste modifiable dans la mind map. La limite est de 20 Mo par fichier.
 
 **Supprimer une intervention.** Le bouton « Supprimer l'intervention », en haut à droite, est visible des chefs de projet et de l'administrateur. Il demande de retaper le code de l'intervention.
 

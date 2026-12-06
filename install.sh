@@ -94,38 +94,76 @@ build_web() {
     || die "la construction de l'interface a échoué"
 }
 
-bundle() {
-  local out="$1" repo version stage
+# Prépare l'application (API et interface construite) dans $1/app ; affiche la version.
+stage_app() {
+  local stage=$1 repo
   repo="$(dirname "$SELF")"
-  [[ -d $repo/api && -d $repo/web ]] || die "--bundle se lance depuis la racine du dépôt"
-  version="$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d)"
-  stage="$(mktemp -d)"
-  trap 'rm -rf "$stage"' RETURN
-
-  build_web "$repo" "$stage"
-
-  log "Assemblage de $out (version $version)"
-  mkdir -p "$stage/app/web"
-  mkdir -p "$stage/app/api"
+  [[ -d $repo/api && -d $repo/web ]] || die "la fabrication se lance depuis la racine du dépôt"
+  build_web "$repo" "$stage" >&2
+  mkdir -p "$stage/app/web" "$stage/app/api"
   tar -C "$repo/api" --exclude '.venv' --exclude '__pycache__' --exclude '*.egg-info' --exclude '.pytest_cache' \
     --exclude '.ruff_cache' --exclude './tests' --exclude '*.db' -cf - . | tar -C "$stage/app/api" -xf -
   cp -r "$stage/web/dist" "$stage/app/web/dist"
+  git -C "$repo" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d
+}
+
+script_head() {  # le script lui-même, version renseignée, sans contenu embarqué
+  sed "s/^BUNDLE_VERSION=\"dev\"$/BUNDLE_VERSION=\"$1\"/" "$SELF" | sed "/^${PAYLOAD_MARK}.*\$/,\$d"
+}
+
+finish_bundle() {
+  chmod 755 "$1"
+  ( cd "$(dirname "$1")" && sha256sum "$(basename "$1")" > "$(basename "$1").sha256" )
+  echo "Fichier prêt : $1 ($(du -h "$1" | cut -f1)), empreinte dans $1.sha256"
+}
+
+bundle() {
+  local out="$1" version stage
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' RETURN
+  version="$(stage_app "$stage")"
+  log "Assemblage de $out (version $version)"
   mkdir -p "$(dirname "$out")"
   {
-    sed "s/^BUNDLE_VERSION=\"dev\"$/BUNDLE_VERSION=\"$version\"/" "$SELF" | sed "/^$PAYLOAD_MARK\$/,\$d"
+    script_head "$version"
     echo "$PAYLOAD_MARK"
     tar -C "$stage/app" --owner=0 --group=0 --numeric-owner -czf - . | base64 -w 76
   } > "$out"
-  chmod 755 "$out"
-  ( cd "$(dirname "$out")" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
-  echo "Fichier prêt : $out ($(du -h "$out" | cut -f1)), empreinte dans $out.sha256"
+  finish_bundle "$out"
+}
+
+# Fichier hors ligne : l'application plus, pour chaque distribution, un dépôt local de
+# paquets système et les wheels Python. Les parties sont fabriquées par la CI, une par
+# distribution (.github/scripts/offline_part.sh), dans des dossiers <clé>/{repo,wheels}.
+bundle_offline() {
+  local out="$1" parts="$2" version stage key
+  [[ -d $parts ]] || die "dossier des parties introuvable : $parts"
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' RETURN
+  version="$(stage_app "$stage")"
+  mkdir -p "$stage/app/offline"
+  for key in "$parts"/*/; do
+    key="$(basename "$key")"
+    [[ -d $parts/$key/repo && -d $parts/$key/wheels ]] || die "partie incomplète : $key"
+    cp -r "$parts/$key" "$stage/app/offline/$key"
+  done
+  (cd "$stage/app/offline" && ls -d -- */ | tr -d / | tr '\n' ' ') > "$stage/app/offline/DISTRIBUTIONS"
+  log "Assemblage de $out (version $version, hors ligne : $(cat "$stage/app/offline/DISTRIBUTIONS"))"
+  mkdir -p "$(dirname "$out")"
+  {
+    script_head "$version-hors-ligne"
+    echo "${PAYLOAD_MARK}_HORS_LIGNE"
+    # Données binaires brutes après le repère : pas de base64, les paquets sont déjà compressés.
+    tar -C "$stage/app" --owner=0 --group=0 --numeric-owner -cf - api web offline
+  } > "$out"
+  finish_bundle "$out"
 }
 
 # =============================================================================
 # Options
 # =============================================================================
 
-DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0 LIST_PACKAGES=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
@@ -138,6 +176,8 @@ while [[ $# -gt 0 ]]; do
     --reset-admin) RESET_ADMIN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
+    --list-packages) LIST_PACKAGES=1; ASSUME_YES=1; shift ;;   # utilisé pour fabriquer le paquet hors ligne
+    --bundle-offline) bundle_offline "${2:?--bundle-offline attend un chemin de sortie}" "${3:?et le dossier des parties}"; exit 0 ;;
     -h|--help) sed -n '2,35p' "$SELF"; exit 0 ;;
     -*) die "option inconnue : $1" ;;
     *) DOMAIN="$1"; shift ;;
@@ -264,7 +304,7 @@ ask() {  # ask VARIABLE "question" défaut : une option passée en ligne de comm
 }
 
 echo "Mind Mapper $BUNDLE_VERSION - installation"
-prev="$(saved MM_DOMAIN)"; ask DOMAIN "Nom DNS du serveur" "${prev:-$(hostname -f 2>/dev/null || hostname)}"
+prev="$(saved MM_DOMAIN)"; ask DOMAIN "Nom DNS du serveur" "${prev:-$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)}"
 [[ $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]] || die "nom de domaine invalide : $DOMAIN"
 prev="$(saved MM_PUBLIC_PORT)"; ask PORT "Port HTTPS public" "${prev:-443}"
 prev="$(saved MM_API_PORT)"; ask API_PORT "Port local de l'API (127.0.0.1)" "${prev:-8000}"
@@ -306,29 +346,91 @@ fi
 [[ $PROXY == caddy || $PROXY == nginx ]] || die "--proxy accepte caddy ou nginx"
 [[ $FAMILY == rhel && $PROXY == caddy ]] && die "Caddy n'est pas disponible dans les dépôts RHEL, utilisez --proxy nginx"
 
+# Clé de la distribution, qui désigne les paquets à prendre dans le fichier hors ligne
+case $FAMILY in
+  rhel) DISTRO_KEY="el-$RHEL_MAJOR" ;;
+  *) DISTRO_KEY="$ID-$VERSION_ID" ;;
+esac
+
+# Paquets système nécessaires. Pour le fichier hors ligne, on prend les deux proxys
+# quand la distribution les propose, pour laisser le choix à l'installation.
+package_list() {  # package_list "proxy(s)"
+  if [[ $FAMILY == debian ]]; then
+    echo "python3 python3-venv postgresql $1 rsync openssl curl ca-certificates iproute2 tar gzip"
+  else
+    local py=python3
+    [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && py=python3.12
+    echo "$py postgresql-server postgresql $1 rsync openssl iproute tar gzip policycoreutils-python-utils"
+  fi
+}
+if [[ $LIST_PACKAGES == 1 ]]; then
+  if [[ $FAMILY == rhel ]]; then package_list nginx; else package_list "caddy nginx"; fi
+  echo "KEY=$DISTRO_KEY"
+  exit 0
+fi
+
 log "Système : ${PRETTY_NAME:-$ID}, proxy : $PROXY, HTTPS : $PORT, API : 127.0.0.1:$API_PORT"
+
+# =============================================================================
+# Contenu embarqué
+# =============================================================================
+
+WORK="$(mktemp -d /var/tmp/mind-mapper-install.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+SRC="" OFFLINE=0
+payload_line() { grep -a -n -m1 -x "$1" "$SELF" | cut -d: -f1; }
+if line="$(payload_line "$PAYLOAD_MARK")" && [[ -n $line ]]; then
+  tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
+  SRC="$WORK"
+elif line="$(payload_line "${PAYLOAD_MARK}_HORS_LIGNE")" && [[ -n $line ]]; then
+  log "Extraction du fichier hors ligne"
+  # Seules l'application et les paquets de cette distribution sont extraits.
+  tail -n +"$((line + 1))" "$SELF" | tar -xf - -C "$WORK" api web offline/DISTRIBUTIONS "offline/$DISTRO_KEY" 2>/dev/null \
+    || { [[ -d $WORK/api ]] || die "contenu embarqué illisible, fichier incomplet ?"; }
+  [[ -d $WORK/offline/$DISTRO_KEY ]] || die "ce fichier hors ligne ne contient pas de paquets pour ${PRETTY_NAME:-$ID} ($DISTRO_KEY). Distributions incluses : $(cat "$WORK/offline/DISTRIBUTIONS" 2>/dev/null || echo inconnues)"
+  SRC="$WORK" OFFLINE=1
+  OFFDIR="$WORK/offline/$DISTRO_KEY"
+fi
 
 # =============================================================================
 # Paquets
 # =============================================================================
 
-if [[ $FAMILY == debian ]]; then
+if [[ $OFFLINE == 1 ]]; then
+  # Installation sans réseau : les paquets viennent d'un dépôt local extrait du fichier,
+  # le gestionnaire de paquets ne prend que ce qui manque sur le système.
+  if [[ $FAMILY == debian ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    echo "deb [trusted=yes] file:$OFFDIR/repo ./" > "$WORK/offline.list"
+    APT_OFF=(-o "Dir::Etc::SourceList=$WORK/offline.list" -o "Dir::Etc::SourceParts=/dev/null"
+             -o "Dir::State::Lists=$WORK/apt-lists" -o "APT::Sandbox::User=root")
+    mkdir -p "$WORK/apt-lists/partial"
+    apt-get "${APT_OFF[@]}" update -q
+    # shellcheck disable=SC2046
+    apt-get "${APT_OFF[@]}" install -y -q --no-install-recommends $(package_list "$PROXY")
+  else
+    EXTRA=""
+    command -v curl >/dev/null || EXTRA="curl"
+    # shellcheck disable=SC2046,SC2086
+    dnf -y -q install --disablerepo='*' --repofrompath="mm-hors-ligne,$OFFDIR/repo" --enablerepo=mm-hors-ligne \
+      --nogpgcheck --setopt=install_weak_deps=False $(package_list "$PROXY") $EXTRA
+  fi
+elif [[ $FAMILY == debian ]]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -y -q python3 python3-venv postgresql "$PROXY" rsync openssl curl ca-certificates iproute2 tar gzip
+  # shellcheck disable=SC2046
+  apt-get install -y -q $(package_list "$PROXY")
 else
   if [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
     # RHEL 9 livre PostgreSQL 13 et Python 3.9 par défaut : on prend les versions récentes d'AppStream.
     dnf -y -q module reset postgresql >/dev/null
     dnf -y -q module enable postgresql:16
-    PKGS="python3.12"
-  else
-    PKGS="python3"
   fi
   # curl-minimal, présent sur les images RHEL, entre en conflit avec le paquet curl : on garde celui en place.
-  command -v curl >/dev/null || PKGS="$PKGS curl"
-  # shellcheck disable=SC2086
-  dnf -y -q install $PKGS postgresql-server postgresql "$PROXY" rsync openssl iproute tar gzip policycoreutils-python-utils
+  EXTRA=""
+  command -v curl >/dev/null || EXTRA="curl"
+  # shellcheck disable=SC2046,SC2086
+  dnf -y -q install $(package_list "$PROXY") $EXTRA
 fi
 
 port_owner() { ss -Hltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1; }
@@ -350,18 +452,9 @@ for candidate in python3.14 python3.13 python3.12 python3; do
 done
 [[ -n $PYTHON ]] || die "Python 3.12 ou plus est introuvable."
 
-# =============================================================================
-# Code embarqué
-# =============================================================================
-
-WORK="$(mktemp -d /var/tmp/mind-mapper-install.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
-if grep -q "^$PAYLOAD_MARK\$" "$SELF"; then
-  line="$(grep -n "^$PAYLOAD_MARK\$" "$SELF" | tail -1 | cut -d: -f1)"
-  tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
-  SRC="$WORK"
-else
-  # Lancement depuis le dépôt : l'interface est construite ici même, rien à faire à la main.
+# Lancé depuis le dépôt (pas de contenu embarqué) : l'interface est construite ici,
+# maintenant que les paquets sont en place.
+if [[ -z $SRC ]]; then
   REPO="$(dirname "$SELF")"
   [[ -d $REPO/api && -d $REPO/web ]] || die "fichier incomplet : ni contenu embarqué ni dépôt à côté du script"
   build_web "$REPO" "$WORK"
@@ -480,8 +573,12 @@ chmod 640 "$ENV_FILE"
 log "Installation de l'API ($($PYTHON --version))"
 rsync -a --delete "$SRC/api/" "$PREFIX/api/"
 [[ -x $PREFIX/venv/bin/python ]] || "$PYTHON" -m venv "$PREFIX/venv"
-"$PREFIX/venv/bin/pip" install -q --upgrade pip
-"$PREFIX/venv/bin/pip" install -q "$PREFIX/api"
+if [[ $OFFLINE == 1 ]]; then
+  "$PREFIX/venv/bin/pip" install -q --no-index --find-links "$OFFDIR/wheels" "$PREFIX/api"
+else
+  "$PREFIX/venv/bin/pip" install -q --upgrade pip
+  "$PREFIX/venv/bin/pip" install -q "$PREFIX/api"
+fi
 rm -rf "$PREFIX"/api/*.egg-info "$PREFIX"/api/build
 
 chown -R root:mindmapper "$PREFIX/api" "$PREFIX/venv"

@@ -150,6 +150,24 @@ class ChecklistToggle(BaseModel):
     is_done: bool
 
 
+class ChecklistItemIn(BaseModel):
+    label: str = Field(min_length=1, max_length=300)
+    is_blocking: bool = False
+
+
+class ChecklistItemPatch(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=300)
+    is_blocking: bool | None = None
+
+
+class ChecklistOrder(BaseModel):
+    ids: list[uuid.UUID] = Field(max_length=500)
+
+
+class ChecklistFromTemplate(BaseModel):
+    template: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
+
+
 class MappingIn(BaseModel):
     hostname: str = Field(min_length=1, max_length=120)
     kind: AssetKind = AssetKind.autre

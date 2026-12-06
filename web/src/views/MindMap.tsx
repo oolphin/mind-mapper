@@ -330,7 +330,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
           </div>
         )}
       </div>
-      {current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} />
+      {current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} />
         : <aside className="card panel"><p>Sélectionnez un nœud pour voir son détail et sa check-list.</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>}
     </div>

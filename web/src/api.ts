@@ -138,9 +138,9 @@ export const api = {
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
   settings: () => call<AllSettings>("GET", "/admin/settings"),
-  saveSettings: (body: Partial<Pick<AllSettings, "branding" | "statuses" | "kinds">>) =>
+  saveSettings: (body: Partial<Pick<AllSettings, "branding" | "statuses" | "kinds" | "checklists">>) =>
     call<AllSettings>("PUT", "/admin/settings", body),
-  resetSettings: (section: "branding" | "statuses" | "kinds") => call<AllSettings>("DELETE", `/admin/settings/${section}`),
+  resetSettings: (section: "branding" | "statuses" | "kinds" | "checklists") => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
@@ -165,6 +165,15 @@ export const api = {
   addDependency: (pid: string, body: Dependency) => call<Dependency>("POST", `/projects/${pid}/dependencies`, body),
   removeDependency: (pid: string, d: Dependency) =>
     call<void>("DELETE", `/projects/${pid}/dependencies/${d.node_id}/${d.depends_on_id}`),
+  addItem: (pid: string, nodeId: string, label: string) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist`, { label }),
+  applyTemplate: (pid: string, nodeId: string, template: string) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/template`, { template }),
+  reorderItems: (pid: string, nodeId: string, ids: string[]) =>
+    call<PlanNode>("PUT", `/projects/${pid}/nodes/${nodeId}/checklist/order`, { ids }),
+  editItem: (pid: string, itemId: string, body: { label?: string; is_blocking?: boolean }) =>
+    call<PlanNode>("PATCH", `/projects/${pid}/checklist/${itemId}`, body),
+  deleteItem: (pid: string, itemId: string) => call<PlanNode>("DELETE", `/projects/${pid}/checklist/${itemId}`),
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),
   mappings: (pid: string) => call<Mapping[]>("GET", `/projects/${pid}/addressing`),
@@ -183,11 +192,20 @@ export const api = {
 export interface StatusStyle { label: string; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export interface PublicSettings { branding: Branding; statuses: Statuses; kinds: { key: string; label: string }[] }
+export interface PublicSettings {
+  branding: Branding; statuses: Statuses; kinds: { key: string; label: string }[];
+  checklists: { key: string; label: string; count: number }[];
+}
+export interface ChecklistTemplate { key: string; label: string; items: { label: string; is_blocking: boolean }[] }
 export interface KindDef {
   key: string; label: string; tree: { title: string; tasks: { title: string; key_point: boolean }[] }[];
 }
-export interface AllSettings { branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; customized: string[] }
+export interface AllSettings {
+  branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
+  customized: string[];
+}
+/** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
+export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
 
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
 const DEFAULT_ACCENT = "#ff2e7e";
@@ -197,6 +215,7 @@ export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
   for (const k of s.kinds) KIND_LABEL[k.key] = k.label;
   for (const [k, v] of Object.entries(s.statuses)) STATUS_LABEL[k as Status] = v.label;
+  CHECKLIST_TEMPLATES.splice(0, CHECKLIST_TEMPLATES.length, ...s.checklists);
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
   document.title = s.branding.app_name;

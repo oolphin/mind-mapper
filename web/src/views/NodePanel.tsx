@@ -1,13 +1,99 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { api, ApiError, type NodeChanges, type PlanNode, type Status, STATUS_LABEL } from "../api";
+import { api, ApiError, CHECKLIST_TEMPLATES, type ChecklistItem, type NodeChanges, type PlanNode, type Status, STATUS_LABEL } from "../api";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
 }
 
-export function NodePanel({ projectId, node, all, onSelect }: {
-  projectId: string; node: PlanNode; all: PlanNode[]; onSelect: (id: string | null) => void;
+function Checklist({ projectId, node, canEdit, onError, refresh }: {
+  projectId: string; node: PlanNode; canEdit: boolean; onError: (e: Error) => void; refresh: () => void;
+}) {
+  const [label, setLabel] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const opts = { onSuccess: refresh, onError };
+  const toggle = useMutation({ mutationFn: ({ id, done }: { id: string; done: boolean }) => api.toggle(projectId, id, done), ...opts });
+  const add = useMutation({ mutationFn: (l: string) => api.addItem(projectId, node.id, l), onSuccess: () => { setLabel(""); refresh(); }, onError });
+  const edit = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { label?: string; is_blocking?: boolean } }) => api.editItem(projectId, id, body),
+    onSuccess: () => { setEditing(null); refresh(); }, onError,
+  });
+  const drop = useMutation({ mutationFn: (id: string) => api.deleteItem(projectId, id), ...opts });
+  const order = useMutation({ mutationFn: (ids: string[]) => api.reorderItems(projectId, node.id, ids), ...opts });
+  const tpl = useMutation({ mutationFn: (key: string) => api.applyTemplate(projectId, node.id, key), ...opts });
+  const items = node.checklist;
+  const done = items.filter((c) => c.is_done).length;
+  function move(c: ChecklistItem, delta: number) {
+    const ids = items.map((x) => x.id);
+    const i = ids.indexOf(c.id), j = i + delta;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    order.mutate(ids);
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (label.trim()) add.mutate(label.trim());
+  }
+  return (
+    <div className="checklist">
+      <div className="row between">
+        <strong>Check-list</strong>
+        {items.length > 0 && <span className="note">{done}/{items.length} faits</span>}
+      </div>
+      {items.length === 0 && <p className="note">Aucun élément.{canEdit ? " Ajoutez-en ci-dessous ou partez d'un modèle." : ""}</p>}
+      <ul>
+        {items.map((c, i) => (
+          <li key={c.id} className={c.is_done ? "done" : undefined}>
+            <input type="checkbox" checked={c.is_done} aria-label={c.label}
+              onChange={(e) => toggle.mutate({ id: c.id, done: e.target.checked })} />
+            {editing === c.id ? (
+              <input className="grow" autoFocus defaultValue={c.label} maxLength={300}
+                onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); if (e.key === "Enter") e.currentTarget.blur(); }}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v && v !== c.label) edit.mutate({ id: c.id, body: { label: v } }); else setEditing(null);
+                }} />
+            ) : (
+              <span className="grow" onDoubleClick={() => canEdit && setEditing(c.id)} title={canEdit ? "Double-cliquez pour renommer" : undefined}>
+                {c.label}{c.is_blocking && <em className="blocking"> bloquant</em>}
+              </span>
+            )}
+            {canEdit && editing !== c.id && (
+              <span className="tools">
+                <button title="Renommer" aria-label={`Renommer ${c.label}`} onClick={() => setEditing(c.id)}>✎</button>
+                <button title={c.is_blocking ? "Ne plus bloquer" : "Rendre bloquant : la tâche ne doit pas être close sans lui"}
+                  aria-pressed={c.is_blocking} className={c.is_blocking ? "on" : undefined}
+                  onClick={() => edit.mutate({ id: c.id, body: { is_blocking: !c.is_blocking } })}>!</button>
+                <button title="Monter" aria-label={`Monter ${c.label}`} disabled={i === 0} onClick={() => move(c, -1)}>↑</button>
+                <button title="Descendre" aria-label={`Descendre ${c.label}`} disabled={i === items.length - 1} onClick={() => move(c, 1)}>↓</button>
+                <button title="Supprimer" aria-label={`Supprimer ${c.label}`} onClick={() => { if (confirm(`Supprimer « ${c.label} » ?`)) drop.mutate(c.id); }}>×</button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <>
+          <form className="row" onSubmit={submit}>
+            <input className="grow" aria-label="Nouvel élément de check-list" placeholder="Nouvel élément…" maxLength={300}
+              value={label} onChange={(e) => setLabel(e.target.value)} />
+            <button className="btn sm" disabled={!label.trim() || add.isPending}>Ajouter</button>
+          </form>
+          {CHECKLIST_TEMPLATES.length > 0 && (
+            <select aria-label="Appliquer un modèle de check-list" value="" disabled={tpl.isPending}
+              onChange={(e) => e.target.value && tpl.mutate(e.target.value)}>
+              <option value="">Partir d'un modèle…</option>
+              {CHECKLIST_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label} ({t.count})</option>)}
+            </select>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
+  projectId: string; node: PlanNode; all: PlanNode[]; onSelect: (id: string | null) => void; canEdit: boolean;
 }) {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["nodes", projectId] });
@@ -19,10 +105,6 @@ export function NodePanel({ projectId, node, all, onSelect }: {
   const patch = useMutation({
     mutationFn: (body: NodeChanges) => api.patchNode(projectId, node.id, { ...body, version: node.version }),
     onSuccess: refresh, onError: (e) => { onError(e); refresh(); },
-  });
-  const toggle = useMutation({
-    mutationFn: ({ id, done }: { id: string; done: boolean }) => api.toggle(projectId, id, done),
-    onSuccess: refresh, onError,
   });
   const add = useMutation({
     mutationFn: () => api.addNode(projectId, { parent_id: node.id, kind: "tache", title: "Nouvelle tâche" }),
@@ -118,16 +200,11 @@ export function NodePanel({ projectId, node, all, onSelect }: {
         <input type="checkbox" checked={node.is_key_point} onChange={(e) => patch.mutate({ is_key_point: e.target.checked })} />
         Point clé
       </label>
-      <div>
-        <strong>Check-list</strong>
-        {node.checklist.length === 0 && <p className="note">Aucun élément.</p>}
-        {node.checklist.map((c) => (
-          <label key={c.id} className={`chk${c.is_done ? " done" : ""}`}>
-            <input type="checkbox" checked={c.is_done} onChange={(e) => toggle.mutate({ id: c.id, done: e.target.checked })} />
-            <span>{c.label}</span>
-          </label>
-        ))}
-      </div>
+      <label>Échéance
+        <input type="date" value={node.due_at ? node.due_at.slice(0, 10) : ""}
+          onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
+      </label>
+      <Checklist projectId={projectId} node={node} canEdit={canEdit} onError={onError} refresh={refresh} />
       <button className="btn" onClick={() => add.mutate()}>Ajouter une sous-tâche</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>Supprimer</button>
     </aside>

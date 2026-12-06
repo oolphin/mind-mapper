@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
-import { type AllSettings, api, ApiError, type Branding, type KindDef, type Status, type Statuses } from "../api";
+import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type Status, type Statuses } from "../api";
 
 const MAX_LOGO = 300 * 1024;
 const STATUS_ORDER: Status[] = ["a_faire", "en_cours", "termine", "bloque"];
@@ -158,6 +158,65 @@ function KindsForm({ value, save }: { value: KindDef[]; save: (k: KindDef[]) => 
   );
 }
 
+/** Modèle en texte : un élément par ligne, « ! » à la fin = élément bloquant. */
+const itemsToText = (items: ChecklistTemplate["items"]) => items.map((i) => i.label + (i.is_blocking ? " !" : "")).join("\n");
+const textToItems = (text: string): ChecklistTemplate["items"] =>
+  text.split("\n").map((l) => l.trim().replace(/^-\s*/, "")).filter(Boolean).map((l) => {
+    const blocking = l.endsWith("!");
+    return { label: blocking ? l.slice(0, -1).trim() : l, is_blocking: blocking };
+  }).filter((i) => i.label);
+
+function ChecklistsForm({ value, save }: { value: ChecklistTemplate[]; save: (t: ChecklistTemplate[]) => void }) {
+  const [items, setItems] = useState(value);
+  const [sel, setSel] = useState(0);
+  const [text, setText] = useState("");
+  useEffect(() => { setItems(value); setSel((i) => Math.max(0, Math.min(i, value.length - 1))); }, [value]);
+  const cur = items[sel];
+  useEffect(() => { setText(cur ? itemsToText(cur.items) : ""); }, [sel, cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const update = (patch: Partial<ChecklistTemplate>) => setItems(items.map((k, i) => (i === sel ? { ...k, ...patch } : k)));
+  function addOne() {
+    let n = 1;
+    while (items.some((k) => k.key === `modele-${n}`)) n++;
+    const next = [...items, { key: `modele-${n}`, label: "Nouveau modèle", items: [] }];
+    setItems(next);
+    setSel(next.length - 1);
+  }
+  function removeOne() {
+    if (!confirm(`Supprimer le modèle « ${cur.label} » ? Les check-lists déjà créées à partir de lui sont gardées.`)) return;
+    setItems(items.filter((_, i) => i !== sel));
+    setSel(0);
+  }
+  return (
+    <div className="kinds">
+      <ul className="kindlist">
+        {items.map((k, i) => (
+          <li key={k.key + i}><button className={i === sel ? "on" : ""} onClick={() => setSel(i)}>{k.label} <span className="note">({k.items.length})</span></button></li>
+        ))}
+        <li><button className="linkish" onClick={addOne}>+ Ajouter un modèle</button></li>
+      </ul>
+      {cur ? (
+        <div className="stackv">
+          <label>Nom du modèle<input value={cur.label} maxLength={80} onChange={(e) => update({ label: e.target.value })} /></label>
+          <label>Éléments
+            <textarea rows={10} spellCheck={false} value={text}
+              onChange={(e) => { setText(e.target.value); update({ items: textToItems(e.target.value) }); }} />
+          </label>
+          <p className="note">Un élément par ligne. Ajoutez « ! » en fin de ligne pour un élément bloquant.</p>
+          <div className="row">
+            <button className="btn" onClick={() => save(items)}>Enregistrer les modèles</button>
+            <button className="btn danger" onClick={removeOne}>Supprimer ce modèle</button>
+          </div>
+        </div>
+      ) : (
+        <div className="stackv">
+          <p className="note">Aucun modèle.</p>
+          <div className="row"><button className="btn" onClick={() => save(items)}>Enregistrer</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Customize() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-settings"], queryFn: api.settings });
@@ -183,6 +242,9 @@ export function Customize() {
       </Section>
       <Section title="États des tâches" custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />
+      </Section>
+      <Section title="Modèles de check-lists" custom={custom("checklists")} onReset={() => reset.mutate("checklists")}>
+        <ChecklistsForm value={s.checklists.items} save={(items) => save.mutate({ checklists: { items } })} />
       </Section>
       <Section title="Types d'intervention et cartes de départ" custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
         <KindsForm value={s.kinds.items} save={(items) => save.mutate({ kinds: { items } })} />

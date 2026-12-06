@@ -75,6 +75,96 @@ class Kinds(BaseModel):
         return self
 
 
+class ChecklistItemDef(BaseModel):
+    label: str = Field(min_length=1, max_length=300)
+    is_blocking: bool = False
+
+
+class ChecklistTemplate(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
+    label: str = Field(min_length=1, max_length=80)
+    items: list[ChecklistItemDef] = Field(default=[], max_length=100)
+
+
+class Checklists(BaseModel):
+    items: list[ChecklistTemplate] = Field(default=[], max_length=100)
+
+    @model_validator(mode="after")
+    def _unique(self) -> "Checklists":
+        keys = [k.key for k in self.items]
+        if len(keys) != len(set(keys)):
+            raise ValueError("deux modèles de check-list ont le même code")
+        return self
+
+
+def _cl(key: str, label: str, items: list[tuple[str, bool]]) -> ChecklistTemplate:
+    return ChecklistTemplate(key=key, label=label, items=[ChecklistItemDef(label=t, is_blocking=b) for t, b in items])
+
+
+def default_checklists() -> Checklists:
+    return Checklists(
+        items=[
+            _cl(
+                "switch",
+                "Remplacement d'un switch",
+                [
+                    ("Sauvegarde de la configuration actuelle", True),
+                    ("Configuration cible chargée et vérifiée", True),
+                    ("Étiquetage des câbles et repérage des ports", False),
+                    ("Remplacement physique", False),
+                    ("Uplinks et trunks opérationnels", True),
+                    ("VLAN et ports d'accès vérifiés", False),
+                    ("Mise en supervision", False),
+                ],
+            ),
+            _cl(
+                "serveur",
+                "Migration d'un serveur",
+                [
+                    ("Sauvegarde vérifiée et restaurable", True),
+                    ("Utilisateurs prévenus de l'interruption", False),
+                    ("Services arrêtés proprement", False),
+                    ("Migration ou bascule effectuée", False),
+                    ("Services redémarrés et testés", True),
+                    ("DNS et supervision mis à jour", False),
+                ],
+            ),
+            _cl(
+                "reip",
+                "Re-IP d'un équipement",
+                [
+                    ("Nouvelle adresse réservée (DHCP/IPAM)", True),
+                    ("Enregistrements DNS préparés", False),
+                    ("Changement d'adresse effectué", False),
+                    ("Accès et flux testés", True),
+                    ("Ancienne adresse libérée", False),
+                ],
+            ),
+            _cl(
+                "segmentation",
+                "Bascule d'une zone (segmentation)",
+                [
+                    ("Équipements de la zone recensés", True),
+                    ("Règles de filtrage de la zone prêtes", True),
+                    ("Ports basculés dans le nouveau VLAN", False),
+                    ("Flux autorisés testés", True),
+                    ("Flux interdits bien bloqués", True),
+                ],
+            ),
+            _cl(
+                "recette",
+                "Recette et clôture",
+                [
+                    ("Tests fonctionnels validés par le client", True),
+                    ("Supervision au vert", False),
+                    ("Documentation et plans mis à jour", False),
+                    ("Procès-verbal de recette signé", True),
+                ],
+            ),
+        ]
+    )
+
+
 def default_kinds() -> Kinds:
     return Kinds(
         items=[
@@ -91,13 +181,14 @@ def default_kinds() -> Kinds:
     )
 
 
-SECTIONS = {"branding": Branding, "statuses": Statuses, "kinds": Kinds}
+SECTIONS = {"branding": Branding, "statuses": Statuses, "kinds": Kinds, "checklists": Checklists}
+DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 
 
 async def load(db: AsyncSession, section: str):
     row = await db.get(AppSetting, section)
     if row is None:
-        return default_kinds() if section == "kinds" else SECTIONS[section]()
+        return DEFAULTS.get(section, SECTIONS[section])()
     value = SECTIONS[section].model_validate(row.value)
     if section == "kinds":
         keys = {k.key for k in value.items}

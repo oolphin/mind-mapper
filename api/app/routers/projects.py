@@ -21,6 +21,10 @@ from ..models import (
 )
 from ..schemas import (
     AssigneeIn,
+    ChecklistFromTemplate,
+    ChecklistItemIn,
+    ChecklistItemPatch,
+    ChecklistOrder,
     ChecklistToggle,
     DependencyIn,
     DependencyOut,
@@ -592,6 +596,148 @@ async def toggle_item(
     await db.commit()
     await db.refresh(node)
     return node
+
+
+# --- Check-lists : ajout, modification, ordre, suppression, modèles ------------------------
+
+
+async def _item(db: AsyncSession, project_id: uuid.UUID, item_id: uuid.UUID) -> tuple[ChecklistItem, PlanNode]:
+    item = await db.get(ChecklistItem, item_id)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Élément introuvable")
+    return item, await _node(db, project_id, item.node_id)
+
+
+async def _done(db: AsyncSession, node: PlanNode) -> PlanNode:
+    node.version += 1
+    await db.commit()
+    await db.refresh(node, ["checklist", "assignees", "assignment", "version"])
+    return node
+
+
+@router.post("/{project_id}/nodes/{node_id}/checklist", response_model=NodeOut, status_code=201)
+async def add_item(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: ChecklistItemIn,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    node = await _node(db, project_id, node_id)
+    pos = max((c.position for c in node.checklist), default=-1) + 1
+    node.checklist.append(ChecklistItem(label=body.label.strip(), is_blocking=body.is_blocking, position=pos))
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="create",
+        object_type="checklist_item",
+        object_id=node.id,
+        after=body.model_dump(),
+    )
+    return await _done(db, node)
+
+
+@router.post("/{project_id}/nodes/{node_id}/checklist/template", response_model=NodeOut, status_code=201)
+async def apply_template(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: ChecklistFromTemplate,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ajoute les éléments d'un modèle à la fin de la check-list, sans doublon de libellé."""
+    template = next((t for t in (await custom.load(db, "checklists")).items if t.key == body.template), None)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Modèle de check-list introuvable")
+    node = await _node(db, project_id, node_id)
+    present = {c.label.strip().lower() for c in node.checklist}
+    pos = max((c.position for c in node.checklist), default=-1) + 1
+    added = 0
+    for it in template.items:
+        if it.label.strip().lower() in present:
+            continue
+        node.checklist.append(ChecklistItem(label=it.label, is_blocking=it.is_blocking, position=pos + added))
+        added += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="apply_template",
+        object_type="plan_node",
+        object_id=node.id,
+        after={"template": template.key, "added": added},
+    )
+    return await _done(db, node)
+
+
+@router.put("/{project_id}/nodes/{node_id}/checklist/order", response_model=NodeOut)
+async def reorder_items(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: ChecklistOrder,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    node = await _node(db, project_id, node_id)
+    items = {c.id: c for c in node.checklist}
+    if set(body.ids) != set(items) or len(body.ids) != len(items):
+        raise HTTPException(422, "La liste doit contenir chaque élément de la check-list une fois")
+    for i, item_id in enumerate(body.ids):
+        items[item_id].position = i
+    return await _done(db, node)
+
+
+@router.patch("/{project_id}/checklist/{item_id}", response_model=NodeOut)
+async def edit_item(
+    project_id: uuid.UUID,
+    item_id: uuid.UUID,
+    body: ChecklistItemPatch,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    item, node = await _item(db, project_id, item_id)
+    before = {"label": item.label, "is_blocking": item.is_blocking}
+    if body.label is not None:
+        item.label = body.label.strip()
+    if body.is_blocking is not None:
+        item.is_blocking = body.is_blocking
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="update",
+        object_type="checklist_item",
+        object_id=item.id,
+        before=before,
+        after=body.model_dump(exclude_unset=True),
+    )
+    return await _done(db, node)
+
+
+@router.delete("/{project_id}/checklist/{item_id}", response_model=NodeOut)
+async def delete_item(
+    project_id: uuid.UUID,
+    item_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    item, node = await _item(db, project_id, item_id)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="delete",
+        object_type="checklist_item",
+        object_id=item.id,
+        before={"label": item.label},
+    )
+    node.checklist.remove(item)
+    return await _done(db, node)
 
 
 async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[MemberOut]:

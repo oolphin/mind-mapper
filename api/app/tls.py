@@ -160,13 +160,36 @@ def _write_private(path: Path, content: str) -> None:
     os.replace(tmp, path)
 
 
-def submit(state_dir: str, action: str, fullchain: str = "", key: str = "", by: str = "") -> None:
+def submit(
+    state_dir: str, action: str, fullchain: str = "", key: str = "", by: str = "", port: int | None = None
+) -> None:
     d = Path(state_dir)
     if action == "custom":
         _write_private(d / "fullchain.pem", fullchain)
         _write_private(d / "privkey.pem", key)
     # La demande est écrite en dernier : c'est elle qui déclenche le service root.
-    _write_private(d / "request.json", json.dumps({"action": action, "by": by, "at": datetime.now(UTC).isoformat()}))
+    req: dict = {"action": action, "by": by, "at": datetime.now(UTC).isoformat()}
+    if port is not None:
+        req["port"] = port
+    _write_private(d / "request.json", json.dumps(req))
+
+
+def port_problems(port: int, current: int, api_port: int) -> list[str]:
+    """Ports refusés pour HTTPS. Le service root vérifie aussi que le port est libre."""
+    if port == current:
+        return [f"Mind Mapper écoute déjà sur le port {port}"]
+    if port == 80:
+        return ["le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS"]
+    if port == api_port:
+        return [f"le port {port} est celui de l'API locale"]
+    if port != 443 and port < 1024:
+        return ["choisissez 443 ou un port entre 1024 et 65535"]
+    return []
+
+
+def public_url(domain: str, port: int) -> str:
+    host = domain or "localhost"
+    return f"https://{host}" if port == 443 else f"https://{host}:{port}"
 
 
 def status(state_dir: str) -> dict:

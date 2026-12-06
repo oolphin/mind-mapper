@@ -72,7 +72,7 @@ export interface CertInfo {
   subject: string; issuer: string; names: string[]; not_before: string; not_after: string; self_signed: boolean;
 }
 export interface TlsStatus {
-  domain: string; mode: "internal" | "custom"; certificate: CertInfo | null; pending: boolean;
+  domain: string; port: number; url: string; mode: "internal" | "custom"; certificate: CertInfo | null; pending: boolean;
   last_result: { ok: boolean; message: string; at: string | null } | null;
 }
 
@@ -120,6 +120,7 @@ export const api = {
   uploadTls: (body: { certificate: string; private_key: string; chain: string }) =>
     call<TlsStatus>("POST", "/admin/tls", body),
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
+  changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
     call<Member[]>("PUT", `/projects/${pid}/members`, { user_id, role }),

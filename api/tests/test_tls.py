@@ -146,3 +146,32 @@ async def test_api_televersement_et_retour_interne(ctx, tmp_path, monkeypatch, c
     r = await admin.delete("/api/admin/tls", headers=h)
     assert r.status_code == 202
     assert json.loads((tmp_path / "request.json").read_text())["action"] == "internal"
+
+
+async def test_api_changement_de_port(ctx, tmp_path, monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "tls_state_dir", str(tmp_path))
+    monkeypatch.setattr(cfg, "domain", DOMAIN)
+    monkeypatch.setattr(cfg, "public_port", 9443)
+    monkeypatch.setattr(cfg, "api_port", 8000)
+
+    chef, csrf_c = await login("chef")
+    r = await chef.post("/api/admin/server/port", json={"port": 8443}, headers={"X-CSRF-Token": csrf_c})
+    assert r.status_code == 403
+
+    admin, csrf = await login("admin")
+    h = {"X-CSRF-Token": csrf}
+    st = (await admin.get("/api/admin/tls")).json()
+    assert st["port"] == 9443 and st["url"] == f"https://{DOMAIN}:9443"
+
+    for bad in (9443, 80, 8000, 22):
+        r = await admin.post("/api/admin/server/port", json={"port": bad}, headers=h)
+        assert r.status_code == 422, bad
+    assert (await admin.post("/api/admin/server/port", json={"port": 70000}, headers=h)).status_code == 422
+    assert not (tmp_path / "request.json").exists()
+
+    r = await admin.post("/api/admin/server/port", json={"port": 443}, headers=h)
+    assert r.status_code == 202 and r.json()["pending"] is True
+    req = json.loads((tmp_path / "request.json").read_text())
+    assert req["action"] == "port" and req["port"] == 443
+    assert (await admin.post("/api/admin/server/port", json={"port": 8443}, headers=h)).status_code == 409

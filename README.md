@@ -138,6 +138,8 @@ Après l'installation :
 
 L'API n'a aucun droit sur le proxy. Elle dépose le certificat dans `/var/lib/mind-mapper/tls`, et c'est le service système `mind-mapper-tls` (déclenché par `mind-mapper-tls.path`) qui refait ses propres vérifications, puis installe le certificat dans `/etc/ssl/mind-mapper/custom` et recharge Caddy ou nginx.
 
+**Port HTTPS.** Le port choisi à l'installation se change aussi dans l'onglet **Serveur** : 443, ou un port entre 1024 et 65535. Le même service système vérifie que le port est libre, réécrit la configuration du proxy, déclare le port à SELinux et l'ouvre dans firewalld si besoin, recharge le proxy et contrôle que l'application répond bien sur la nouvelle adresse. Ce n'est qu'ensuite qu'il referme l'ancien port. Au moindre problème, il remet la configuration précédente et l'ancien port continue de servir. Une fois le changement fait, le navigateur est emmené vers la nouvelle adresse. Le port est enregistré dans `api.env`, une mise à jour le garde donc.
+
 Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
 
 ## Arborescence

@@ -1,4 +1,4 @@
-"""Réglages du serveur réservés aux administrateurs : certificat HTTPS."""
+"""Réglages du serveur réservés aux administrateurs : certificat et port HTTPS."""
 
 from datetime import datetime
 
@@ -13,6 +13,7 @@ from ..deps import client_ip, require_admin
 from ..models import User
 
 router = APIRouter(prefix="/admin/tls", tags=["admin"])
+port_router = APIRouter(prefix="/admin/server", tags=["admin"])
 
 
 class CertOut(BaseModel):
@@ -32,10 +33,16 @@ class LastResult(BaseModel):
 
 class TlsStatus(BaseModel):
     domain: str
+    port: int
+    url: str
     mode: str  # internal ou custom
     certificate: CertOut | None
     pending: bool
     last_result: LastResult | None
+
+
+class PortChange(BaseModel):
+    port: int = Field(ge=1, le=65535)
 
 
 class TlsUpload(BaseModel):
@@ -50,6 +57,8 @@ def _status() -> TlsStatus:
     cert = st["certificate"]
     return TlsStatus(
         domain=cfg.domain,
+        port=cfg.public_port,
+        url=tls.public_url(cfg.domain, cfg.public_port),
         mode=st["mode"],
         certificate=CertOut(**cert.__dict__) if cert else None,
         pending=st["pending"],
@@ -59,7 +68,7 @@ def _status() -> TlsStatus:
 
 def _ensure_free() -> None:
     if tls.status(get_settings().tls_state_dir)["pending"]:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Un changement de certificat est déjà en cours")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Un changement de réglage du serveur est déjà en cours")
 
 
 @router.get("", response_model=TlsStatus)
@@ -102,5 +111,33 @@ async def reset_tls(request: Request, admin: User = Depends(require_admin), db: 
     except OSError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Dossier des certificats inaccessible") from exc
     await audit.record(db, user_id=admin.id, ip=client_ip(request), action="tls_internal", object_type="server")
+    await db.commit()
+    return _status()
+
+
+@port_router.post("/port", response_model=TlsStatus, status_code=202)
+async def change_port(
+    body: PortChange, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Le service root vérifie que le port est libre, reconfigure le proxy, SELinux et le pare-feu,
+    contrôle que le nouveau port répond, et revient à l'ancien sinon."""
+    cfg = get_settings()
+    problems = tls.port_problems(body.port, cfg.public_port, cfg.api_port)
+    if problems:
+        raise HTTPException(422, {"problems": problems})
+    _ensure_free()
+    try:
+        tls.submit(cfg.tls_state_dir, "port", by=admin.email or "", port=body.port)
+    except OSError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Dossier d'échange inaccessible") from exc
+    await audit.record(
+        db,
+        user_id=admin.id,
+        ip=client_ip(request),
+        action="https_port",
+        object_type="server",
+        before={"port": cfg.public_port},
+        after={"port": body.port},
+    )
     await db.commit()
     return _status()

@@ -777,6 +777,8 @@ cat > "$PREFIX/bin/mind-mapper-tls" <<'HELPER'
 # Mind Mapper - installation des certificats HTTPS déposés depuis l'interface.
 #   mind-mapper-tls apply   traite la demande en attente (lancé par mind-mapper-tls.path)
 #   mind-mapper-tls sync    réécrit la configuration TLS du proxy selon le certificat en place
+#   mind-mapper-tls proxy   réécrit toute la configuration du proxy (installation)
+# Demandes traitées par apply : certificat déposé, retour au certificat interne, port HTTPS.
 set -euo pipefail
 umask 077
 ENV_FILE=/etc/mind-mapper/api.env
@@ -787,6 +789,103 @@ REQ=$STATE/request.json
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; }
 PROXY="$(get MM_PROXY)"
 DOMAIN="$(get MM_DOMAIN)"
+PORT="$(get MM_PUBLIC_PORT)"; PORT=${PORT:-443}
+API_PORT="$(get MM_API_PORT)"; API_PORT=${API_PORT:-8000}
+PREFIX=@PREFIX@
+
+# Configuration complète du reverse proxy, d'après api.env (nom, port HTTPS, port de l'API).
+CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+write_proxy() {
+  if [[ $PROXY == caddy ]]; then
+    if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
+    # Options globales :
+    # - skip_install_trust : Caddy n'essaie pas d'ajouter sa racine locale au magasin
+    #   du système (il passerait par sudo, refusé au compte caddy) ;
+    # - HTTP/1.1 et HTTP/2 seulement : HTTP/3 écoute en UDP, ce que SELinux et le
+    #   pare-feu bloquent sur un port non standard, et n'apporte rien en réseau interne ;
+    # - hors 443, pas de port 80 pour les redirections, il peut être pris ailleurs.
+    GLOBAL=$'{\n\tskip_install_trust\n\tservers {\n\t\tprotocols h1 h2\n\t}\n'
+    [[ $PORT == 443 ]] || GLOBAL+=$'\tauto_https disable_redirects\n'
+    GLOBAL+=$'}\n'
+    cat > /etc/caddy/Caddyfile <<EOF
+# Généré par l'installation de Mind Mapper.
+# Certificat : /etc/caddy/mind-mapper-tls.caddy, géré depuis l'interface (onglet Serveur).
+# Journaux : journalctl -u caddy
+$GLOBAL
+$SITE {
+	import /etc/caddy/mind-mapper-tls.caddy
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:$API_PORT
+	}
+
+	handle {
+		root * $PREFIX/web/dist
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		Content-Security-Policy "$CSP"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	log
+}
+EOF
+
+  else
+    {
+      echo "# Généré par l'installation de Mind Mapper."
+      if [[ $PORT == 443 ]]; then
+        cat <<EOF
+server {
+    listen 80;
+    server_name $DOMAIN;
+    return 301 https://\$host\$request_uri;
+}
+EOF
+      fi
+      cat <<EOF
+server {
+    listen $PORT ssl http2;
+    server_name $DOMAIN;
+
+    # Certificat géré depuis l'interface (onglet Serveur)
+    include /etc/nginx/mind-mapper-tls.conf;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    server_tokens off;
+    client_max_body_size 50m;
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    add_header Content-Security-Policy "$CSP" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    root $PREFIX/web/dist;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:$API_PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+        try_files \$uri /index.html;
+    }
+}
+EOF
+    } > /etc/nginx/conf.d/mind-mapper.conf
+  fi
+}
 
 self_signed() {  # certificat provisoire de nginx, refait si le nom du serveur a changé
   install -d -m 755 "$SSL"
@@ -840,8 +939,9 @@ report() {  # report true|false "message"
 
 case "${1:-}" in
   sync) write_snippet; publish_current; exit 0 ;;
+  proxy) write_proxy; write_snippet; publish_current; exit 0 ;;
   apply) ;;
-  *) echo "usage : $0 apply|sync" >&2; exit 2 ;;
+  *) echo "usage : $0 apply|sync|proxy" >&2; exit 2 ;;
 esac
 
 [[ -f $REQ ]] || exit 0
@@ -857,6 +957,91 @@ restore() {
 }
 fail() { report false "$1"; finish; exit 0; }
 trap 'report false "Erreur inattendue, voir journalctl -u mind-mapper-tls"; finish' ERR
+
+# --- Changement du port HTTPS --------------------------------------------------------------
+set_env() {
+  local tmp; tmp="$(mktemp)"
+  grep -v "^$1=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmp"
+  cat "$tmp" > "$ENV_FILE"; rm -f "$tmp"
+}
+port_user() {  # programme qui écoute déjà sur ce port TCP, vide si libre
+  local line; line="$(ss -Hltnp "sport = :$1" 2>/dev/null | head -1)"
+  [[ -z $line ]] && return 0
+  sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"$line" | grep . || echo "un autre service"
+}
+url_for() { if [[ $1 == 443 ]]; then echo "https://$DOMAIN"; else echo "https://$DOMAIN:$1"; fi; }
+selinux_on() { command -v selinuxenabled >/dev/null && selinuxenabled; }
+firewall_on() { command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; }
+fw() {  # fw add|remove PORT : ouvre ou ferme le port (http et https pour 443)
+  if [[ $2 == 443 ]]; then
+    firewall-cmd -q --permanent "--$1-service=http" "--$1-service=https"
+  else
+    firewall-cmd -q --permanent "--$1-port=$2/tcp"
+  fi
+}
+fw_open() { if [[ $1 == 443 ]]; then firewall-cmd -q --permanent --query-service=https; else firewall-cmd -q --permanent --query-port="$1/tcp"; fi; }
+answers() {  # le proxy sert-il l'application sur ce port ?
+  for _ in $(seq 1 15); do
+    curl -fsk -o /dev/null --max-time 3 --resolve "$DOMAIN:$1:127.0.0.1" "$(url_for "$1")/api/health" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+change_port() {
+  local old=$PORT new=$1 conf=/etc/nginx/conf.d/mind-mapper.conf labelled=0 opened=0
+  [[ $PROXY == caddy ]] && conf=/etc/caddy/Caddyfile
+  [[ $new =~ ^[0-9]+$ ]] && (( new >= 1 && new <= 65535 )) || fail "Port invalide : $new"
+  [[ $new != "$old" ]] || fail "Mind Mapper écoute déjà sur le port $new"
+  [[ $new != 80 ]] || fail "Le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS"
+  [[ $new != "$API_PORT" ]] || fail "Le port $new est celui de l'API locale"
+  (( new == 443 || new >= 1024 )) || fail "Choisissez 443 ou un port entre 1024 et 65535"
+  local who; who="$(port_user "$new")"
+  [[ -z $who ]] || fail "Le port $new est déjà utilisé par $who"
+  if [[ $new == 443 ]]; then
+    who="$(port_user 80)"
+    [[ -z $who || $who == "$PROXY" ]] || fail "Le port 80 (redirection vers HTTPS) est déjà utilisé par $who"
+  fi
+
+  cp -a "$ENV_FILE" "$backup/api.env"
+  cp -a "$conf" "$backup/proxy.conf"
+  undo() {
+    cp -a "$backup/api.env" "$ENV_FILE"
+    cp -a "$backup/proxy.conf" "$conf"
+    PORT=$old
+    proxy_reload || true
+    if (( opened )); then fw remove "$new" || true; firewall-cmd -q --reload || true; fi
+    if (( labelled )); then semanage port -d -t http_port_t -p tcp "$new" 2>/dev/null || true; fi
+  }
+
+  if selinux_on && [[ $new != 443 ]]; then
+    if semanage port -a -t http_port_t -p tcp "$new" 2>/dev/null; then labelled=1
+    else semanage port -m -t http_port_t -p tcp "$new" || fail "SELinux refuse le port $new"; fi
+  fi
+  if firewall_on && ! fw_open "$new"; then
+    fw add "$new" && firewall-cmd -q --reload && opened=1 || { undo; fail "firewalld n'a pas pu ouvrir le port $new"; }
+  fi
+
+  set_env MM_PUBLIC_PORT "$new"
+  set_env MM_ALLOWED_ORIGINS "'[\"$(url_for "$new")\"]'"
+  PORT=$new
+  write_proxy
+  if ! proxy_check >/dev/null 2>&1; then undo; fail "Configuration refusée par $PROXY : le port $old est conservé"; fi
+  if ! proxy_reload; then undo; fail "$PROXY n'a pas pu recharger : le port $old est conservé"; fi
+  if ! answers "$new"; then undo; fail "Mind Mapper ne répond pas sur le port $new : retour au port $old"; fi
+
+  # Le nouveau port fonctionne : l'ancien est refermé.
+  if [[ $old != 443 ]]; then
+    if firewall_on; then fw remove "$old" 2>/dev/null || true; firewall-cmd -q --reload || true; fi
+    if selinux_on; then semanage port -d -t http_port_t -p tcp "$old" 2>/dev/null || true; fi
+  fi
+  report true "Mind Mapper répond maintenant sur $(url_for "$new")"
+  finish
+  # L'API relit sa configuration (port affiché, origine autorisée).
+  systemctl restart --no-block mind-mapper-api.service || true
+  exit 0
+}
 
 case "$action" in
   custom)
@@ -882,6 +1067,7 @@ case "$action" in
     rm -rf "$CUSTOM"
     msg="Retour au certificat interne"
     ;;
+  port) change_port "$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$REQ")" ;;
   *) fail "Demande inconnue" ;;
 esac
 if command -v restorecon >/dev/null; then restorecon -R "$SSL" 2>/dev/null || true; fi
@@ -892,6 +1078,7 @@ publish_current
 report true "$msg"
 finish
 HELPER
+sed -i "s|^PREFIX=@PREFIX@$|PREFIX=$PREFIX|" "$PREFIX/bin/mind-mapper-tls"
 chmod 755 "$PREFIX/bin/mind-mapper-tls"
 
 cat > /etc/systemd/system/mind-mapper-tls.path <<'EOF'
@@ -907,7 +1094,7 @@ EOF
 
 cat > /etc/systemd/system/mind-mapper-tls.service <<EOF
 [Unit]
-Description=Mind Mapper - installation d'un certificat HTTPS
+Description=Mind Mapper - certificat et port HTTPS demandés depuis l'interface
 
 [Service]
 Type=oneshot
@@ -934,8 +1121,6 @@ EOF
 # Reverse proxy HTTPS
 # =============================================================================
 
-CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-
 custom_cert_warning() {  # après un changement de nom, le certificat déposé peut ne plus convenir
   local c=/etc/ssl/mind-mapper/custom/fullchain.pem
   if [[ -f $c ]] && ! openssl x509 -in "$c" -noout -checkhost "$DOMAIN" | grep -q 'does match'; then
@@ -944,108 +1129,25 @@ custom_cert_warning() {  # après un changement de nom, le certificat déposé p
   fi
 }
 
+# La configuration du proxy est écrite par mind-mapper-tls, qui sait aussi la refaire
+# quand un administrateur change le port HTTPS depuis l'interface.
 log "Configuration de $PROXY"
 if [[ $PROXY == caddy ]]; then
-  if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
-  # Options globales :
-  # - skip_install_trust : Caddy n'essaie pas d'ajouter sa racine locale au magasin
-  #   du système (il passerait par sudo, refusé au compte caddy) ;
-  # - HTTP/1.1 et HTTP/2 seulement : HTTP/3 écoute en UDP, ce que SELinux et le
-  #   pare-feu bloquent sur un port non standard, et n'apporte rien en réseau interne ;
-  # - hors 443, pas de port 80 pour les redirections, il peut être pris ailleurs.
-  GLOBAL=$'{\n\tskip_install_trust\n\tservers {\n\t\tprotocols h1 h2\n\t}\n'
-  [[ $PORT == 443 ]] || GLOBAL+=$'\tauto_https disable_redirects\n'
-  GLOBAL+=$'}\n'
   # Le Caddyfile d'origine est mis de côté pour être rendu à la désinstallation.
   if [[ -f /etc/caddy/Caddyfile && ! -f /etc/caddy/Caddyfile.avant-mind-mapper ]] \
      && ! grep -q "installation de Mind Mapper" /etc/caddy/Caddyfile; then
     cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.avant-mind-mapper
   fi
-  cat > /etc/caddy/Caddyfile <<EOF
-# Généré par l'installation de Mind Mapper.
-# Certificat : /etc/caddy/mind-mapper-tls.caddy, géré depuis l'interface (onglet Serveur).
-# Journaux : journalctl -u caddy
-$GLOBAL
-$SITE {
-	import /etc/caddy/mind-mapper-tls.caddy
-	encode zstd gzip
-
-	handle /api/* {
-		reverse_proxy 127.0.0.1:$API_PORT
-	}
-
-	handle {
-		root * $PREFIX/web/dist
-		try_files {path} /index.html
-		file_server
-	}
-
-	header {
-		Strict-Transport-Security "max-age=63072000; includeSubDomains"
-		Content-Security-Policy "$CSP"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		-Server
-	}
-
-	log
-}
-EOF
-  "$PREFIX/bin/mind-mapper-tls" sync
+  "$PREFIX/bin/mind-mapper-tls" proxy
   custom_cert_warning
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
     || { caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; die "configuration Caddy invalide"; }
 else
-  {
-    echo "# Généré par l'installation de Mind Mapper."
-    if [[ $PORT == 443 ]]; then
-      cat <<EOF
-server {
-    listen 80;
-    server_name $DOMAIN;
-    return 301 https://\$host\$request_uri;
-}
-EOF
-    fi
-    cat <<EOF
-server {
-    listen $PORT ssl http2;
-    server_name $DOMAIN;
-
-    # Certificat géré depuis l'interface (onglet Serveur)
-    include /etc/nginx/mind-mapper-tls.conf;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers off;
-    server_tokens off;
-    client_max_body_size 50m;
-
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-    add_header Content-Security-Policy "$CSP" always;
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy no-referrer always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
-
-    root $PREFIX/web/dist;
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:$API_PORT;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-    }
-
-    location / {
-        try_files \$uri /index.html;
-    }
-}
-EOF
-  } > /etc/nginx/conf.d/mind-mapper.conf
   if [[ -L /etc/nginx/sites-enabled/default ]]; then
     rm -f /etc/nginx/sites-enabled/default
     touch /etc/nginx/.mind-mapper-site-defaut-retire   # pour le remettre à la désinstallation
   fi
-  "$PREFIX/bin/mind-mapper-tls" sync
+  "$PREFIX/bin/mind-mapper-tls" proxy
   custom_cert_warning
   nginx -t -q
 fi

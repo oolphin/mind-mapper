@@ -162,3 +162,44 @@ assert st["last_result"]["ok"] and st["mode"] == "internal", st
 time.sleep(1)
 assert "Autorite de test" not in served_issuer()
 print("retour au certificat interne : ok,", served_issuer(), "(avant :", before + ")")
+
+# 6. Changement du port HTTPS depuis l'interface, puis retour au port d'origine
+start_port = port
+
+
+def switch(to):
+    global base, port
+    call("POST", "/admin/server/port", {"port": to}, expect=202)
+    base, port = f"https://{domain}:{to}/api", to
+    # L'ancien port se ferme et l'API redémarre : on attend que le nouveau réponde.
+    for _ in range(60):
+        try:
+            st = call("GET", "/admin/tls")
+            if not st["pending"] and st["port"] == to:
+                assert st["last_result"]["ok"], st
+                return st
+        except (urllib.error.URLError, OSError, AssertionError):
+            pass
+        time.sleep(1)
+    raise AssertionError(f"le passage au port {to} n'a pas abouti")
+
+
+other = 8443 if start_port != 8443 else 9443
+assert call("POST", "/admin/server/port", {"port": 80}, expect=422)["detail"]["problems"]
+# Port déjà pris par un autre programme : refusé par le service système, l'ancien port reste
+squat = socket.socket()
+squat.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+squat.bind(("0.0.0.0", 9555))
+squat.listen()
+call("POST", "/admin/server/port", {"port": 9555}, expect=202)
+st = wait_done()
+assert not st["last_result"]["ok"] and "déjà utilisé" in st["last_result"]["message"], st
+assert st["port"] == start_port
+squat.close()
+
+st = switch(other)
+print("port HTTPS changé depuis l'interface :", st["url"], "-", st["last_result"]["message"])
+with socket.socket() as s:
+    assert s.connect_ex(("127.0.0.1", start_port)) != 0, "l'ancien port répond encore"
+st = switch(start_port)
+print("retour au port d'origine :", st["url"])

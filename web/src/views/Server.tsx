@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type TlsStatus } from "../api";
 
 const day = (d: string) => new Date(d).toLocaleDateString("fr-FR", { dateStyle: "long" });
@@ -31,6 +31,86 @@ function Current({ st }: { st: TlsStatus }) {
       <dt>Valable jusqu'au</dt>
       <dd className={left < 30 ? "err" : undefined}>{day(c.not_after)} ({left} jours restants)</dd>
     </dl>
+  );
+}
+
+const urlFor = (domain: string, port: number) =>
+  `https://${domain || location.hostname}${port === 443 ? "" : `:${port}`}`;
+
+function PortCard({ st }: { st: TlsStatus }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState(String(st.port));
+  const [target, setTarget] = useState<number | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const change = useMutation({
+    mutationFn: api.changePort,
+    onSuccess: (res, port) => { qc.setQueryData(["tls"], res); setTarget(port); setProblems([]); },
+    onError: (e: Error) => setProblems(e instanceof ApiError && e.problems.length ? e.problems : [e.message]),
+  });
+
+  // Une fois la demande partie, l'ancien port finit par se fermer : on suit l'état tant qu'il répond,
+  // puis on emmène l'utilisateur à la nouvelle adresse. Si le serveur revient en arrière, on le dit.
+  const watch = useQuery({
+    queryKey: ["tls", "port", target],
+    queryFn: api.tls,
+    enabled: target !== null,
+    refetchInterval: 1500,
+    retry: false,
+  });
+  useEffect(() => {
+    if (target === null) return;
+    const goto = () => { location.href = urlFor(st.domain, target) + location.pathname; };
+    if (watch.error) { const t = setTimeout(goto, 2000); return () => clearTimeout(t); }
+    const now = watch.data;
+    if (!now || now.pending) return;
+    if (now.port === target) goto();
+    else if (now.last_result && !now.last_result.ok) {
+      setTarget(null);
+      setProblems([now.last_result.message]);
+      qc.setQueryData(["tls"], now);
+    }
+  }, [watch.data, watch.error, target, st.domain, qc]);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const port = Number(value);
+    if (!confirm(`Mind Mapper sera servi sur ${urlFor(st.domain, port)}. L'adresse actuelle cessera de répondre. Continuer ?`)) return;
+    change.mutate(port);
+  }
+
+  return (
+    <form className="card stackv" onSubmit={submit}>
+      <h2>Port HTTPS</h2>
+      <p>Adresse actuelle : <code>{st.url}</code></p>
+      <p className="note">
+        443 ou un port entre 1024 et 65535. Le serveur vérifie que le port est libre, adapte le proxy,
+        SELinux et le pare-feu, contrôle que la nouvelle adresse répond, puis ferme l'ancienne.
+        Si quelque chose ne va pas, il garde le port actuel.
+      </p>
+      <label>
+        Nouveau port
+        <input
+          type="number" min={1} max={65535} required value={value}
+          disabled={target !== null} onChange={(e) => setValue(e.target.value)}
+        />
+      </label>
+      {target !== null && (
+        <p role="status">
+          Passage au port {target} en cours… Vous serez redirigé vers <code>{urlFor(st.domain, target)}</code>.
+        </p>
+      )}
+      {problems.length > 0 && (
+        <div className="err" role="alert">
+          <strong>Port refusé :</strong>
+          <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+        </div>
+      )}
+      <div className="row">
+        <button className="btn" disabled={st.pending || target !== null || change.isPending || Number(value) === st.port}>
+          Changer le port
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -77,7 +157,7 @@ export function Server() {
       <div className="card stackv">
         <h2>Certificat HTTPS</h2>
         <Current st={st} />
-        {st.pending && <p role="status">Installation en cours, le serveur recharge sa configuration…</p>}
+        {st.pending && <p role="status">Changement en cours, le serveur recharge sa configuration…</p>}
         {!st.pending && last && (
           <p role="status" className={last.ok ? "ok" : "err"}>
             {last.message}{last.at && ` (${new Date(last.at).toLocaleString("fr-FR")})`}
@@ -93,6 +173,8 @@ export function Server() {
           </div>
         )}
       </div>
+
+      <PortCard st={st} />
 
       <form className="card stackv" onSubmit={submit}>
         <h2>Déposer un certificat</h2>

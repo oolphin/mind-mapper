@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     admin_sees_all_projects: bool = True
     # Nom DNS public du serveur, choisi à l'installation : le certificat HTTPS doit le couvrir.
     domain: str = ""
+    # Port HTTPS public (modifiable depuis l'onglet Serveur) et port local de l'API.
+    public_port: int = 443
+    api_port: int = 8000
     # Dossier d'échange avec le service root qui installe les certificats (mind-mapper-tls).
     tls_state_dir: str = "/var/lib/mind-mapper/tls"
 

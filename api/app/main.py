@@ -37,7 +37,16 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-for r in (auth.router, admin.router, admin.directory, server.router, projects.router, addressing.router):
+ROUTERS = (
+    auth.router,
+    admin.router,
+    admin.directory,
+    server.router,
+    server.port_router,
+    projects.router,
+    addressing.router,
+)
+for r in ROUTERS:
     app.include_router(r, prefix="/api")
 
 

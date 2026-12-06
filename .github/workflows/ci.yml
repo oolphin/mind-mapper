@@ -405,6 +405,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: >-
-          gh release create "$TAG" mind-mapper-install.sh mind-mapper-install.sh.sha256
-          mind-mapper-install-hors-ligne.sh mind-mapper-install-hors-ligne.sh.sha256 --repo "$GITHUB_REPOSITORY" --title "Mind Mapper $TAG" --generate-notes
+        # La version peut déjà exister si elle a été créée depuis la page Releases de GitHub :
+        # les fichiers y sont alors simplement ajoutés.
+        run: |
+          files=(mind-mapper-install.sh mind-mapper-install.sh.sha256
+                 mind-mapper-install-hors-ligne.sh mind-mapper-install-hors-ligne.sh.sha256)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "Mind Mapper $TAG" --generate-notes
+          fi

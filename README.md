@@ -89,6 +89,8 @@ sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --api-port 91
 | `--proxy` | `caddy` ou `nginx` | caddy, nginx sur RHEL |
 | `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
 | `--yes` | aucune question, valeurs par défaut pour le reste | |
+| `--uninstall` | désinstalle proprement, après une dernière sauvegarde de la base (voir plus bas) | |
+| `--purge` | avec `--uninstall`, supprime aussi la base et les sauvegardes | |
 | `--reset-admin` | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur | |
 | `--version` | affiche la version contenue dans le fichier | |
 
@@ -107,6 +109,8 @@ Le script fait toute la procédure, dans cet ordre :
 Il vérifie que les ports sont libres. Dès que l'administrateur est créé, son mot de passe provisoire s'affiche, puis encore une fois à la fin. L'interface oblige à le remplacer dès la première connexion. Si l'installation s'arrête avant que vous l'ayez noté, relancez-la : tant que l'administrateur ne s'est jamais connecté, chaque passage lui en donne un nouveau. Les autres comptes se créent ensuite dans l'onglet Comptes.
 
 **Mettre à jour ou changer de réglages.** Relancez le fichier, ou celui d'une version plus récente. Les questions sont reposées avec les réglages actuels proposés par défaut : Entrée pour les garder, ou une nouvelle valeur pour changer le nom DNS ou les ports. La base, les comptes et le proxy choisi sont conservés.
+
+**Désinstaller.** `sudo bash mind-mapper-install.sh --uninstall` commence par une dernière sauvegarde de la base, rangée dans `/root/mind-mapper-derniere-sauvegarde-<date>.dump`. Il retire ensuite les services, la configuration du proxy (le Caddyfile d'origine est rendu), les règles SELinux et firewalld propres à l'application, les fichiers et le compte de service. Par défaut, la base, les sauvegardes et `/etc/mind-mapper/api.env` sont gardés : une réinstallation repart avec les mêmes données. Avec `--purge`, ou en répondant oui à la question, ils sont supprimés aussi, mais la dernière sauvegarde reste dans `/root`. PostgreSQL, Caddy ou nginx restent installés, puisque d'autres services peuvent s'en servir.
 
 Distributions prises en charge :
 

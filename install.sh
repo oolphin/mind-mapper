@@ -20,6 +20,8 @@
 #   --admin-email A    identifiant du premier administrateur (défaut admin@<nom du serveur>)
 #   --yes              aucune question : valeurs par défaut pour ce qui n'est pas précisé
 #   --reset-admin      avec --admin-email : nouveau mot de passe provisoire pour cet administrateur
+#   --uninstall        désinstalle proprement, après une dernière sauvegarde de la base ;
+#                      la base et les sauvegardes sont gardées, sauf avec --purge
 #   --version          affiche la version embarquée
 #
 # Ce que fait le script : paquets système, PostgreSQL, compte de service, code de l'API et
@@ -123,7 +125,7 @@ bundle() {
 # Options
 # =============================================================================
 
-DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
@@ -134,12 +136,112 @@ while [[ $# -gt 0 ]]; do
     --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     --reset-admin) RESET_ADMIN=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --purge) PURGE=1; shift ;;
     -h|--help) sed -n '2,35p' "$SELF"; exit 0 ;;
     -*) die "option inconnue : $1" ;;
     *) DOMAIN="$1"; shift ;;
   esac
 done
 [[ $EUID -eq 0 ]] || die "le script doit être lancé en root (sudo bash $0)."
+if [[ $PURGE == 1 && $UNINSTALL == 0 ]]; then die "--purge s'utilise avec --uninstall"; fi
+
+# =============================================================================
+# Désinstallation
+# =============================================================================
+
+uninstall() {
+  local proxy port url pghost pgport stamp final="" answer unit p
+  env_val() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; return 0; }
+  proxy="$(env_val MM_PROXY)"
+  port="$(env_val MM_PUBLIC_PORT)"
+  url="$(env_val MM_DATABASE_URL)"
+  pghost="$(sed -n 's/.*[?&]host=\([^&]*\).*/\1/p' <<<"$url")"
+  pgport="$(sed -n 's/.*[?&]port=\([0-9]*\).*/\1/p' <<<"$url")"
+  [[ -n $pghost ]] && export PGHOST=$pghost
+  [[ -n $pgport ]] && export PGPORT=$pgport
+
+  if [[ $ASSUME_YES == 0 && -t 0 ]]; then
+    echo "Mind Mapper va être désinstallé de ce serveur."
+    if [[ $PURGE == 0 ]]; then
+      read -r -p "Supprimer aussi la base de données et les sauvegardes ? [o/N] : " answer
+      [[ $answer =~ ^[oOyY] ]] && PURGE=1
+    fi
+    if [[ $PURGE == 1 ]]; then
+      echo "La base et les sauvegardes seront supprimées (une dernière sauvegarde est gardée dans /root)."
+    else
+      echo "La base, les sauvegardes et /etc/mind-mapper/api.env seront gardés pour une réinstallation."
+    fi
+    read -r -p "Confirmer la désinstallation ? [o/N] : " answer
+    [[ $answer =~ ^[oOyY] ]] || die "désinstallation annulée"
+  fi
+
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  if (cd / && runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_database WHERE datname='mindmapper'" 2>/dev/null | grep -q 1); then
+    log "Dernière sauvegarde de la base"
+    final="/root/mind-mapper-derniere-sauvegarde-$stamp.dump"
+    (cd / && runuser -u postgres -- pg_dump --format=custom mindmapper) > "$final"
+    chmod 600 "$final"
+    echo "Sauvegarde : $final"
+  fi
+
+  log "Arrêt des services"
+  for unit in mind-mapper-api.service mind-mapper-backup.timer mind-mapper-backup.service \
+              mind-mapper-tls.path mind-mapper-tls.service; do
+    systemctl disable -q --now "$unit" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+
+  log "Reverse proxy"
+  rm -f /etc/nginx/conf.d/mind-mapper.conf /etc/nginx/mind-mapper-tls.conf /etc/caddy/mind-mapper-tls.caddy
+  if [[ -f /etc/nginx/.mind-mapper-site-defaut-retire ]]; then
+    [[ -f /etc/nginx/sites-available/default ]] && ln -sf ../sites-available/default /etc/nginx/sites-enabled/default
+    rm -f /etc/nginx/.mind-mapper-site-defaut-retire
+  fi
+  if [[ -f /etc/caddy/Caddyfile.avant-mind-mapper ]]; then
+    mv -f /etc/caddy/Caddyfile.avant-mind-mapper /etc/caddy/Caddyfile
+  elif [[ -f /etc/caddy/Caddyfile ]] && grep -q "installation de Mind Mapper" /etc/caddy/Caddyfile; then
+    printf '# Caddyfile vide : Mind Mapper a été désinstallé.\n' > /etc/caddy/Caddyfile
+    systemctl disable -q --now caddy 2>/dev/null || true
+  fi
+  for p in caddy nginx; do
+    if systemctl is-active -q "$p" 2>/dev/null; then systemctl reload "$p" 2>/dev/null || systemctl restart "$p" || true; fi
+  done
+
+  if command -v selinuxenabled >/dev/null && selinuxenabled; then
+    log "SELinux"
+    semanage fcontext -d "$PREFIX/web/dist(/.*)?" 2>/dev/null || true
+    if [[ -n $port && $port != 443 ]]; then semanage port -d -t http_port_t -p tcp "$port" 2>/dev/null || true; fi
+  fi
+  if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1 && [[ -n $port && $port != 443 ]]; then
+    log "firewalld"
+    firewall-cmd -q --permanent --remove-port="$port/tcp" 2>/dev/null || true
+    firewall-cmd -q --reload
+  fi
+
+  log "Fichiers"
+  rm -rf "$PREFIX" /var/lib/mind-mapper /etc/ssl/mind-mapper /var/tmp/mind-mapper-install.*
+  if [[ $PURGE == 1 ]]; then
+    log "Base de données"
+    (cd / && runuser -u postgres -- psql -q -c "DROP DATABASE IF EXISTS mindmapper" -c "DROP ROLE IF EXISTS mindmapper") || true
+    rm -rf /var/backups/mind-mapper "$ETC"
+  fi
+  userdel mindmapper 2>/dev/null || true
+
+  echo
+  echo "Mind Mapper est désinstallé."
+  if [[ $PURGE == 1 ]]; then
+    echo "  Base et sauvegardes supprimées.${final:+ Dernière sauvegarde gardée : $final}"
+  else
+    echo "  Gardés pour une réinstallation : la base mindmapper, /var/backups/mind-mapper et $ENV_FILE."
+    echo "  Pour tout supprimer : sudo bash $(basename "$SELF") --uninstall --purge"
+  fi
+  echo "  PostgreSQL, $proxy et les autres paquets système restent installés : d'autres services peuvent s'en servir."
+  exit 0
+}
+
+if [[ $UNINSTALL == 1 ]]; then uninstall; fi
 
 # =============================================================================
 # Paramètres
@@ -680,6 +782,11 @@ if [[ $PROXY == caddy ]]; then
   GLOBAL=$'{\n\tskip_install_trust\n\tservers {\n\t\tprotocols h1 h2\n\t}\n'
   [[ $PORT == 443 ]] || GLOBAL+=$'\tauto_https disable_redirects\n'
   GLOBAL+=$'}\n'
+  # Le Caddyfile d'origine est mis de côté pour être rendu à la désinstallation.
+  if [[ -f /etc/caddy/Caddyfile && ! -f /etc/caddy/Caddyfile.avant-mind-mapper ]] \
+     && ! grep -q "installation de Mind Mapper" /etc/caddy/Caddyfile; then
+    cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.avant-mind-mapper
+  fi
   cat > /etc/caddy/Caddyfile <<EOF
 # Généré par l'installation de Mind Mapper.
 # Certificat : /etc/caddy/mind-mapper-tls.caddy, géré depuis l'interface (onglet Serveur).
@@ -760,7 +867,10 @@ server {
 }
 EOF
   } > /etc/nginx/conf.d/mind-mapper.conf
-  if [[ -L /etc/nginx/sites-enabled/default ]]; then rm -f /etc/nginx/sites-enabled/default; fi
+  if [[ -L /etc/nginx/sites-enabled/default ]]; then
+    rm -f /etc/nginx/sites-enabled/default
+    touch /etc/nginx/.mind-mapper-site-defaut-retire   # pour le remettre à la désinstallation
+  fi
   "$PREFIX/bin/mind-mapper-tls" sync
   custom_cert_warning
   nginx -t -q

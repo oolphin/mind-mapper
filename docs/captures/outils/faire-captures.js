@@ -5,14 +5,13 @@ const os = require('os');
 const { chromium } = require('playwright');
 const OUT = path.join(__dirname, '..') + path.sep;
 const XLSX = path.join(os.tmpdir(), 'planning-renouvellement-postes.xlsx');
-const BASE = process.env.MM_URL || 'http://localhost:5173';
 const PASS = 'Demo-Vitrine-2027!';
 const PROJECT = 'NTE-DC27 · Déménagement du datacenter de Nantes';
 
 async function session(b, email, opts = {}) {
   const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', ...opts });
   const p = await ctx.newPage();
-  await p.goto(BASE);
+  await p.goto('http://localhost:5173');
   await p.fill('input >> nth=0', email);
   await p.fill('input[type=password]', PASS);
   await p.keyboard.press('Enter');

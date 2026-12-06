@@ -151,3 +151,19 @@ td.actions .linkish+.linkish{margin-left:10px}
 .checklist .tools button.on{color:var(--pinkink)}
 .checklist .tools button:disabled{opacity:.3;cursor:default}
 .checklist form{margin-bottom:6px}
+/* Aperçu de la carte proposée à partir d'un document */
+.dtree{border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-height:60vh;overflow:auto;background:var(--soft)}
+.dtree ul{list-style:none;margin:0;padding-left:22px}
+.dtree>ul{padding-left:0}
+.dtree summary{list-style:none;cursor:pointer}
+.dtree summary::-webkit-details-marker{display:none}
+.dtree details>summary .drow::before{content:"▸";width:12px;color:var(--muted)}
+.dtree details[open]>summary .drow::before{content:"▾"}
+.drow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px 0}
+.drow.gone{opacity:.45}
+.drow.gone .flat{text-decoration:line-through}
+.drow input.flat{flex:1 1 220px;min-height:34px;padding:4px 8px;font-size:14px;background:var(--panel)}
+.star{background:none;border:0;cursor:pointer;color:var(--line);font-size:18px;line-height:1;min-width:28px;min-height:28px}
+.star.on{color:var(--pinkink)}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted);background:var(--panel);white-space:nowrap}
+.tag.soft{border-style:dashed}

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
 import { Customize } from "./views/Customize";
+import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
@@ -103,6 +104,7 @@ export function App() {
           <div className="stackv">
             <p>Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.</p>
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <FromDocument onImported={imported} />
             <ImportProject onImported={imported} />
           </div>
         )}
@@ -114,6 +116,7 @@ export function App() {
         {tab === "nouveau" && (
           <div className="stackv">
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <FromDocument onImported={imported} />
             <ImportProject onImported={imported} />
           </div>
         )}

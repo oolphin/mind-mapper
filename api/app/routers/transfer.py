@@ -5,16 +5,31 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, transfer
+from .. import audit, custom, transfer
 from ..db import get_db
 from ..deps import client_ip, current_user, require
+from ..documents import analyse, readers
 from ..models import Project, User
 from ..security import Action
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+async def _read_body(request: Request) -> bytearray:
+    """Corps de la requête, refusé au-delà de 20 Mo sans tout charger en mémoire."""
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > transfer.MAX_BYTES:
+        raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > transfer.MAX_BYTES:
+            raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
+    return body
 
 
 @router.get("/{project_id}/export")
@@ -62,14 +77,7 @@ async def import_project(
     L'intervention d'origine n'est jamais écrasée : on obtient toujours une nouvelle intervention,
     dont la personne qui importe devient chef de projet.
     """
-    length = request.headers.get("content-length")
-    if length and length.isdigit() and int(length) > transfer.MAX_BYTES:
-        raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > transfer.MAX_BYTES:
-            raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
+    body = await _read_body(request)
     try:
         raw = json.loads(body.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -94,3 +102,35 @@ async def import_project(
     )
     await db.commit()
     return {"id": str(project.id), **summary}
+
+
+@router.post("/analyse")
+async def analyse_document(
+    request: Request,
+    filename: str = Query("", max_length=255, description="Nom du fichier, pour en connaître le format"),
+    kind: str | None = Query(None, max_length=32, description="Type d'intervention imposé (sinon détecté)"),
+    complete: bool | None = Query(None, description="Compléter avec la carte de départ du type (auto si absent)"),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lit un document (Excel, CSV, Word, OpenDocument, texte, PDF) et propose une intervention.
+
+    Rien n'est créé : la réponse contient un brouillon au format d'export, que l'interface montre
+    pour relecture puis envoie tel quel (ou corrigé) à POST /projects/import.
+    """
+    body = await _read_body(request)
+    if not body:
+        raise HTTPException(422, {"problems": ["fichier vide"]})
+    settings = await custom.load(db, "kinds")
+    kinds = [(k.key, k.label) for k in settings.items]
+    trees = {k.key: [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree] for k in settings.items}
+    try:
+        doc = await run_in_threadpool(readers.read, bytes(body), filename)
+        result = await run_in_threadpool(analyse.analyse, doc, filename, kinds, trees, kind, complete)
+    except readers.ReadError as exc:
+        raise HTTPException(422, {"problems": [str(exc)]}) from None
+    try:
+        transfer.parse(result["draft"])
+    except transfer.ImportProblem as exc:  # ne devrait pas arriver : l'analyse produit un fichier valide
+        raise HTTPException(422, {"problems": exc.problems}) from None
+    return result

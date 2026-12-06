@@ -178,7 +178,7 @@ def switch(to):
             if not st["pending"] and st["port"] == to:
                 assert st["last_result"]["ok"], st
                 return st
-        except (urllib.error.URLError, OSError, AssertionError):
+        except (urllib.error.URLError, OSError, AssertionError, ValueError):  # 502 du proxy pendant le redémarrage
             pass
         time.sleep(1)
     raise AssertionError(f"le passage au port {to} n'a pas abouti")
@@ -189,7 +189,7 @@ assert call("POST", "/admin/server/port", {"port": 80}, expect=422)["detail"]["p
 # Port déjà pris par un autre programme : refusé par le service système, l'ancien port reste
 squat = socket.socket()
 squat.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-squat.bind(("0.0.0.0", 9555))
+squat.bind(("127.0.0.1", 9555))
 squat.listen()
 call("POST", "/admin/server/port", {"port": 9555}, expect=202)
 st = wait_done()

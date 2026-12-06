@@ -1,12 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Background, Controls, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from "@xyflow/react";
-import { useMemo, useState } from "react";
-import { api, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import {
+  Background, type Connection, Controls, type Edge, Handle, MarkerType, type Node,
+  type NodeProps, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
+} from "@xyflow/react";
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
 import { NodePanel } from "./NodePanel";
 
 const W = 220, H = 56, GX = 60, GY = 18;
+const PERSON = "application/x-mind-mapper-person";
+const NONE: PlanNode[] = [];
+const NO_DEPS: Dependency[] = [];
 
-type CardData = { node: PlanNode; done: number; total: number; who: string };
+type CardData = {
+  node: PlanNode; done: number; total: number; who: string; waiting: string[];
+  canEdit: boolean; dropTarget: boolean; onAssign: (nodeId: string, personId: string) => void;
+};
+type Card = Node<CardData>;
 
 function progress(n: PlanNode, all: PlanNode[]): { done: number; total: number } {
   const kids = all.filter((k) => k.parent_id === n.id);
@@ -17,80 +27,297 @@ function progress(n: PlanNode, all: PlanNode[]): { done: number; total: number }
 }
 
 /** Disposition en arbre horizontal : une feuille par ligne, le parent centré sur ses enfants. */
-function layout(all: PlanNode[], people: Map<string, string>): { nodes: Node<CardData>[]; edges: Edge[] } {
-  const nodes: Node<CardData>[] = [];
-  const edges: Edge[] = [];
+function autoLayout(all: PlanNode[]): Map<string, { x: number; y: number }> {
+  const pos = new Map<string, { x: number; y: number }>();
   let row = 0;
   const place = (n: PlanNode, depth: number): number => {
     const kids = all.filter((k) => k.parent_id === n.id).sort((a, b) => a.position - b.position);
     const y = kids.length
       ? (() => { const ys = kids.map((k) => place(k, depth + 1)); return (ys[0] + ys[ys.length - 1]) / 2; })()
       : row++ * (H + GY);
-    for (const k of kids) edges.push({ id: `${n.id}-${k.id}`, source: n.id, target: k.id });
-    nodes.push({ id: n.id, type: "card", position: { x: depth * (W + GX), y }, data: { node: n, ...progress(n, all), who: people.get(n.assignment?.user_id ?? "") ?? "" } });
+    pos.set(n.id, { x: depth * (W + GX), y });
     return y;
   };
   all.filter((n) => !n.parent_id).sort((a, b) => a.position - b.position).forEach((r) => place(r, 0));
-  return { nodes, edges };
+  return pos;
 }
 
-function Card({ data, selected }: NodeProps<Node<CardData>>) {
-  const { node, done, total, who } = data;
+/**
+ * Une tuile déplacée à la main garde sa place. Les autres suivent leur parent : elles gardent
+ * par rapport à lui le même décalage que dans la disposition automatique.
+ */
+function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
+  const auto = autoLayout(all);
+  const byId = new Map(all.map((n) => [n.id, n]));
+  const out = new Map<string, { x: number; y: number }>();
+  const resolve = (n: PlanNode): { x: number; y: number } => {
+    const known = out.get(n.id);
+    if (known) return known;
+    let p: { x: number; y: number };
+    if (n.x !== null && n.y !== null) p = { x: n.x, y: n.y };
+    else {
+      const a = auto.get(n.id) ?? { x: 0, y: 0 };
+      const parent = n.parent_id ? byId.get(n.parent_id) : undefined;
+      if (!parent) p = a;
+      else {
+        const pp = resolve(parent), pa = auto.get(parent.id) ?? { x: 0, y: 0 };
+        p = { x: pp.x + a.x - pa.x, y: pp.y + a.y - pa.y };
+      }
+    }
+    out.set(n.id, p);
+    return p;
+  };
+  all.forEach(resolve);
+  return out;
+}
+
+function TaskCard({ data, selected }: NodeProps<Card>) {
+  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign } = data;
+  const [over, setOver] = useState(false);
   const pct = total ? Math.round((done * 100) / total) : 0;
+  const accept = (e: DragEvent) => {
+    if (!canEdit || !e.dataTransfer.types.includes(PERSON)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "link";
+    setOver(true);
+  };
   return (
-    <div className={`node k-${node.kind}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}`} style={{ width: W }}>
-      <Handle type="target" position={Position.Left} />
+    <div
+      className={`node k-${node.kind}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
+      style={{ width: W }}
+      onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
+    >
+      <Handle type="target" position={Position.Left} isConnectable={canEdit} />
       <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />{node.title}</div>
       <div className="m">
         {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${pct} %` : STATUS_LABEL[node.status]}
         {who && <span className="who-tag"> · {who}</span>}
+        {waiting.length > 0 && <span className="wait-tag" title={`Attend : ${waiting.join(", ")}`}> · ⏳ attend {waiting.length}</span>}
       </div>
       {total > 0 && <div className="bar"><b style={{ width: `${pct}%` }} /></div>}
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" position={Position.Right} isConnectable={canEdit} />
     </div>
   );
 }
 
-const nodeTypes = { card: Card };
+const nodeTypes = { card: TaskCard };
 
-export function MindMap({ projectId }: { projectId: string }) {
+function descendantsOf(id: string, all: PlanNode[]): Set<string> {
+  const out = new Set<string>([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const n of all) if (n.parent_id && out.has(n.parent_id) && !out.has(n.id)) { out.add(n.id); grew = true; }
+  }
+  return out;
+}
+
+const errorText = (e: Error) =>
+  e instanceof ApiError && e.status === 403 ? "Votre rôle ne permet pas de modifier la carte."
+    : e instanceof ApiError && e.status === 409 ? "La carte a été modifiée entre-temps, elle est rechargée." : e.message;
+
+function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const qc = useQueryClient();
-  const { data = [], isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
+  const flow = useReactFlow<Card>();
+  const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
+  const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [selected, setSelected] = useState<string | null>(null);
-  const graph = useMemo(() => {
-    const names = new Map((directory.data ?? []).map((p: Person) => [p.id, p.display_name]));
-    return layout(data, names);
-  }, [data, directory.data]);
+  const [pendingLink, setPendingLink] = useState<{ source: string; target: string } | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const reload = useCallback(() => {
+    qc.invalidateQueries({ queryKey: ["nodes", projectId] });
+    qc.invalidateQueries({ queryKey: ["deps", projectId] });
+  }, [qc, projectId]);
+  const fail = useCallback((e: Error) => { setMessage(errorText(e)); reload(); }, [reload]);
+  const depList = deps.data ?? NO_DEPS;
+  const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
+
+  const assign = useMutation({
+    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => {
+      const n = byId.get(nodeId);
+      if (!n) throw new Error("Tâche introuvable");
+      return api.patchNode(projectId, nodeId, { user_id: personId, version: n.version });
+    },
+    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+  });
+  // Référence stable : la fonction est passée aux tuiles sans les recalculer à chaque rendu.
+  const assignRef = useRef(assign.mutate);
+  assignRef.current = assign.mutate;
+  const onAssign = useCallback((nodeId: string, personId: string) => assignRef.current({ nodeId, personId }), []);
+  const move = useMutation({
+    mutationFn: ({ id, parent }: { id: string; parent: string | null }) =>
+      api.moveNode(projectId, id, parent, byId.get(id)?.version ?? 0),
+    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+  });
+  const savePos = useMutation({
+    mutationFn: (positions: { id: string; x: number | null; y: number | null }[]) => api.saveLayout(projectId, positions),
+    onError: fail,
+  });
+  const resetPos = useMutation({ mutationFn: () => api.resetLayout(projectId), onSuccess: reload, onError: fail });
+  const addDep = useMutation({
+    mutationFn: (d: Dependency) => api.addDependency(projectId, d),
+    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+  });
+  const removeDep = useMutation({ mutationFn: (d: Dependency) => api.removeDependency(projectId, d), onSuccess: reload, onError: fail });
   const addPhase = useMutation({
     mutationFn: () => api.addNode(projectId, { parent_id: null, kind: "phase", title: "Nouvelle phase" }),
-    onSuccess: (n) => { qc.invalidateQueries({ queryKey: ["nodes", projectId] }); setSelected(n.id); },
+    onSuccess: (n) => { reload(); setSelected(n.id); },
   });
+
+  // Tuiles et liens calculés depuis les données ; la position suit la souris pendant un glisser.
+  const graph = useMemo(() => {
+    const names = new Map((directory.data ?? []).map((p: Person) => [p.id, p.display_name]));
+    const pos = placeAll(data);
+    const waiting = new Map<string, string[]>();
+    for (const d of depList) {
+      const before = byId.get(d.depends_on_id);
+      if (before && before.status !== "termine") waiting.set(d.node_id, [...(waiting.get(d.node_id) ?? []), before.title]);
+    }
+    const nodes: Card[] = data.map((n) => ({
+      id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
+      data: {
+        node: n, ...progress(n, data), who: names.get(n.assignment?.user_id ?? "") ?? "",
+        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign,
+      },
+    }));
+    const edges: Edge[] = [
+      ...data.filter((n) => n.parent_id).map((n) => ({
+        id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "smoothstep",
+      })),
+      ...depList.map((d) => ({
+        id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id,
+        className: "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
+        label: "avant", labelBgPadding: [4, 2] as [number, number],
+      })),
+    ];
+    return { nodes, edges };
+  }, [data, depList, directory.data, byId, canEdit, onAssign]);
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
+  useEffect(() => { setNodes(graph.nodes); }, [graph.nodes]);
+  const shown = useMemo(
+    () => nodes.map((n) => (n.id === hoverTarget ? { ...n, data: { ...n.data, dropTarget: true } } : n)),
+    [nodes, hoverTarget],
+  );
+
+  /**
+   * Tuile sous le centre de celle qu'on glisse, si on peut s'y rattacher (ni elle-même, ni une de
+   * ses sous-tâches). Le centre, et pas un simple chevauchement, pour éviter les rattachements
+   * involontaires quand on range la carte.
+   */
+  const targetUnder = useCallback((dragged: Card): string | null => {
+    const forbidden = descendantsOf(dragged.id, data);
+    const cx = dragged.position.x + (dragged.measured?.width ?? W) / 2;
+    const cy = dragged.position.y + (dragged.measured?.height ?? H) / 2;
+    const hit = flow.getNodes().find((n) => {
+      if (forbidden.has(n.id)) return false;
+      const w = n.measured?.width ?? W, h = n.measured?.height ?? H;
+      return cx >= n.position.x && cx <= n.position.x + w && cy >= n.position.y && cy <= n.position.y + h;
+    });
+    return hit ? hit.id : null;
+  }, [flow, data]);
+
+  function onNodeDragStop(_: unknown, dragged: Card, moved: Card[]) {
+    setHoverTarget(null);
+    const target = moved.length <= 1 ? targetUnder(dragged) : null;
+    if (target) {
+      const t = byId.get(target), n = byId.get(dragged.id);
+      if (n && t && n.parent_id !== target) {
+        move.mutate({ id: n.id, parent: target });
+        return;
+      }
+      setNodes(graph.nodes); // déjà son parent : la tuile reprend sa place
+      return;
+    }
+    savePos.mutate((moved.length ? moved : [dragged]).map((m) => ({ id: m.id, x: Math.round(m.position.x), y: Math.round(m.position.y) })));
+  }
+
+  function onConnect(c: Connection) {
+    if (!c.source || !c.target || c.source === c.target) return;
+    setPendingLink({ source: c.source, target: c.target });
+  }
+
+  function onEdgeClick(_: unknown, edge: Edge) {
+    if (!canEdit) return;
+    const s = byId.get(edge.source), t = byId.get(edge.target);
+    if (!s || !t) return;
+    if (edge.id.startsWith("d:")) {
+      if (confirm(`Supprimer la dépendance « ${s.title} » avant « ${t.title} » ?`)) {
+        removeDep.mutate({ node_id: t.id, depends_on_id: s.id });
+      }
+    } else if (confirm(`Détacher « ${t.title} » de « ${s.title} » ? Elle passe à la racine de la carte, avec ses sous-tâches.`)) {
+      move.mutate({ id: t.id, parent: null });
+    }
+  }
+
+  const people = (directory.data ?? []).filter((p) => p.display_name !== "Compte supprimé");
 
   if (isPending) return <p>Chargement de la carte…</p>;
   if (error) return <p className="err">Impossible de charger la carte : {error.message}</p>;
 
   const current = data.find((n) => n.id === selected) ?? null;
+  const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
   return (
     <div className="mapwrap">
       <div className="card map">
+        {canEdit && data.length > 0 && (
+          <div className="maptools">
+            <span className="note">Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer.</span>
+            <div className="pills" aria-label="Personnes à glisser sur une tâche">
+              {people.map((p) => (
+                <span key={p.id} className="pill" draggable title={`Glisser sur une tâche pour l'affecter à ${p.display_name}`}
+                  onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
+                  {p.display_name}
+                </span>
+              ))}
+            </div>
+            <button className="btn ghost small" disabled={resetPos.isPending}
+              onClick={() => { if (confirm("Replacer toutes les tuiles automatiquement ?")) resetPos.mutate(); }}>
+              Réorganiser
+            </button>
+          </div>
+        )}
+        {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>OK</button></p>}
         {data.length === 0 ? (
           <div className="empty">
             <p>La carte est vide. Commencez par une première phase.</p>
-            <button className="btn" onClick={() => addPhase.mutate()}>Ajouter une phase</button>
+            {canEdit && <button className="btn" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}
           </div>
         ) : (
-          <ReactFlow nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView
-            nodesDraggable={false} nodesConnectable={false} onNodeClick={(_, n) => setSelected(n.id)}
+          <ReactFlow<Card>
+            nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView onNodesChange={onNodesChange}
+            nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable deleteKeyCode={null}
+            onNodeClick={(_, n) => setSelected(n.id)} onPaneClick={() => setSelected(null)}
+            onNodeDrag={(_, n) => setHoverTarget(targetUnder(n))} onNodeDragStop={onNodeDragStop}
+            onConnect={onConnect} onEdgeClick={onEdgeClick}
             proOptions={{ hideAttribution: true }}>
             <Background gap={24} />
             <Controls showInteractive={false} />
           </ReactFlow>
         )}
+        {link?.s && link.t && (
+          <div className="linkdlg card stackv" role="dialog" aria-label="Type de lien">
+            <strong>Relier « {link.s.title} » à « {link.t.title} »</strong>
+            <button className="btn" onClick={() => { move.mutate({ id: link.t!.id, parent: link.s!.id }); setPendingLink(null); }}>
+              Rattacher : « {link.t.title} » devient une sous-tâche
+            </button>
+            <button className="btn ghost" onClick={() => { addDep.mutate({ node_id: link.t!.id, depends_on_id: link.s!.id }); setPendingLink(null); }}>
+              Dépendance : « {link.s.title} » doit être finie avant
+            </button>
+            <button className="link" onClick={() => setPendingLink(null)}>Annuler</button>
+          </div>
+        )}
       </div>
       {current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} />
         : <aside className="card panel"><p>Sélectionnez un nœud pour voir son détail et sa check-list.</p>
-          {data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>}
+          {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>}
     </div>
   );
+}
+
+export function MindMap(props: { projectId: string; canEdit: boolean }) {
+  return <ReactFlowProvider><Map_ {...props} /></ReactFlowProvider>;
 }

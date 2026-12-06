@@ -45,16 +45,20 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 };
 export interface Project {
   id: string; code: string; title: string; kind: ProjectKind; status: Status; window_start: string | null;
+  can_edit: boolean;
 }
 export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean }
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
-  due_at: string | null; is_key_point: boolean; version: number; checklist: ChecklistItem[];
+  due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
+  checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
   user_id?: string | null; team_id?: string | null;
 };
+/** node_id attend que depends_on_id soit terminée. */
+export interface Dependency { node_id: string; depends_on_id: string }
 export interface Mapping {
   id: string; hostname: string; kind: string; subnet: string; old_ip: string; new_ip: string;
   status: "a_faire" | "bascule" | "valide" | "rollback"; issues: string[];
@@ -131,6 +135,15 @@ export const api = {
     call<PlanNode>("POST", `/projects/${pid}/nodes`, body),
   patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>
     call<PlanNode>("PATCH", `/projects/${pid}/nodes/${id}`, body),
+  saveLayout: (pid: string, positions: { id: string; x: number | null; y: number | null }[]) =>
+    call<void>("PUT", `/projects/${pid}/layout`, { positions }),
+  resetLayout: (pid: string) => call<void>("DELETE", `/projects/${pid}/layout`),
+  moveNode: (pid: string, id: string, parent_id: string | null, version: number) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${id}/move`, { parent_id, version }),
+  dependencies: (pid: string) => call<Dependency[]>("GET", `/projects/${pid}/dependencies`),
+  addDependency: (pid: string, body: Dependency) => call<Dependency>("POST", `/projects/${pid}/dependencies`, body),
+  removeDependency: (pid: string, d: Dependency) =>
+    call<void>("DELETE", `/projects/${pid}/dependencies/${d.node_id}/${d.depends_on_id}`),
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),
   mappings: (pid: string) => call<Mapping[]>("GET", `/projects/${pid}/addressing`),

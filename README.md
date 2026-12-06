@@ -6,6 +6,8 @@ Mind Mapper sert à préparer, piloter et clôturer des projets d'infrastructure
 
 Chaque intervention est un arbre de phases, de jalons et de tâches, affiché en mind map. Autour de cet arbre, on retrouve les check-lists terrain, l'affectation à une équipe ou à une personne (y compris un intervenant extérieur créé à la volée, sans accès à l'application), le plan d'adressage avec ses contrôles, la mise en supervision, les livrables et le rapport d'après intervention.
 
+La carte se manipule à la souris. On range les tuiles où l'on veut, et leur place est gardée. Glisser une tuile sur une autre la rattache comme sous-tâche, avec tout ce qu'elle contient ; une tâche ne peut pas passer sous l'une de ses propres sous-tâches. Tirer un trait d'une poignée à l'autre propose deux choix : rattacher, ou poser une dépendance (« celle-ci doit être finie avant »). Les dépendances apparaissent en pointillés, et une tâche qui attend une étape non terminée le signale. Un clic sur un lien permet de le retirer. Les personnes s'affectent aussi en glissant leur pastille sur une tâche. Le bouton Réorganiser remet la disposition automatique. Seuls les chefs de projet (et l'administrateur) peuvent modifier la carte, et chaque rattachement ou dépendance est inscrit au journal d'audit.
+
 Le détail des choix techniques est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Une maquette complète, utilisable sans serveur, est dans [prototype/index.html](prototype/index.html) : il suffit de l'ouvrir dans un navigateur.
 
 ## Où on en est

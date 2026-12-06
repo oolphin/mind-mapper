@@ -8,12 +8,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, kinds
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
-from ..models import Assignment, ChecklistItem, PlanNode, Project, ProjectMember, ProjectRole, User
+from ..models import (
+    Assignment,
+    ChecklistItem,
+    NodeDependency,
+    PlanNode,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+)
 from ..schemas import (
     ChecklistToggle,
+    DependencyIn,
+    DependencyOut,
     DirectoryEntry,
+    LayoutIn,
     MemberIn,
     MemberOut,
+    MoveIn,
     NodeIn,
     NodeOut,
     NodePatch,
@@ -21,7 +34,7 @@ from ..schemas import (
     ProjectIn,
     ProjectOut,
 )
-from ..security import Action
+from ..security import Action, is_allowed
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -31,7 +44,12 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
     q = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.window_start)
     if not admin_bypass(user):
         q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == user.id)
-    return (await db.execute(q)).scalars().all()
+    projects = (await db.execute(q)).scalars().all()
+    q_roles = select(ProjectMember.project_id, ProjectMember.role).where(ProjectMember.user_id == user.id)
+    roles = {pid: role for pid, role in (await db.execute(q_roles)).all()}
+    for p in projects:
+        p.can_edit = is_allowed(roles.get(p.id), Action.edit_structure, is_admin=admin_bypass(user))
+    return projects
 
 
 @router.post("", response_model=ProjectOut, status_code=201)
@@ -69,6 +87,7 @@ async def create_project(
         after=body.model_dump(mode="json"),
     )
     await db.commit()
+    project.can_edit = True
     return project
 
 
@@ -230,11 +249,206 @@ async def delete_node(
     # Suppression explicite de tout le sous-arbre (le plus profond d'abord), sans dépendre
     # des cascades de la base pour les sous-tâches.
     for nid in reversed(doomed):
+        await db.execute(
+            delete(NodeDependency).where((NodeDependency.node_id == nid) | (NodeDependency.depends_on_id == nid))
+        )
         await db.execute(delete(Assignment).where(Assignment.node_id == nid))
         await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
         await db.execute(delete(PlanNode).where(PlanNode.id == nid))
     await db.commit()
     return {"deleted": len(doomed)}
+
+
+# --- Carte dynamique : positions, rattachements, dépendances ------------------------------
+
+
+@router.put("/{project_id}/layout", status_code=204)
+async def save_layout(
+    project_id: uuid.UUID,
+    body: LayoutIn,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Positions des tuiles déplacées à la main. Purement visuel : pas de version ni d'audit."""
+    ids = [p.id for p in body.positions]
+    nodes = {
+        n.id: n
+        for n in (await db.execute(select(PlanNode).where(PlanNode.project_id == project_id, PlanNode.id.in_(ids))))
+        .scalars()
+        .all()
+    }
+    if len(nodes) != len(set(ids)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nœud introuvable")
+    for pos in body.positions:
+        nodes[pos.id].x, nodes[pos.id].y = pos.x, pos.y
+    await db.commit()
+
+
+@router.delete("/{project_id}/layout", status_code=204)
+async def reset_layout(
+    project_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revient à la disposition automatique de toute la carte."""
+    nodes = (await db.execute(select(PlanNode).where(PlanNode.project_id == project_id))).scalars().all()
+    for n in nodes:
+        n.x = n.y = None
+    await audit.record(
+        db, user_id=user.id, ip=client_ip(request), action="reset_layout", object_type="project", object_id=project_id
+    )
+    await db.commit()
+
+
+async def _tree(db: AsyncSession, project_id: uuid.UUID) -> dict:
+    rows = (await db.execute(select(PlanNode.id, PlanNode.parent_id).where(PlanNode.project_id == project_id))).all()
+    return dict(rows)
+
+
+def _subtree(parents: dict, root: uuid.UUID) -> set:
+    children: dict = {}
+    for nid, parent in parents.items():
+        children.setdefault(parent, []).append(nid)
+    out, todo = set(), [root]
+    while todo:
+        cur = todo.pop()
+        out.add(cur)
+        todo.extend(children.get(cur, []))
+    return out
+
+
+@router.post("/{project_id}/nodes/{node_id}/move", response_model=NodeOut)
+async def move_node(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: MoveIn,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rattache une tâche (et ses sous-tâches) à un autre parent, ou la remet à la racine."""
+    node = await _node(db, project_id, node_id)
+    if node.version != body.version:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Le nœud a été modifié entre-temps, rechargez-le")
+    parents = await _tree(db, project_id)
+    moved = _subtree(parents, node.id)
+    if body.parent_id is not None:
+        await _node(db, project_id, body.parent_id)
+        if body.parent_id in moved:
+            raise HTTPException(422, "Impossible de rattacher une tâche à elle-même ou à l'une de ses sous-tâches")
+    old_parent = node.parent_id
+    if old_parent != body.parent_id:
+        node.parent_id = body.parent_id
+        node.position = sum(1 for p in parents.values() if p == body.parent_id)
+    # Le sous-arbre déplacé suit son nouveau parent sur la carte.
+    for n in (await db.execute(select(PlanNode).where(PlanNode.id.in_(moved)))).scalars().all():
+        n.x = n.y = None
+    node.version += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="move",
+        object_type="plan_node",
+        object_id=node.id,
+        before={"parent_id": str(old_parent) if old_parent else None},
+        after={"parent_id": str(body.parent_id) if body.parent_id else None},
+    )
+    await db.commit()
+    await db.refresh(node)
+    return node
+
+
+@router.get("/{project_id}/dependencies", response_model=list[DependencyOut])
+async def list_dependencies(
+    project_id: uuid.UUID, _: User = Depends(require(Action.view)), db: AsyncSession = Depends(get_db)
+):
+    q = (
+        select(NodeDependency)
+        .join(PlanNode, PlanNode.id == NodeDependency.node_id)
+        .where(PlanNode.project_id == project_id)
+    )
+    return (await db.execute(q)).scalars().all()
+
+
+async def _deps(db: AsyncSession, project_id: uuid.UUID) -> list[tuple]:
+    q = (
+        select(NodeDependency.node_id, NodeDependency.depends_on_id)
+        .join(PlanNode, PlanNode.id == NodeDependency.node_id)
+        .where(PlanNode.project_id == project_id)
+    )
+    return [tuple(r) for r in (await db.execute(q)).all()]
+
+
+@router.post("/{project_id}/dependencies", response_model=DependencyOut, status_code=201)
+async def add_dependency(
+    project_id: uuid.UUID,
+    body: DependencyIn,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """« depends_on doit être finie avant node » : affichée en pointillés sur la carte."""
+    if body.node_id == body.depends_on_id:
+        raise HTTPException(422, "Une tâche ne peut pas dépendre d'elle-même")
+    waiting = await _node(db, project_id, body.node_id)
+    before = await _node(db, project_id, body.depends_on_id)
+    existing = await _deps(db, project_id)
+    if (body.node_id, body.depends_on_id) in existing:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ce lien existe déjà")
+    # Refus des boucles : depends_on ne doit pas déjà attendre node, même indirectement.
+    waits_for: dict = {}
+    for n, d in existing:
+        waits_for.setdefault(n, []).append(d)
+    seen, todo = set(), [body.depends_on_id]
+    while todo:
+        cur = todo.pop()
+        if cur == body.node_id:
+            raise HTTPException(422, "Ce lien créerait une boucle de dépendances")
+        if cur not in seen:
+            seen.add(cur)
+            todo.extend(waits_for.get(cur, []))
+    dep = NodeDependency(node_id=body.node_id, depends_on_id=body.depends_on_id)
+    db.add(dep)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="add_dependency",
+        object_type="plan_node",
+        object_id=waiting.id,
+        after={"depends_on": str(before.id), "title": before.title},
+    )
+    await db.commit()
+    return dep
+
+
+@router.delete("/{project_id}/dependencies/{node_id}/{depends_on_id}", status_code=204)
+async def remove_dependency(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    depends_on_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    await _node(db, project_id, node_id)
+    res = await db.execute(
+        delete(NodeDependency).where(NodeDependency.node_id == node_id, NodeDependency.depends_on_id == depends_on_id)
+    )
+    if not res.rowcount:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lien introuvable")
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="remove_dependency",
+        object_type="plan_node",
+        object_id=node_id,
+        before={"depends_on": str(depends_on_id)},
+    )
+    await db.commit()
 
 
 @router.post("/{project_id}/people", response_model=DirectoryEntry, status_code=201)

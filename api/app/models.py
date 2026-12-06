@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -202,6 +203,9 @@ class PlanNode(Timestamped, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # Position choisie à la main sur la carte ; vide = placée automatiquement près de son parent.
+    x: Mapped[float | None] = mapped_column(Float)
+    y: Mapped[float | None] = mapped_column(Float)
     kind: Mapped[NodeKind] = mapped_column(E(NodeKind))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)

@@ -77,3 +77,20 @@ textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;pad
 .subform{display:grid;gap:8px;border:1px dashed var(--line);border-radius:10px;padding:10px}
 .who-tag{color:var(--muted)}
 .danger-zone{border-color:var(--pinkink)}
+
+/* Carte dynamique */
+.map{position:relative;display:flex;flex-direction:column}
+.map .react-flow{flex:1}
+.maptools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.maptools .note{flex-basis:100%;margin:0;font-size:13px}
+.pills{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.pill{cursor:grab;user-select:none;font-size:13px;padding:3px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
+.pill:active{cursor:grabbing}
+.btn.small{padding:4px 10px;font-size:13px}
+.node.drop{box-shadow:0 0 0 3px var(--pinkink);border-style:dashed}
+.node .wait-tag{color:var(--pinkink)}
+.react-flow__edge.dep path{stroke-dasharray:6 4;stroke:var(--pinkink)}
+.react-flow__edge{cursor:pointer}
+.linkdlg{position:absolute;z-index:10;top:56px;left:50%;transform:translateX(-50%);max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.maperr{margin:0;padding:6px 12px}
+button.link{background:none;border:0;padding:0;color:var(--pinkink);text-decoration:underline;cursor:pointer;font:inherit}

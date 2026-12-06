@@ -59,6 +59,8 @@ class ProjectOut(ProjectBase):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     status: NodeStatus
+    # Droit de modifier la structure de la carte (déplacer, rattacher, relier)
+    can_edit: bool = False
 
 
 class ChecklistOut(BaseModel):
@@ -104,8 +106,34 @@ class NodeOut(BaseModel):
     due_at: datetime | None
     is_key_point: bool
     version: int
+    x: float | None = None
+    y: float | None = None
     checklist: list[ChecklistOut]
     assignment: AssignmentOut | None
+
+
+class TilePosition(BaseModel):
+    id: uuid.UUID
+    x: float | None = Field(default=None, ge=-1e6, le=1e6)
+    y: float | None = Field(default=None, ge=-1e6, le=1e6)
+
+
+class LayoutIn(BaseModel):
+    positions: list[TilePosition] = Field(max_length=2000)
+
+
+class MoveIn(BaseModel):
+    version: int
+    parent_id: uuid.UUID | None = None
+
+
+class DependencyIn(BaseModel):
+    node_id: uuid.UUID  # la tâche qui attend
+    depends_on_id: uuid.UUID  # celle qui doit être finie avant
+
+
+class DependencyOut(DependencyIn):
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ChecklistToggle(BaseModel):

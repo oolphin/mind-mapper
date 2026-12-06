@@ -66,7 +66,7 @@ export function App() {
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
           </div>
         )}
-        {project && tab === "carte" && <MindMap projectId={project.id} />}
+        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => { setCurrent(null); setTab("carte"); }} />

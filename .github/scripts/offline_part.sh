@@ -41,7 +41,7 @@ if command -v apt-get >/dev/null; then
   apt-get install -y -q $(grep -o 'python3[^ ]*' <<<"$PKGS")
 else
   # shellcheck disable=SC2086
-  dnf -y -q download --resolve --alldeps --destdir "$DEST/repo" $PKGS curl
+  dnf -y -q download --resolve --alldeps --arch "$(uname -m)" --arch noarch --destdir "$DEST/repo" $PKGS curl
   createrepo_c -q "$DEST/repo"
   # shellcheck disable=SC2086
   dnf -y -q install $(grep -o 'python3[^ ]*' <<<"$PKGS")

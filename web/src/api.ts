@@ -96,7 +96,48 @@ export const ROLE_LABEL: Record<ProjectRole, string> = {
   chef_projet: "Chef de projet", technicien: "Technicien", lecteur: "Lecteur",
 };
 
+/** Résumé renvoyé par l'import d'une intervention (ou par sa vérification à blanc). */
+export interface ImportSummary {
+  id?: string; check?: boolean; code: string; tasks: number; checklist_items: number; dependencies: number;
+  people_matched: number; people_created: number; plans: number; assets: number; mappings: number;
+  deliverables: number; incidents: number; notes: string[];
+}
+
+/** Télécharge le fichier d'export d'une intervention (JSON versionné). */
+async function downloadExport(pid: string): Promise<void> {
+  const res = await fetch(`/api/projects/${pid}/export`, { credentials: "same-origin" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.detail ?? data);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "mind-mapper-projet.json";
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Envoie un fichier d'export tel quel ; check=true vérifie sans rien créer. */
+async function importProject(content: string, check: boolean, code?: string): Promise<ImportSummary> {
+  const q = new URLSearchParams();
+  if (check) q.set("check", "true");
+  if (code) q.set("code", code);
+  const res = await fetch(`/api/projects/import?${q}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+    credentials: "same-origin",
+    body: content,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data as ImportSummary;
+}
+
 export const api = {
+  exportProject: downloadExport,
+  importProject,
   async login(email: string, password: string, otp?: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/login", { email, password, otp: otp || null });
     csrf = r.csrf_token;

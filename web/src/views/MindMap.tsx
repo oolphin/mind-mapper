@@ -6,6 +6,7 @@ import {
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
 import { NodePanel } from "./NodePanel";
+import { Workspace } from "./Workspace";
 
 const W = 220, H = 56, GX = 60, GY = 18;
 const PERSON = "application/x-mind-mapper-person";
@@ -280,7 +281,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const current = data.find((n) => n.id === selected) ?? null;
   const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
   return (
-    <div className="mapwrap">
+    <Workspace map={
       <div className="card map">
         {canEdit && data.length > 0 && (
           <div className="maptools">
@@ -330,10 +331,11 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
           </div>
         )}
       </div>
-      {current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} />
+    } panel={
+      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} />
         : <aside className="card panel"><p>Sélectionnez un nœud pour voir son détail et sa check-list.</p>
-          {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>}
-    </div>
+          {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>
+    } />
   );
 }
 

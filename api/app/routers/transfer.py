@@ -1,0 +1,96 @@
+"""Export et import d'une intervention complète (fichier JSON versionné)."""
+
+import json
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import audit, transfer
+from ..db import get_db
+from ..deps import client_ip, current_user, require
+from ..models import Project, User
+from ..security import Action
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+@router.get("/{project_id}/export")
+async def export_project(
+    project_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Télécharge toute l'intervention : carte, check-lists, personnes, adressage, livrables, rapport."""
+    project = await db.get(Project, project_id)
+    if project is None or project.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable")
+    data = await transfer.build(db, project)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="export",
+        object_type="project",
+        object_id=project.id,
+        after={"tasks": len(data["nodes"]), "people": len(data["people"])},
+    )
+    await db.commit()
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", project.code)
+    return JSONResponse(
+        data,
+        headers={
+            "Content-Disposition": f'attachment; filename="mind-mapper-{safe}.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/import", status_code=201)
+async def import_project(
+    request: Request,
+    check: bool = Query(False, description="Vérifie le fichier et montre le résultat sans rien créer"),
+    code: str | None = Query(None, min_length=2, max_length=32, pattern=r"^[A-Za-z0-9_-]+$"),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Crée une nouvelle intervention à partir d'un fichier d'export.
+
+    L'intervention d'origine n'est jamais écrasée : on obtient toujours une nouvelle intervention,
+    dont la personne qui importe devient chef de projet.
+    """
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > transfer.MAX_BYTES:
+        raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > transfer.MAX_BYTES:
+            raise HTTPException(413, {"problems": ["fichier trop volumineux (20 Mo au maximum)"]})
+    try:
+        raw = json.loads(body.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(422, {"problems": ["le fichier n'est pas un JSON lisible"]}) from None
+    try:
+        data = transfer.parse(raw)
+    except transfer.ImportProblem as exc:
+        raise HTTPException(422, {"problems": exc.problems}) from None
+
+    project, summary = await transfer.restore(db, data, user, code)
+    if check:
+        await db.rollback()
+        return JSONResponse({"check": True, **summary}, status_code=200)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="import",
+        object_type="project",
+        object_id=project.id,
+        after={k: v for k, v in summary.items() if k != "notes"} | {"from": data.project.code},
+    )
+    await db.commit()
+    return {"id": str(project.id), **summary}

@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routers import addressing, admin, auth, projects, server, settings
+from .routers import addressing, admin, auth, projects, server, settings, transfer
 
 cfg = get_settings()
 app = FastAPI(
@@ -43,6 +43,7 @@ ROUTERS = (
     admin.directory,
     server.router,
     server.port_router,
+    transfer.router,
     projects.router,
     addressing.router,
     settings.public,

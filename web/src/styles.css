@@ -30,7 +30,20 @@ input:not([type=checkbox]),select{background:var(--bg);border:1px solid var(--li
 input[type=checkbox]{accent-color:var(--pink);width:18px;height:18px}
 .login{max-width:380px;margin:12vh auto;display:grid;gap:14px}
 .err{color:var(--pinkink)}.ok{color:var(--ok)}.note{color:var(--muted);font-size:13px}
-.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;height:calc(100vh - 220px);min-height:480px}
+.workspace{display:grid;gap:8px}
+.viewbar{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.viewbar .btn.on{border-color:var(--pinkink);color:var(--pinkink)}
+.workspace.full{position:fixed;inset:0;z-index:50;background:var(--bg);padding:10px;grid-template-rows:auto minmax(0,1fr)}
+.workspace.full .mapwrap{height:auto;min-height:0}
+body.noscroll{overflow:hidden}
+.mapwrap{display:grid;grid-template-columns:minmax(240px,1fr) 10px var(--panelw,360px);height:calc(100vh - 250px);min-height:480px}
+.mapwrap.v-map,.mapwrap.v-panel{grid-template-columns:minmax(0,1fr);gap:0}
+.mapwrap.v-panel .panel{max-width:none}
+.mapwrap.dragging{cursor:col-resize;user-select:none}
+.splitter{cursor:col-resize;position:relative;touch-action:none;border-radius:4px}
+.splitter::after{content:"";position:absolute;top:50%;left:3px;width:4px;height:48px;margin-top:-24px;border-radius:2px;background:var(--line)}
+.splitter:hover::after,.splitter:focus-visible::after,.mapwrap.dragging .splitter::after{background:var(--pinkink);height:96px;margin-top:-48px}
+.splitter:focus-visible{outline:2px solid var(--pinkink);outline-offset:-2px}
 .map{padding:0;overflow:hidden}
 .empty{display:grid;place-content:center;gap:12px;height:100%;text-align:center}
 .panel{display:grid;gap:12px;align-content:start;overflow:auto}
@@ -57,7 +70,7 @@ td{padding:8px;border-bottom:1px solid var(--line)}
 .mono{font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#06222e;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:1}
-@media(max-width:900px){.mapwrap{grid-template-columns:minmax(0,1fr);height:auto}.map{height:60vh}}
+@media(max-width:900px){.mapwrap{grid-template-columns:minmax(0,1fr);height:auto;gap:16px}.splitter{display:none}.map{height:60vh}}
 .stackv{display:grid;gap:14px}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .btn.sm{min-height:36px;padding:6px 10px;font-size:13px}

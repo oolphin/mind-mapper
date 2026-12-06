@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
 import { Customize } from "./views/Customize";
+import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
 import { ChangePassword } from "./views/ChangePassword";
@@ -36,6 +37,16 @@ export function App() {
     if (code !== null) drop.mutate({ id: p.id, code: code.trim() });
   }
 
+  async function imported(id: string) {
+    await qc.invalidateQueries({ queryKey: ["projects"] });
+    setCurrent({ id } as Project);
+    setTab("carte");
+  }
+  const exporter = useMutation({
+    mutationFn: (pid: string) => api.exportProject(pid),
+    onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
+  });
+
   if (me.isPending || settings.isPending) return <p className="pad">Chargement…</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
   if (me.data.must_change_password) return <ChangePassword me={me.data} onDone={reloadMe} />;
@@ -62,6 +73,12 @@ export function App() {
           </select>
         )}
         {project?.can_edit && (
+          <button className="btn ghost" title="Télécharger toute l'intervention pour la reprendre sur une autre installation"
+            disabled={exporter.isPending} onClick={() => exporter.mutate(project.id)}>
+            Exporter
+          </button>
+        )}
+        {project?.can_edit && (
           <button className="btn ghost danger-ghost" title="Supprimer cette intervention (créée par erreur…)"
             disabled={drop.isPending} onClick={() => confirmDrop(project)}>
             Supprimer l'intervention
@@ -86,6 +103,7 @@ export function App() {
           <div className="stackv">
             <p>Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.</p>
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <ImportProject onImported={imported} />
           </div>
         )}
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
@@ -93,7 +111,12 @@ export function App() {
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => { setCurrent(null); setTab("carte"); }} />
         )}
-        {tab === "nouveau" && <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />}
+        {tab === "nouveau" && (
+          <div className="stackv">
+            <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <ImportProject onImported={imported} />
+          </div>
+        )}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}

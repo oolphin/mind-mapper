@@ -21,7 +21,8 @@ fi
 
 LIST="$(bash "$SRC/install.sh" localhost --list-packages)"
 KEY="$(sed -n 's/^KEY=//p' <<<"$LIST")"
-PKGS="$(grep -v '^KEY=' <<<"$LIST")"
+PKGS="$(sed -n 's/^PKGS=//p' <<<"$LIST")"
+[[ -n $KEY && -n $PKGS ]] || { echo "liste des paquets introuvable : $LIST" >&2; exit 1; }
 echo "Distribution $KEY : $PKGS"
 DEST="$OUT/$KEY"
 rm -rf "$DEST"

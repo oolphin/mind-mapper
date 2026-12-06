@@ -364,7 +364,7 @@ package_list() {  # package_list "proxy(s)"
   fi
 }
 if [[ $LIST_PACKAGES == 1 ]]; then
-  if [[ $FAMILY == rhel ]]; then package_list nginx; else package_list "caddy nginx"; fi
+  if [[ $FAMILY == rhel ]]; then echo "PKGS=$(package_list nginx)"; else echo "PKGS=$(package_list "caddy nginx")"; fi
   echo "KEY=$DISTRO_KEY"
   exit 0
 fi

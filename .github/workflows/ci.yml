@@ -197,7 +197,7 @@ jobs:
           docker exec mm test ! -e /opt/mind-mapper
           ! docker exec mm id mindmapper 2>/dev/null
           docker exec mm test -f /etc/mind-mapper/api.env
-          pgq() { docker exec mm sh -c "cd / && p=\$(ls /run/postgresql/ | sed -n 's/^.s.PGSQL.\([0-9]*\)\$/\1/p' | head -1) && runuser -u postgres -- psql -h /run/postgresql -p \$p -tAc \"$1\""; }
+          pgq() { docker exec mm sh -c "cd / && p=\$(ls -a /run/postgresql/ | sed -n 's/^.s.PGSQL.\([0-9]*\)\$/\1/p' | head -1) && runuser -u postgres -- psql -h /run/postgresql -p \$p -tAc \"$1\""; }
           pgq "SELECT 1 FROM pg_database WHERE datname='mindmapper'" | grep -q 1
           # Réinstallation : la base et le compte admin (mot de passe déjà changé) sont repris
           docker exec mm bash "$SCRIPT" --yes | tee reinstall.log
@@ -212,7 +212,7 @@ jobs:
           docker exec mm test ! -e /var/backups/mind-mapper
           docker exec mm test ! -e /etc/ssl/mind-mapper
           ! docker exec mm ls /etc/systemd/system/ | grep mind-mapper
-          pgq() { docker exec mm sh -c "cd / && p=\$(ls /run/postgresql/ | sed -n 's/^.s.PGSQL.\([0-9]*\)\$/\1/p' | head -1) && runuser -u postgres -- psql -h /run/postgresql -p \$p -tAc \"$1\""; }
+          pgq() { docker exec mm sh -c "cd / && p=\$(ls -a /run/postgresql/ | sed -n 's/^.s.PGSQL.\([0-9]*\)\$/\1/p' | head -1) && runuser -u postgres -- psql -h /run/postgresql -p \$p -tAc \"$1\""; }
           test "$(pgq "SELECT count(*) FROM pg_roles WHERE rolname='mindmapper'")" = 0
           test -z "$(docker exec mm ss -Hltn "sport = :$PORT")"
       - name: Journaux en cas d'échec

@@ -8,10 +8,11 @@ modifie ensuite librement.
 
 from typing import Literal
 
-Kind = Literal["reip", "serveurs", "reseau", "securite", "wifi", "postes", "site", "societe", "mixte"]
+Kind = Literal["reip", "segmentation", "serveurs", "reseau", "securite", "wifi", "postes", "site", "societe", "mixte"]
 
 LABELS: dict[str, str] = {
     "reip": "Re-IP / migration IP",
+    "segmentation": "Segmentation réseau (VLAN, zones, filtrage)",
     "serveurs": "Migration de serveurs",
     "reseau": "Migration réseau (switchs, routeurs)",
     "securite": "Firewalls et sécurité",
@@ -39,6 +40,35 @@ _COMMON_END = [
 ]
 
 _SPECIFIC: dict[str, list[tuple[str, list[tuple[str, bool]]]]] = {
+    "segmentation": [
+        (
+            "Conception",
+            [
+                ("Cartographie des flux existants", True),
+                ("Zones et niveaux de confiance définis", True),
+                ("Plan des VLAN et sous-réseaux cibles", True),
+                ("Matrice des flux autorisés entre zones", True),
+            ],
+        ),
+        (
+            "Préparation",
+            [
+                ("Règles de filtrage et ACL rédigées", False),
+                ("Configuration des switchs (VLAN, trunks, ports)", False),
+                ("Routage inter-VLAN et passerelles", False),
+                ("DHCP, DNS et relais mis à jour", False),
+                ("Plan de retour arrière", True),
+            ],
+        ),
+        (
+            "Bascule par zone",
+            [
+                ("Migration des équipements dans leur VLAN", False),
+                ("Activation du filtrage entre zones", True),
+                ("Tests des flux critiques", True),
+            ],
+        ),
+    ],
     "reip": [
         (
             "Préparation",

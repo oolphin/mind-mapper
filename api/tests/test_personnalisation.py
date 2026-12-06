@@ -75,3 +75,17 @@ async def test_personnalisation_par_admin(ctx):
     r = await admin.delete("/api/admin/settings/branding", headers=h)
     assert r.status_code == 200 and r.json()["branding"]["app_name"] == "Mind Mapper"
     assert (await admin.delete("/api/admin/settings/autre", headers=h)).status_code == 404
+
+
+async def test_type_supprime_ne_revient_pas_type_nouveau_apparait(ctx, monkeypatch):
+    from app import kinds
+
+    admin, csrf = await login("admin")
+    h = {"X-CSRF-Token": csrf}
+    items = [k for k in (await admin.get("/api/admin/settings")).json()["kinds"]["items"] if k["key"] != "wifi"]
+    assert any(k["key"] == "segmentation" for k in items)
+    assert (await admin.put("/api/admin/settings", json={"kinds": {"items": items}}, headers=h)).status_code == 200
+    # Une version suivante de l'application apporte un nouveau type
+    monkeypatch.setitem(kinds.LABELS, "cloud", "Migration vers le cloud")
+    keys = [k["key"] for k in (await admin.get("/api/settings")).json()["kinds"]]
+    assert "wifi" not in keys and "cloud" in keys

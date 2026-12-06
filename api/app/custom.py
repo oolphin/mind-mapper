@@ -63,6 +63,9 @@ class KindDef(BaseModel):
 
 class Kinds(BaseModel):
     items: list[KindDef] = Field(min_length=1, max_length=60)
+    # Types fournis d'origine connus lors du dernier enregistrement : un type ajouté par une
+    # mise à jour de l'application apparaît, un type supprimé par l'administrateur ne revient pas.
+    known: list[str] = Field(default=[], max_length=200)
 
     @model_validator(mode="after")
     def _unique(self) -> "Kinds":
@@ -95,11 +98,17 @@ async def load(db: AsyncSession, section: str):
     row = await db.get(AppSetting, section)
     if row is None:
         return default_kinds() if section == "kinds" else SECTIONS[section]()
-    return SECTIONS[section].model_validate(row.value)
+    value = SECTIONS[section].model_validate(row.value)
+    if section == "kinds":
+        keys = {k.key for k in value.items}
+        value.items += [d for d in default_kinds().items if d.key not in keys and d.key not in value.known]
+    return value
 
 
 async def save(db: AsyncSession, section: str, value: BaseModel) -> None:
     row = await db.get(AppSetting, section)
+    if isinstance(value, Kinds):
+        value = value.model_copy(update={"known": list(kinds.LABELS)})
     data = value.model_dump(mode="json")
     if row is None:
         db.add(AppSetting(key=section, value=data, updated_at=datetime.now(UTC)))

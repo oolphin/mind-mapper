@@ -115,3 +115,12 @@ img.logo.big{height:56px;margin:0 0 8px}
 .kindlist button.on{border-color:var(--pink);background:var(--soft)}
 input[type=color]{width:44px;height:32px;padding:2px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
 @media(max-width:900px){.kinds{grid-template-columns:1fr}}
+
+/* Plan d'adressage */
+.subform.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.subform .span2{grid-column:1 / -1}
+td.actions{white-space:nowrap}
+td.actions .linkish+.linkish{margin-left:10px}
+.err.small,.note.small{font-size:12px}
+.btn.danger-ghost{color:#ffb3cd;border-color:#ff7aa8}
+@media(max-width:700px){.subform.grid2{grid-template-columns:1fr}}

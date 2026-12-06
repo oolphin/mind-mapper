@@ -282,7 +282,7 @@ class SubnetPlan(Timestamped, Base):
     __tablename__ = "subnet_plan"
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
     label: Mapped[str] = mapped_column(String(120))
-    old_cidr: Mapped[str] = mapped_column(Cidr)
+    old_cidr: Mapped[str | None] = mapped_column(Cidr, nullable=True)
     new_cidr: Mapped[str] = mapped_column(Cidr)
     old_vlan: Mapped[int | None] = mapped_column(Integer)
     new_vlan: Mapped[int | None] = mapped_column(Integer)
@@ -295,7 +295,7 @@ class IpMapping(Timestamped, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
     asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("asset.id", ondelete="CASCADE"))
     subnet_plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("subnet_plan.id"))
-    old_ip: Mapped[str] = mapped_column(Inet)
+    old_ip: Mapped[str | None] = mapped_column(Inet, nullable=True)
     new_ip: Mapped[str] = mapped_column(Inet)
     status: Mapped[IpStatus] = mapped_column(E(IpStatus), default=IpStatus.a_faire)
     switched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

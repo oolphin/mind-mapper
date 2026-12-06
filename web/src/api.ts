@@ -6,8 +6,11 @@ export class ApiError extends Error {
     super(typeof detail === "string" ? detail : `Erreur ${status}`);
   }
   get problems(): string[] {
-    const d = this.detail as { problems?: string[] } | null;
-    return d && Array.isArray(d.problems) ? d.problems : [];
+    const d = this.detail as { problems?: string[]; issues?: string[] } | null;
+    if (d && Array.isArray(d.problems)) return d.problems;
+    if (d && Array.isArray(d.issues)) return d.issues;
+    if (Array.isArray(this.detail)) return (this.detail as { msg?: string }[]).map((x) => x.msg ?? "valeur refusée");
+    return [];
   }
 }
 
@@ -63,9 +66,15 @@ export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_po
 /** node_id attend que depends_on_id soit terminée. */
 export interface Dependency { node_id: string; depends_on_id: string }
 export interface Mapping {
-  id: string; hostname: string; kind: string; subnet: string; old_ip: string; new_ip: string;
+  id: string; hostname: string; kind: string; subnet: string; subnet_plan_id: string; old_ip: string; new_ip: string;
   status: "a_faire" | "bascule" | "valide" | "rollback"; issues: string[];
 }
+export interface PlanInput {
+  label: string; old_cidr: string | null; new_cidr: string; old_vlan: number | null; new_vlan: number | null;
+  new_gateway: string | null;
+}
+export interface Plan extends PlanInput { id: string; equipments: number; overlaps: string[] }
+export interface MappingInput { hostname: string; kind: string; subnet_plan_id: string; old_ip: string; new_ip: string }
 
 export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
 export interface Account {
@@ -159,6 +168,14 @@ export const api = {
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),
   mappings: (pid: string) => call<Mapping[]>("GET", `/projects/${pid}/addressing`),
+  plans: (pid: string) => call<Plan[]>("GET", `/projects/${pid}/addressing/plans`),
+  addPlan: (pid: string, body: PlanInput) => call<Plan[]>("POST", `/projects/${pid}/addressing/plans`, body),
+  updatePlan: (pid: string, id: string, body: PlanInput) => call<Plan[]>("PUT", `/projects/${pid}/addressing/plans/${id}`, body),
+  deletePlan: (pid: string, id: string) => call<Plan[]>("DELETE", `/projects/${pid}/addressing/plans/${id}`),
+  addMapping: (pid: string, body: MappingInput) => call<Mapping[]>("POST", `/projects/${pid}/addressing`, body),
+  updateMapping: (pid: string, id: string, body: MappingInput) => call<Mapping[]>("PUT", `/projects/${pid}/addressing/${id}`, body),
+  deleteMapping: (pid: string, id: string) => call<Mapping[]>("DELETE", `/projects/${pid}/addressing/${id}`),
+  importCsv: (pid: string, csv: string) => call<Mapping[]>("POST", `/projects/${pid}/addressing/import`, { csv }),
   setIpStatus: (pid: string, id: string, status: Mapping["status"]) =>
     call<Mapping[]>("PATCH", `/projects/${pid}/addressing/${id}`, { status }),
 };

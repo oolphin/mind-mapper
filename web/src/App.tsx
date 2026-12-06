@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { api, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
+import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
 import { Customize } from "./views/Customize";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
@@ -24,6 +24,17 @@ export function App() {
   const [current, setCurrent] = useState<Project | null>(null);
   const [tab, setTab] = useState<Tab>("carte");
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
+  const drop = useMutation({
+    mutationFn: (p: { id: string; code: string }) => api.deleteProject(p.id, p.code),
+    onSuccess: () => { setCurrent(null); setTab("carte"); qc.invalidateQueries({ queryKey: ["projects"] }); },
+    onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
+  });
+  function confirmDrop(p: Project) {
+    const code = window.prompt(
+      `Supprimer définitivement « ${p.title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code ${p.code} pour confirmer :`,
+    );
+    if (code !== null) drop.mutate({ id: p.id, code: code.trim() });
+  }
 
   if (me.isPending || settings.isPending) return <p className="pad">Chargement…</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
@@ -50,6 +61,12 @@ export function App() {
             {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
           </select>
         )}
+        {project?.can_edit && (
+          <button className="btn ghost danger-ghost" title="Supprimer cette intervention (créée par erreur…)"
+            disabled={drop.isPending} onClick={() => confirmDrop(project)}>
+            Supprimer l'intervention
+          </button>
+        )}
         <button className="who linkish" onClick={() => setTab("motdepasse")}>{me.data.display_name}</button>
         <button className="btn ghost" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
           Déconnexion
@@ -72,7 +89,7 @@ export function App() {
           </div>
         )}
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
-        {project && tab === "reip" && <Addressing projectId={project.id} />}
+        {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => { setCurrent(null); setTab("carte"); }} />
         )}

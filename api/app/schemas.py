@@ -152,10 +152,29 @@ class ChecklistToggle(BaseModel):
 
 class MappingIn(BaseModel):
     hostname: str = Field(min_length=1, max_length=120)
-    kind: AssetKind
+    kind: AssetKind = AssetKind.autre
     subnet_plan_id: uuid.UUID
-    old_ip: str = Field(max_length=45)
+    old_ip: str = Field(default="", max_length=45)
     new_ip: str = Field(max_length=45)
+
+
+class PlanIn(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    old_cidr: str | None = Field(default=None, max_length=49)
+    new_cidr: str = Field(min_length=9, max_length=49)
+    old_vlan: int | None = Field(default=None, ge=1, le=4094)
+    new_vlan: int | None = Field(default=None, ge=1, le=4094)
+    new_gateway: str | None = Field(default=None, max_length=45)
+
+
+class PlanOut(PlanIn):
+    id: uuid.UUID
+    equipments: int
+    overlaps: list[str]
+
+
+class CsvImport(BaseModel):
+    csv: str = Field(min_length=1, max_length=1_000_000)
 
 
 class MappingOut(BaseModel):
@@ -163,6 +182,7 @@ class MappingOut(BaseModel):
     hostname: str
     kind: AssetKind
     subnet: str
+    subnet_plan_id: uuid.UUID
     old_ip: str
     new_ip: str
     status: IpStatus

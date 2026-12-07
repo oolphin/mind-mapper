@@ -11,9 +11,11 @@ const XLSX = path.join(os.tmpdir(), 'planning-renouvellement-postes.xlsx');
 const PASS = 'Demo-Vitrine-2027!';
 const PROJECT = 'NTE-DC27 · Déménagement du datacenter de Nantes';
 
-async function session(b, email, opts = {}) {
+async function session(b, email, opts = {}, clock = null) {
   const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: MODE === 'sombre' ? 'dark' : 'light', ...opts });
   const p = await ctx.newPage();
+  // Les courbes de suivi dépendent de l'heure : on se place pendant la préparation du datacenter.
+  if (clock) await p.clock.setFixedTime(new Date(clock));
   await p.goto('http://localhost:5173');
   await p.fill('input >> nth=0', email);
   await p.fill('input[type=password]', PASS);
@@ -89,15 +91,6 @@ async function zoomOn(p, t, steps) {
     await p.selectOption('.lanesel select', 'aucun');
     await p.click('.viewswitch [aria-label="Calendrier"]'); await p.waitForTimeout(900);
     await p.screenshot({ path: OUT + 'vue-calendrier.png' });
-    // Vue Diagramme : le catalogue, puis trois types parmi les plus parlants
-    await p.click('.viewswitch [aria-label="Diagramme"]'); await p.waitForTimeout(800);
-    await p.click('.diagpick'); await p.waitForTimeout(400);
-    await p.screenshot({ path: OUT + 'diagramme-catalogue.png' });
-    for (const [name, label] of [['pert', 'Réseau PERT'], ['couloirs', 'Diagramme en couloirs'], ['ishikawa', "Diagramme d'Ishikawa"]]) {
-      if (!(await p.locator('.diaggallery').count())) { await p.click('.diagpick'); await p.waitForTimeout(300); }
-      await p.click(`.diaggallery button:has-text("${label}")`); await p.waitForTimeout(900);
-      await p.screenshot({ path: OUT + `diagramme-${name}.png` });
-    }
     await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
     await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
     await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);
@@ -141,6 +134,27 @@ async function zoomOn(p, t, steps) {
     await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
     await a.p.screenshot({ path: OUT + 'personnalisation.png' });
     await a.ctx.close();
+  }
+
+  if (!only || only === 'diagrammes') {
+    // Vue Diagramme, le 10 mars à midi (préparation en cours) : catalogue, puis quelques modèles
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', {}, '2027-03-10T11:00:00Z');
+    await p.click('.viewswitch [aria-label="Diagramme"]'); await p.waitForTimeout(800);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(700);
+    await p.click('.diagpick'); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'diagramme-catalogue.png' });
+    const shots = [
+      ['pert', 'Réseau PERT'], ['couloirs', 'Diagramme en couloirs'], ['ishikawa', "Diagramme d'Ishikawa"],
+      ['gantt-reel', 'Gantt prévu / réel'], ['gantt-personnes', 'Gantt par personne'], ['roadmap', 'Roadmap'],
+      ['burndown', 'Burndown'], ['courbe-s', 'Courbe en S et valeur acquise'], ['eisenhower', "Matrice d'Eisenhower"],
+    ];
+    for (const [name, label] of shots) {
+      if (!(await p.locator('.diaggallery').count())) { await p.click('.diagpick'); await p.waitForTimeout(300); }
+      await p.click(`.diaggallery button:has-text("${label}")`); await p.waitForTimeout(900);
+      await p.screenshot({ path: OUT + `diagramme-${name}.png` });
+    }
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
+    await ctx.close();
   }
 
   if (!only || only === 'gif') {

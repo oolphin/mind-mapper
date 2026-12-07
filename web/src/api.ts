@@ -299,6 +299,8 @@ export interface LiveTask {
 }
 export interface LivePerson { user_id: string; display_name: string; current: LiveTask[]; next: LiveTask | null; done: number; total: number }
 export type LiveWindow = ProjectWindow;
+/** Début et fin réels d'une tâche, notés à chaque changement de statut. */
+export interface Actual { node_id: string; started_at: string | null; finished_at: string | null }
 export interface LiveBoard {
   now: string;
   project: LiveWindow & { id: string; code: string; title: string };
@@ -496,6 +498,7 @@ export const api = {
   resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
+  actuals: (pid: string) => call<Actual[]>("GET", `/projects/${pid}/actuals`),
   liveAction: (pid: string, nodeId: string, action: LiveAction, reason?: string) =>
     call<LiveTask>("POST", `/projects/${pid}/nodes/${nodeId}/live`, { action, reason: reason || null }),
   notifications: () => call<{ unread: number; items: AppNotification[] }>("GET", "/me/notifications"),

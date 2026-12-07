@@ -22,9 +22,11 @@ import asyncio
 import sys
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from app import transfer
 from app.db import Base, SessionLocal, engine
-from app.models import User
+from app.models import NodeLive, NodeStatus, PlanNode, User
 from app.security import hash_password
 
 ACCOUNTS = [
@@ -476,6 +478,25 @@ def wifi() -> dict:
     }
 
 
+async def realise(db) -> None:
+    """Début et fin réels des tâches déjà commencées, pour les diagrammes de suivi (prévu / réel).
+
+    Le réalisé n'est pas dans le format d'export : on le pose ici, avec de petits écarts
+    réguliers pour que le Gantt prévu / réel et la courbe en S aient quelque chose à montrer.
+    """
+    nodes = (await db.execute(select(PlanNode))).scalars().all()
+    parents = {n.parent_id for n in nodes if n.parent_id}
+    for n in nodes:
+        if n.id in parents or n.start_at is None or n.status not in (NodeStatus.en_cours, NodeStatus.termine):
+            continue
+        late = timedelta(minutes=20 * (len(n.title) % 4))
+        start = n.start_at + late
+        end = None
+        if n.status == NodeStatus.termine:
+            end = start + timedelta(minutes=(n.duration_min or 60) + 30 * (len(n.title) % 3))
+        db.add(NodeLive(node_id=n.id, started_at=start, finished_at=end))
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -489,6 +510,8 @@ async def main(password: str) -> None:
         await db.flush()
         for build in (wifi, rachat, segmentation, datacenter):
             await transfer.restore(db, transfer.parse(build()), users["camille.durand"])
+        await db.flush()
+        await realise(db)
         await db.commit()
     print("Jeu de démonstration créé : 4 interventions, 6 comptes.")
 

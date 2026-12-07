@@ -71,7 +71,11 @@ export type CheckKind = "ping" | "tcp" | "http" | "dns";
 export interface CheckConfig { kind: CheckKind; target: string; port?: number | null; expect?: string | null }
 export interface CheckState extends CheckConfig { ok: boolean | null; at: string | null; detail: string | null }
 export interface CheckResult { ok: boolean; detail: string; ms: number | null; address: string | null }
-export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean; check?: CheckState | null }
+export interface ChecklistItem {
+  id: string; label: string; is_done: boolean; is_blocking: boolean; check?: CheckState | null;
+  /** Cellules du tableau collé, dans l'ordre de checklist_columns de la tâche. */
+  cells?: string[] | null;
+}
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
@@ -83,6 +87,8 @@ export interface PlanNode {
   rollback_plan: string | null; rollback_min: number | null; is_no_return: boolean;
   /** Priorité MoSCoW (must, should, could, wont), vide tant qu'elle n'est pas choisie. */
   moscow?: Moscow | null;
+  /** En-têtes du tableau collé dans la check-list ; vide = simple liste. */
+  checklist_columns?: string[] | null;
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
@@ -287,6 +293,9 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
   return data;
 }
 
+
+/** Élément envoyé par « Coller une liste ». */
+export interface PasteItem { label: string; is_done: boolean; is_blocking: boolean; cells?: string[] }
 
 /** Lit un fichier (Excel, CSV, Word, texte…) pour en faire une check-list ; rien n'est enregistré. */
 async function readChecklistFile(pid: string, file: File): Promise<Source & { format: string }> {
@@ -558,8 +567,10 @@ export const api = {
     call<void>("DELETE", `/projects/${pid}/dependencies/${d.node_id}/${d.depends_on_id}`),
   addItem: (pid: string, nodeId: string, label: string, extra?: Partial<Omit<ChecklistItem, "label">> & { position?: number }) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist`, { label, ...extra }),
-  pasteItems: (pid: string, nodeId: string, items: { label: string; is_done: boolean; is_blocking: boolean }[]) =>
-    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/paste`, { items }),
+  pasteItems: (pid: string, nodeId: string, items: PasteItem[], columns?: string[] | null) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/paste`, { items, ...(columns ? { columns } : {}) }),
+  setChecklistColumns: (pid: string, nodeId: string, columns: string[] | null) =>
+    call<PlanNode>("PUT", `/projects/${pid}/nodes/${nodeId}/checklist/columns`, { columns }),
   readChecklistFile,
   applyTemplate: (pid: string, nodeId: string, template: string) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/template`, { template }),

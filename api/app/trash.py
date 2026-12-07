@@ -54,6 +54,7 @@ NODE_COLUMNS = (
     "rollback_min",
     "is_no_return",
     "moscow",
+    "checklist_columns",
     "version",
     "created_at",
 )
@@ -71,6 +72,7 @@ ITEM_COLUMNS = (
     "check_target",
     "check_port",
     "check_expect",
+    "cells",
 )
 
 
@@ -247,6 +249,7 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 rollback_min=n.get("rollback_min"),
                 is_no_return=bool(n.get("is_no_return", False)),
                 moscow=n.get("moscow"),
+                checklist_columns=n.get("checklist_columns"),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
             )
@@ -272,6 +275,7 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 check_target=it.get("check_target"),
                 check_port=it.get("check_port"),
                 check_expect=it.get("check_expect"),
+                cells=it.get("cells"),
             )
         )
     gone = 0

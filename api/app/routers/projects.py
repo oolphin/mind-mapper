@@ -23,6 +23,7 @@ from ..models import (
 )
 from ..schemas import (
     AssigneeIn,
+    ChecklistColumns,
     ChecklistFromTemplate,
     ChecklistItemIn,
     ChecklistItemPatch,
@@ -656,7 +657,7 @@ async def add_item(
 ):
     node = await _node(db, project_id, node_id)
     end = max((c.position for c in node.checklist), default=-1) + 1
-    item = ChecklistItem(label=body.label.strip(), is_blocking=body.is_blocking, position=end)
+    item = ChecklistItem(label=body.label.strip(), is_blocking=body.is_blocking, position=end, cells=body.cells)
     if body.id is not None:
         if await db.get(ChecklistItem, body.id) is not None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Cet élément existe déjà")
@@ -733,12 +734,19 @@ async def paste_items(
     pos = max((c.position for c in node.checklist), default=-1) + 1
     now = datetime.now(UTC)
     added = 0
+    width = 0
+    if body.columns:
+        # Tableau gardé tel quel : ses en-têtes deviennent ceux de la check-list.
+        node.checklist_columns = [" ".join(c.split()) for c in body.columns]
+        width = len(body.columns)
     for it in body.items:
         label = " ".join(it.label.split())
         if not label or label.lower() in present:
             continue
         present.add(label.lower())
         item = ChecklistItem(label=label, is_blocking=it.is_blocking, position=pos + added)
+        if width and it.cells is not None:
+            item.cells = ([" ".join(c.split()) for c in it.cells] + [""] * width)[:width]
         if it.is_done:
             item.is_done, item.done_by, item.done_at = True, user.id, now
         node.checklist.append(item)
@@ -750,7 +758,36 @@ async def paste_items(
         action="paste_checklist",
         object_type="plan_node",
         object_id=node.id,
-        after={"received": len(body.items), "added": added},
+        after={"received": len(body.items), "added": added, "columns": body.columns},
+    )
+    return await _done(db, node)
+
+
+@router.put("/{project_id}/nodes/{node_id}/checklist/columns", response_model=NodeOut)
+async def set_columns(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: ChecklistColumns,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Renomme les colonnes du tableau, ou revient à une simple liste (columns vide).
+
+    Les cellules des points sont gardées : remettre les colonnes réaffiche le tableau.
+    """
+    node = await _node(db, project_id, node_id)
+    before = node.checklist_columns
+    node.checklist_columns = [" ".join(c.split()) for c in body.columns] if body.columns else None
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="checklist_columns",
+        object_type="plan_node",
+        object_id=node.id,
+        before={"columns": before},
+        after={"columns": node.checklist_columns},
     )
     return await _done(db, node)
 

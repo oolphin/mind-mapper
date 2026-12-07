@@ -1,8 +1,8 @@
 import { type ClipboardEvent, useMemo, useRef, useState } from "react";
-import { api, DOC_ACCEPT, type PlanNode } from "../api";
+import { api, DOC_ACCEPT, type PasteItem, type PlanNode } from "../api";
 import { t } from "../i18n";
 import {
-  columnName, duplicates, fromLines, fromTable, guessTable, MAX_ITEMS, MAX_LABEL, parsePasted, type Picked, type Source, type TableChoice,
+  columnName, duplicates, tableColumns, fromLines, fromTable, guessTable, MAX_ITEMS, MAX_LABEL, parsePasted, type Picked, type Source, type TableChoice,
 } from "../pasteList";
 
 /**
@@ -12,7 +12,7 @@ import {
  */
 export function PasteList({ projectId, node, busy, onAdd, onClose, onError }: {
   projectId: string; node: PlanNode; busy: boolean;
-  onAdd: (items: { label: string; is_done: boolean; is_blocking: boolean }[]) => void;
+  onAdd: (items: PasteItem[], columns: string[] | null) => void;
   onClose: () => void; onError: (e: Error) => void;
 }) {
   const [text, setText] = useState("");
@@ -68,13 +68,22 @@ export function PasteList({ projectId, node, busy, onAdd, onClose, onError }: {
   const items = base.map((it, i) => ({ ...it, ...edits[i], skip: edits[i]?.skip ?? !!it.heading }));
   const dup = duplicates(items.map((it) => (it.skip ? { ...it, label: "" } : it)), node.checklist.map((c) => c.label));
   const kept = items.filter((it, i) => !it.skip && !dup[i] && it.label.trim());
+  // Tableau gardé : toutes les colonnes (sauf « fait » et « bloquant ») s'affichent sur la tuile.
+  const asTable = !!(source?.sheets.length && choice?.table);
+  const cols = asTable && choice ? tableColumns(rows, choice) : null;
+  const labelPos = cols && choice ? cols.idx.indexOf(choice.column) : -1;
   const tooMany = kept.length > MAX_ITEMS;
   const edit = (i: number, patch: Partial<Picked> & { skip?: boolean }) => setEdits((e) => ({ ...e, [i]: { ...e[i], ...patch } }));
   const pick = (patch: Partial<TableChoice>) => { setChoice((c) => (c ? { ...c, ...patch } : c)); setEdits({}); };
 
   function submit() {
     if (!kept.length || tooMany) return;
-    onAdd(kept.map((it) => ({ label: it.label.trim().slice(0, MAX_LABEL), is_done: it.done, is_blocking: it.blocking })));
+    onAdd(kept.map((it) => {
+      const label = it.label.trim().slice(0, MAX_LABEL);
+      // Libellé corrigé dans l'aperçu : la cellule de la colonne choisie suit.
+      const cells = it.cells && labelPos >= 0 ? it.cells.map((c, k) => (k === labelPos ? label : c)) : it.cells;
+      return { label, is_done: it.done, is_blocking: it.blocking, ...(asTable && cells ? { cells } : {}) };
+    }), cols ? cols.names : null);
   }
 
   return (
@@ -134,7 +143,17 @@ export function PasteList({ projectId, node, busy, onAdd, onClose, onError }: {
                 <input type="checkbox" checked={choice.header} onChange={(e) => pick({ header: e.target.checked })} />
                 {t("1re ligne = en-têtes")}
               </label>
+              {width > 1 && (
+                <label className="inline" title={t("Les colonnes s'affichent en tableau sur la tuile, avec une case par ligne")}>
+                  <input type="checkbox" checked={choice.table} onChange={(e) => pick({ table: e.target.checked })} />
+                  {t("Garder toutes les colonnes (tableau)")}
+                </label>
+              )}
             </div>
+          )}
+          {cols && cols.names.length > 0 && (
+            <p className="note">{t("Colonnes du tableau : {list}", { list: cols.names.join(" · ") })}
+              {node.checklist_columns?.length ? " " + t("(remplacent celles déjà sur la tâche)") : ""}</p>
           )}
           <p className="note" aria-live="polite">
             {t("Aperçu de {from} : {n} élément(s) à ajouter", { from, n: kept.length })}
@@ -148,6 +167,11 @@ export function PasteList({ projectId, node, busy, onAdd, onClose, onError }: {
                     aria-label={t("Retenir « {label} »", { label: it.label })} onChange={(e) => edit(i, { skip: !e.target.checked })} />
                   <input className="grow" value={it.label} maxLength={MAX_LABEL} disabled={it.skip}
                     aria-label={t("Libellé de la ligne {n}", { n: i + 1 })} onChange={(e) => edit(i, { label: e.target.value })} />
+                  {it.cells && asTable && (
+                    <span className="pcells" title={it.cells.join(" · ")}>
+                      {it.cells.filter((_, k) => k !== labelPos).join(" · ")}
+                    </span>
+                  )}
                   {it.heading && <em className="tag">{t("intertitre")}</em>}
                   {it.blocking && !it.skip && <em className="tag">{t("bloquant")}</em>}
                   {dup[i] && !it.skip && <em className="tag">{t("déjà là")}</em>}

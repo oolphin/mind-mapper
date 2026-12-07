@@ -66,8 +66,15 @@ def from_export(data: dict[str, Any], *, include_people: bool, include_addressin
             "x": n.get("x"),
             "y": n.get("y"),
             "assignees": n.get("assignees", []) if include_people else [],
+            **({"checklist_columns": n["checklist_columns"]} if n.get("checklist_columns") else {}),
             "checklist": [
-                {"label": c["label"], "is_blocking": c.get("is_blocking", False), "is_done": False, "done_at": None}
+                {
+                    "label": c["label"],
+                    "is_blocking": c.get("is_blocking", False),
+                    "is_done": False,
+                    "done_at": None,
+                    **({"cells": c["cells"]} if c.get("cells") else {}),
+                }
                 for c in n.get("checklist", [])
             ],
         }

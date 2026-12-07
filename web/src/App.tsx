@@ -2,10 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } from "./api";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
+import { Bell } from "./components/Bell";
 import { UndoToast } from "./components/UndoToast";
 import { setLang, t } from "./i18n";
 import { setModePref } from "./theme";
 import { Customize } from "./views/Customize";
+import { DayJ } from "./views/DayJ";
+import { NotifyAdmin } from "./views/NotifyAdmin";
+import { NotifySettings } from "./views/NotifySettings";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
@@ -20,7 +24,15 @@ import { Mfa } from "./views/Mfa";
 import { Server } from "./views/Server";
 import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
+type Tab = "carte" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "motdepasse";
+
+/** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
+function linkedProject(): Project | null {
+  const id = new URLSearchParams(location.search).get("projet");
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  history.replaceState(null, "", location.pathname);
+  return { id } as Project;
+}
 
 export function App() {
   const qc = useQueryClient();
@@ -34,8 +46,10 @@ export function App() {
   // Même chose pour la langue enregistrée sur le compte.
   useEffect(() => { if (me.data?.lang) setLang(me.data.lang); }, [me.data?.lang]);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
-  const [current, setCurrent] = useState<Project | null>(null);
+  const [current, setCurrent] = useState<Project | null>(linkedProject);
   const [tab, setTab] = useState<Tab>("carte");
+  const [dayj, setDayj] = useState(false);
+  const closeDayj = useCallback(() => setDayj(false), []);
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
   // Intervention qu'on vient de mettre à la corbeille : un bandeau propose de revenir en arrière.
   const [trashed, setTrashed] = useState<Project | null>(null);
@@ -93,6 +107,7 @@ export function App() {
             {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
             <span>{BRAND.name}</span>
           </div>
+          <Bell onOpenProject={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />
           <LangSwitch signedIn />
           <ModeSwitch signedIn />
           <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
@@ -113,6 +128,12 @@ export function App() {
               onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
               {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
             </select>
+          )}
+          {project && (
+            <button className="btn sm" title={t("Vue plein écran pour la nuit d'intervention : chrono, qui fait quoi, blocages")}
+              onClick={() => setDayj(true)}>
+              {t("Jour J")}
+            </button>
           )}
           {project?.can_edit && (
             <button className="btn ghost sm" title={t("Télécharger toute l'intervention pour la reprendre sur une autre installation")}
@@ -136,6 +157,7 @@ export function App() {
           {me.data.is_admin && tabBtn("comptes", "Comptes")}
           {me.data.is_admin && tabBtn("perso", "Personnalisation")}
           {me.data.is_admin && tabBtn("serveur", "Serveur")}
+          {me.data.is_admin && tabBtn("notifs", "Notifications")}
         </nav>
       </header>
       <main key={tab}>
@@ -163,13 +185,16 @@ export function App() {
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
+        {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
             {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
+            <NotifySettings />
           </div>
         )}
       </main>
+      {dayj && project && <DayJ projectId={project.id} onClose={closeDayj} />}
       {trashed && (
         <UndoToast message={t("« {title} » est dans la corbeille.", { title: trashed.title })}
           onUndo={() => undelete.mutate(trashed)} onClose={closeTrashed} seconds={15} />

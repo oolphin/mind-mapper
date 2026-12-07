@@ -56,6 +56,38 @@ L'historique dure le temps de la page. Si plusieurs personnes travaillent sur la
 
 **Délai de conservation.** Interventions et tâches supprimées restent dans la corbeille 30 jours, puis sont effacées automatiquement. L'administrateur change ce délai (de 1 à 365 jours) dans **Personnalisation > Corbeille**. Suppressions, restaurations et effacements sont inscrits au journal d'audit.
 
+## Le jour J
+
+<img src="captures/clair/jour-j.png" alt="Écran jour J : heure, temps écoulé, fin de fenêtre, point de non-retour, avancement, tâche bloquée en rouge et carte de chaque personne">
+
+Le bouton **Jour J**, en haut à droite, ouvre l'écran de la nuit d'intervention. Il occupe toute la fenêtre, reste sombre quel que soit le thème (on le regarde souvent dans une salle peu éclairée ou sur un écran projeté), et se relit tout seul toutes les cinq secondes. « Plein écran » le passe en vrai plein écran, Échap ou « Fermer » le referme.
+
+En haut, quatre compteurs : l'heure, le temps écoulé depuis le début de la fenêtre, le temps qui reste avant la fin, et le temps qui reste avant le point de non-retour. Ils passent à l'orange 30 minutes avant l'échéance et au rouge une fois qu'elle est dépassée. Les horaires se règlent avec le bouton « Horaires » (chef de projet ou administrateur) ; « Maintenant » met l'heure de début à l'heure actuelle quand on lance l'intervention. Tous les écrans affichent le même chrono, calé sur l'horloge du serveur.
+
+Dessous, la barre d'avancement (terminées, en cours, bloquées), puis une carte par personne : ses tâches en cours avec le temps passé dessus, et la prochaine tâche à démarrer. La prochaine tâche est celle qui ne dépend plus de rien, en commençant par l'échéance la plus proche ; si elle attend encore une étape, l'écran dit laquelle et le bouton « Démarrer » reste grisé. À droite, les dernières tâches terminées, avec l'heure.
+
+Les boutons agissent directement, sans passer par la carte : **Démarrer**, **Terminé**, **Bloqué** et **Débloquer**. « Bloqué » demande ce qui bloque, puis prévient les chefs de projet de l'intervention (et le responsable de la tâche) tout de suite. Les blocages s'affichent en haut de l'écran, en rouge, avec la raison, qui l'a signalé et depuis combien de temps. Un technicien peut agir sur toutes les tâches de l'intervention ; un lecteur voit l'écran sans les boutons. Changer l'état d'une tâche depuis la carte a le même effet : passer une tâche à « Bloqué » dans le panneau prévient aussi les chefs de projet.
+
+## Notifications
+
+<img src="captures/clair/notifications.png" alt="Cloche ouverte avec deux notifications : une tâche terminée et une tâche bloquée">
+
+Trois événements donnent lieu à une notification :
+
+- on vous affecte à une tâche (ou on vous en nomme responsable) ;
+- une tâche dont la vôtre dépend vient d'être terminée, avec ce qui reste à attendre ou « vous pouvez démarrer » ;
+- une tâche est signalée bloquée, pour les chefs de projet et le responsable de la tâche.
+
+Personne n'est prévenu de ce qu'il vient de faire lui-même. La **cloche**, en haut de l'écran, reçoit toujours les notifications, sans rien configurer et sans accès à Internet. Le chiffre rouge compte celles qui ne sont pas lues ; cliquer sur une notification ouvre l'intervention concernée. Les notifications de plus de 60 jours sont effacées.
+
+**Vos réglages.** Dans votre compte (clic sur votre nom), la rubrique **Notifications** permet de couper un événement et de choisir les canaux que l'administrateur a ouverts : le mail, à l'adresse de votre compte ; Teams, en collant l'adresse d'un webhook de canal (dans Teams : Flux de travail, « Publier dans un canal lorsqu'une requête webhook est reçue ») ; ou un webhook qui reçoit un JSON en POST, pour n8n, Node-RED, Mattermost ou tout autre outil. « Envoyer un essai » passe par chaque canal réglé et dit lequel a marché. Les intervenants sans accès à l'application reçoivent seulement le mail, si une adresse est connue.
+
+**Côté administrateur.** L'onglet **Notifications** ouvre les canaux. Tout est fermé à l'installation : l'application marche hors ligne avec la seule cloche. Pour le mail, indiquez le serveur SMTP, le port, le chiffrement (STARTTLS sur 587, TLS direct sur 465, ou aucun pour un relais interne), l'adresse d'expédition et, si besoin, un identifiant et un mot de passe. Le mot de passe n'est jamais réaffiché ; laisser le champ vide garde celui enregistré. « Envoyer un mail d'essai » teste la configuration avant de l'ouvrir à tout le monde. « Adresse de l'application » sert au lien des mails et des cartes Teams.
+
+Les webhooks et Teams ne peuvent pas viser le serveur lui-même (127.0.0.1, localhost, adresses link-local) : sinon n'importe quel compte pourrait faire appeler une adresse interne par le serveur. Les adresses du réseau privé (10.x, 172.16-31.x, 192.168.x) sont refusées aussi, sauf si l'administrateur coche « Autoriser les webhooks vers le réseau local », utile pour un n8n ou un Node-RED interne. Sans cette case, seules les adresses publiques en HTTPS passent. Les envois partent après la réponse à l'écran : un serveur mail lent ne fait jamais attendre un technicien. Un échec est écrit dans le journal du service (`journalctl -u mind-mapper`), sans le secret de l'adresse Teams.
+
+Pour que le mail et Teams partent, le serveur doit pouvoir joindre le serveur SMTP et Internet en sortie (ou un proxy, lu dans les variables `https_proxy` du service).
+
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/personnalisation.png"><img src="captures/clair/personnalisation.png" alt="Onglet Personnalisation"></picture>
 
 **Personnalisation.** L'onglet **Personnalisation** (administrateur) permet de changer le nom de l'application et son logo, le thème (voir plus bas), le nom et la couleur des quatre états de tâche, et la liste des types d'intervention avec leur carte de départ. Une carte de départ s'écrit en texte simple : une phase par ligne, ses tâches dessous précédées d'un tiret, une étoile en fin de ligne pour un point clé. Chaque rubrique peut revenir aux réglages d'origine. Les interventions existantes ne sont pas touchées quand on modifie ou supprime un type. Un type ajouté par une nouvelle version (comme « Segmentation réseau ») apparaît aussi dans une liste déjà personnalisée.

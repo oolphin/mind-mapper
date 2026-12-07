@@ -95,6 +95,16 @@ MESSAGES: dict[str, str] = {
     ),
     "Une tâche ne peut pas dépendre d'elle-même": "A task cannot depend on itself",
     "Ce lien existe déjà": "This link already exists",
+    # Jour J et notifications
+    "Cette tâche n'est pas bloquée": "This task is not blocked",
+    "La fin doit être après le début": "The end must be after the start",
+    "Adresse refusée : {reason}": "Address refused: {reason}",
+    "Pour activer le mail, indiquez le serveur et l'adresse d'expédition": "To turn on email, enter the server and the sender address",
+    "adresse locale refusée": "local address refused",
+    "adresse du réseau privé refusée (à autoriser par l'administrateur)": "private network address refused (an administrator can allow it)",
+    "HTTPS obligatoire": "HTTPS required",
+    "identifiants dans l'adresse refusés": "credentials in the address are not allowed",
+    "nom introuvable": "name not found",
     "Ce lien créerait une boucle de dépendances": "This link would create a dependency loop",
     "Lien introuvable": "Link not found",
     "Une personne existe déjà avec cette adresse : choisissez-la dans la liste": (

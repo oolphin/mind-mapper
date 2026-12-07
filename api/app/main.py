@@ -4,7 +4,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .i18n import Translate
 from .middleware import Protections
-from .routers import addressing, admin, auth, preferences, projects, security, server, settings, transfer, trash
+from .routers import (
+    addressing,
+    admin,
+    auth,
+    live,
+    notifications,
+    preferences,
+    projects,
+    security,
+    server,
+    settings,
+    transfer,
+    trash,
+)
 
 cfg = get_settings()
 app = FastAPI(
@@ -58,10 +71,13 @@ ROUTERS = (
     transfer.router,
     trash.router,
     projects.router,
+    live.router,
     addressing.router,
     settings.public,
     settings.router,
     preferences.router,
+    notifications.me,
+    notifications.admin,
 )
 for r in ROUTERS:
     app.include_router(r, prefix="/api")

@@ -50,6 +50,8 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
+| 🌙 **Le mode jour J** | Un écran pour la nuit d'intervention : l'heure, le temps écoulé, la fin de fenêtre et le point de non-retour en grand, l'avancement, la tâche en cours de chacun et la suivante. Un bouton « Bloqué » demande la raison et prévient le chef de projet tout de suite. |
+| 🔔 **Prévenu au bon moment** | Une notification quand on vous confie une tâche, quand celle dont vous dépendez est finie, ou quand une tâche bloque. Dans l'application d'office, et par mail, Teams ou webhook si l'administrateur les ouvre. Rien ne sort du serveur sans ça. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
 | 🌗 **Clair, sombre ou système** | Chacun choisit son mode d'un clic dans le bandeau, et le mode « système » bascule tout seul le soir. Les contrastes restent lisibles quelle que soit la couleur choisie. |
@@ -180,7 +182,7 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native en ligne et hors ligne.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, mode jour J, notifications (application, mail, Teams, webhook), check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native en ligne et hors ligne.
 
 Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

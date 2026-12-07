@@ -228,6 +228,40 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
   return data;
 }
 
+
+/** Tableau du jour J (GET /projects/{id}/live), relu toutes les quelques secondes. */
+export interface LiveTask {
+  id: string; title: string; kind: Kind; status: Status; phase: string | null; due_at: string | null; is_key_point: boolean;
+  started_at: string | null; finished_at: string | null; blocked_reason: string | null; blocked_by: string | null;
+  blocked_at: string | null; waiting_on: string[]; people: string[];
+}
+export interface LivePerson { user_id: string; display_name: string; current: LiveTask[]; next: LiveTask | null; done: number; total: number }
+export interface LiveWindow { window_start: string | null; window_end: string | null; rollback_deadline: string | null }
+export interface LiveBoard {
+  now: string;
+  project: LiveWindow & { id: string; code: string; title: string };
+  can_act: boolean; can_edit: boolean;
+  totals: Record<Status, number> & { total: number; percent: number };
+  people: LivePerson[]; blocked: LiveTask[]; unassigned: LiveTask[]; recent: LiveTask[];
+}
+export type LiveAction = "start" | "done" | "block" | "unblock" | "reopen";
+
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked";
+export interface AppNotification {
+  id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
+  project_code: string | null; node_id: string | null; created_at: string; read: boolean;
+}
+export interface NotifySettings {
+  email: boolean; teams_url: string | null; webhook_url: string | null; events: Record<NotifyEvent, boolean>;
+  address?: string | null;
+  available?: { email: boolean; teams: boolean; webhook: boolean; allow_private: boolean };
+}
+export interface NotifyTestResult { channel: "app" | "email" | "teams" | "webhook"; ok: boolean; error: string | null }
+export interface NotifyAdmin {
+  email: boolean; teams: boolean; webhook: boolean; allow_private: boolean; public_url: string;
+  smtp: { host: string; port: number; security: "starttls" | "ssl" | "none"; username: string; sender: string; has_password?: boolean; password?: string | null };
+}
+
 export const api = {
   exportProject: downloadExport,
   importProject,
@@ -295,6 +329,19 @@ export const api = {
   saveSettings: (body: Partial<Pick<AllSettings, Section>>) => call<AllSettings>("PUT", "/admin/settings", body),
   resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
+  live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
+  liveAction: (pid: string, nodeId: string, action: LiveAction, reason?: string) =>
+    call<LiveTask>("POST", `/projects/${pid}/nodes/${nodeId}/live`, { action, reason: reason || null }),
+  setWindow: (pid: string, body: Partial<LiveWindow>) => call<LiveWindow>("PUT", `/projects/${pid}/window`, body),
+  notifications: () => call<{ unread: number; items: AppNotification[] }>("GET", "/me/notifications"),
+  markRead: (ids: string[] = []) => call<void>("POST", "/me/notifications/read", { ids }),
+  clearNotifications: () => call<void>("DELETE", "/me/notifications"),
+  notifySettings: () => call<NotifySettings>("GET", "/me/notification-settings"),
+  saveNotifySettings: (body: NotifySettings) => call<NotifySettings>("PUT", "/me/notification-settings", body),
+  testNotify: () => call<NotifyTestResult[]>("POST", "/me/notification-settings/test"),
+  notifyAdmin: () => call<NotifyAdmin>("GET", "/admin/notifications"),
+  saveNotifyAdmin: (body: NotifyAdmin) => call<NotifyAdmin>("PUT", "/admin/notifications", body),
+  testMail: (to: string) => call<NotifyTestResult>("POST", "/admin/notifications/test", { to }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
     call<Member[]>("PUT", `/projects/${pid}/members`, { user_id, role }),

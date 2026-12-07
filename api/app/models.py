@@ -432,6 +432,50 @@ class Report(Timestamped, Base):
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class NodeLive(Base):
+    """Suivi du jour J d'une tâche : début et fin réels, blocage signalé et sa raison.
+
+    Gardé à part de plan_node : la carte reste la même, et ces horodatages ne servent qu'au
+    suivi en direct, aux notifications et, plus tard, au rapport.
+    """
+
+    __tablename__ = "node_live"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blocked_reason: Mapped[str | None] = mapped_column(Text)
+    blocked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Notification(Base):
+    """Notification affichée dans l'application (la cloche). Toujours créée, même sans canal externe."""
+
+    __tablename__ = "notification"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    node_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # assigned, dependency_done, blocked, test
+    event: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotifyPref(Base):
+    """Réglages de notification d'une personne : canaux voulus et événements suivis."""
+
+    __tablename__ = "notify_pref"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[bool] = mapped_column(Boolean, default=True)
+    teams_url: Mapped[str | None] = mapped_column(String(1000))
+    webhook_url: Mapped[str | None] = mapped_column(String(1000))
+    # {"assigned": true, "dependency_done": true, "blocked": true}
+    events: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class AppSetting(Base):
     """Personnalisation de l'application (nom, couleurs, statuts, types d'intervention)."""
 

@@ -24,6 +24,11 @@ import { fmtDuration } from "../duration";
 import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute";
 import { placeAll } from "../layout";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
+import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
+import { BoardView } from "./work/BoardView";
+import { CalendarView } from "./work/CalendarView";
+import { ListView } from "./work/ListView";
+import { FilterBar, useStored, ViewSwitch } from "./work/shared";
 
 const W = 220, WIDE = 300, H = 62;
 const PERSON = "application/x-mind-mapper-person";
@@ -261,7 +266,11 @@ const errorText = (e: Error) =>
   e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas de modifier la carte.")
     : e instanceof ApiError && e.status === 409 ? t("La carte a été modifiée entre-temps, elle est rechargée.") : e.message;
 
-function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
+function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: string; canEdit: boolean; canCheck?: boolean; onChrono?: () => void }) {
+  // Vue choisie (carte, liste, tableau, calendrier) : toutes lisent les mêmes tâches.
+  const [view, setView] = useStored<WorkView>("mm.vue", "carte", isWorkView);
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  useEffect(() => setFilter(NO_FILTER), [projectId]);
   // Le statut se change avec le droit de suivre l'avancement : le technicien le peut, le lecteur non.
   const canStatus = canEdit || canCheck;
   const qc = useQueryClient();
@@ -692,6 +701,8 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   const tip = (text: string, keys?: string) => (keys ? `${text} (${keys})` : text);
   const tools = (
     <div className="mapbar" role="toolbar" aria-label={t("Outils de la carte")}>
+      <ViewSwitch view={view} onView={(v) => { setView(v); setTodoOpen(false); setPop(null); }} onChrono={onChrono} />
+      <span className="tsep" aria-hidden="true" />
       {data.length > 0 && (
         <button className={`progchip${todoOpen ? " on" : ""}${hot ? " hot" : ""}`} aria-expanded={todoOpen}
           aria-label={`${t("Avancement de l'intervention : {pct} %", { pct: total.pct })}. ${summary}. ${t("À faire par intervenant")}`}
@@ -706,6 +717,11 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
       <span className="tsep" aria-hidden="true" />
       <UndoRedo history={history} onRun={run} />
       <span className="tsep" aria-hidden="true" />
+      {view !== "carte" && (
+        <FilterBar filter={filter} onChange={setFilter} meId={me.data?.id}
+          people={people.map((p) => ({ id: p.id, name: p.display_name }))} />
+      )}
+      {view === "carte" && <>
       <button className={`btn ghost small tb${showCrit ? " on" : ""}`} aria-pressed={showCrit} onClick={() => setShowCrit((v) => !v)}
         aria-label={t("Chemin critique")}
         title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
@@ -767,6 +783,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
           {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans personne")}</option>}
         </select>
       )}
+      </>}
       {canEdit && (
         <button className={`btn ghost small tb${trashOpen ? " on" : ""}`} aria-expanded={trashOpen} aria-label={t("Corbeille")}
           onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); setPop(null); }}
@@ -796,7 +813,27 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   const current = data.find((n) => n.id === selected) ?? null;
   const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
   return (
-    <Workspace tools={tools} map={
+    <Workspace tools={tools} map={view !== "carte" ? (
+      <div className="workwrap">
+        {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
+        {view === "liste" && (
+          <ListView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
+            canEdit={canEdit} canStatus={canStatus} onStatus={onStatus}
+            onAdd={(parent, title) => actions.create({ parent_id: parent, kind: parent ? "tache" : "phase", title }).then(ok, fail)} />
+        )}
+        {view === "tableau" && (
+          <BoardView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} people={people.map((p) => p.id)}
+            selected={selected} onSelect={setSelected} canEdit={canEdit} canStatus={canStatus} onStatus={onStatus} onError={fail} />
+        )}
+        {view === "calendrier" && (
+          <CalendarView projectId={projectId} data={data} filter={filter} selected={selected} onSelect={setSelected} canEdit={canEdit}
+            onDate={(id, due) => { const n = byId.get(id); if (n) actions.patch(n, { due_at: due }).then(ok, fail); }} />
+        )}
+        {trashOpen && canEdit && <MapTrash projectId={projectId} actions={actions} onClose={() => setTrashOpen(false)} onMessage={setMessage} />}
+        {notice && <UndoToast message={notice.message} onClose={closeNotice}
+          onUndo={() => { if (history.nextUndo === notice.step) void run("undo"); }} />}
+      </div>
+    ) : (
       <div className="card map">
         <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
@@ -836,7 +873,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
           </div>
         )}
       </div>
-    } panel={
+    )} panel={
       current ? <NodePanel projectId={projectId} node={current} all={data} progress={prog.get(current.id)} onSelect={setSelected} canEdit={canEdit} canCheck={canCheck} onError={fail} />
         : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
@@ -863,6 +900,6 @@ function UndoRedo({ history, onRun }: { history: History; onRun: (how: "undo" | 
   );
 }
 
-export function MindMap(props: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
+export function MindMap(props: { projectId: string; canEdit: boolean; canCheck?: boolean; onChrono?: () => void }) {
   return <ReactFlowProvider><Map_ {...props} /></ReactFlowProvider>;
 }

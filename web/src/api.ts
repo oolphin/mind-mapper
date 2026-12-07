@@ -84,6 +84,14 @@ export interface PlanNode {
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
 }
+/** Réglages partagés du tableau : limite de tâches par colonne de statut. */
+export interface BoardSettings { wip: Partial<Record<Status, number | null>> }
+/** Une tâche confiée à l'utilisateur connecté, avec son intervention. */
+export interface MyTask {
+  id: string; project_id: string; project_code: string; project_title: string; title: string; kind: Kind; status: Status;
+  due_at: string | null; start_at: string | null; is_key_point: boolean; version: number; path: string[];
+  items_done: number; items_total: number; is_lead: boolean; can_status: boolean;
+}
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
   | "rollback_plan" | "rollback_min" | "is_no_return">> & {
   user_id?: string | null; team_id?: string | null;
@@ -496,6 +504,9 @@ export const api = {
   nodes: (pid: string) => call<PlanNode[]>("GET", `/projects/${pid}/nodes`),
   addNode: (pid: string, body: { parent_id: string | null; kind: Kind; title: string }) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes`, body),
+  board: (pid: string) => call<BoardSettings>("GET", `/projects/${pid}/board`),
+  saveBoard: (pid: string, body: BoardSettings) => call<BoardSettings>("PUT", `/projects/${pid}/board`, body),
+  myTasks: () => call<MyTask[]>("GET", "/me/tasks"),
   patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>
     call<PlanNode>("PATCH", `/projects/${pid}/nodes/${id}`, body),
   addAssignee: (pid: string, nodeId: string, userId: string, is_lead?: boolean) =>

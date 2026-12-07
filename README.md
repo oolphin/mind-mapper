@@ -53,6 +53,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | ⚡ **Des cases qui se cochent seules** | Après un re-IP, un ping, un port TCP, une page web ou un enregistrement DNS vérifie le point de check-list et le coche au vert. Les tests partent du serveur, limités aux réseaux du plan d'adressage, et sont tous inscrits au journal. |
 | ⌨️ **Ctrl+K pour aller vite** | Une palette de commandes retrouve une tâche, un onglet ou une intervention en quelques lettres. Et quand une phase atteint 100 %, la carte le fête discrètement. |
 | 🕒 **Chronologie et retour arrière** | Un Gantt calculé à partir des dépendances de la carte : durées, fenêtre d'intervention, chemin critique en rouge, tâches en retard sur leur échéance. Chaque tâche a son étape de retour arrière, et le point de non-retour se voit sur la carte comme dans le Gantt. Le plan de retour arrière se lit dans l'ordre où il faut le dérouler, avec l'heure limite pour décider. |
+| 🗂️ **Carte, liste, tableau ou calendrier** | Le même plan se lit en mind map, en liste par phase, en tableau par statut (on glisse une carte pour la faire avancer, avec une limite de tâches par colonne et des couloirs par personne ou par phase) ou en calendrier, où l'on glisse une tâche sur un autre jour. Rien n'est recopié d'une vue à l'autre, et Ctrl+Z marche partout. L'onglet « Mes tâches » réunit ce qui vous est confié dans toutes vos interventions, rangé par date. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌙 **Le mode jour J** | Un écran pour la nuit d'intervention : l'heure, le temps écoulé, la fin de fenêtre et le point de non-retour en grand, l'avancement, la tâche en cours de chacun et la suivante. Un bouton « Bloqué » demande la raison et prévient le chef de projet tout de suite. |
 | 🔔 **Prévenu au bon moment** | Une notification quand on vous confie une tâche, quand celle dont vous dépendez est finie, ou quand une tâche bloque. Dans l'application d'office, et par mail, Teams ou webhook si l'administrateur les ouvre. Rien ne sort du serveur sans ça. |
@@ -94,6 +95,10 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 **La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. En dessous, le plan de retour arrière à dérouler si on renonce.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Chronologie de la nuit de bascule avec chemin critique, point de non-retour et plan de retour arrière" width="100%"></picture>
+
+**Le même plan en tableau.** Une colonne par statut, un couloir par personne : on glisse une carte d'une colonne à l'autre pour la faire avancer, et la carte suit. La liste par phase, le calendrier et l'onglet « Mes tâches » lisent les mêmes données.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Tableau des tâches par statut, avec un couloir par personne" width="100%"></picture>
 
 <table>
   <tr>

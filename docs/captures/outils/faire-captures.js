@@ -78,7 +78,24 @@ async function zoomOn(p, t, steps) {
     await tile(p, 'Préconfig').locator('.grow').click();
     await tile(p, 'Nuit de bascule').locator('.grow').click(); await p.waitForTimeout(300);
 
-    // 3 quater. Annuler et corbeille de la carte, sur l'intervention wifi
+    // 3 quater. Les autres vues du même plan : liste, tableau par personne, calendrier, puis Mes tâches
+    await p.click('.viewswitch [aria-label="Liste"]'); await p.waitForTimeout(900);
+    await p.locator('.tasklist .rowtitle:has-text("Préconfig. switchs cœur")').click(); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'vue-liste.png' });
+    await p.click('.viewswitch [aria-label="Tableau"]'); await p.waitForTimeout(700);
+    await p.selectOption('.lanesel select', 'personne'); await p.waitForTimeout(700);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(700);
+    await p.screenshot({ path: OUT + 'vue-tableau.png' });
+    await p.selectOption('.lanesel select', 'aucun');
+    await p.click('.viewswitch [aria-label="Calendrier"]'); await p.waitForTimeout(900);
+    await p.screenshot({ path: OUT + 'vue-calendrier.png' });
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
+    await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
+    await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'mes-taches.png' });
+    await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1200);
+
+    // 3 quinquies. Annuler et corbeille de la carte, sur l'intervention wifi
     await p.selectOption('select[aria-label=Intervention]', { label: "BDX-WIFI · Wifi de l'entrepôt de Bordeaux" });
     await p.waitForTimeout(1500);
     p.once('dialog', (d) => d.accept());

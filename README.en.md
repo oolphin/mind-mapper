@@ -52,6 +52,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | ⚡ **Boxes that tick themselves** | After a re-IP, a ping, a TCP port, a web page or a DNS record checks the checklist item and ticks it once green. Checks run from the server, limited to the addressing plan's networks, and every run goes to the audit log. |
 | ⌨️ **Ctrl+K to move fast** | A command palette finds a task, a tab or an intervention in a few keystrokes. And when a phase reaches 100%, the map celebrates, quietly. |
 | 🕒 **Timeline and rollback** | A Gantt chart built from the dependencies on the map: durations, intervention window, critical path in red, tasks running past their due date. Every task has its rollback step, and the point of no return shows on the map as well as in the Gantt. The rollback plan reads in the order you run it, with the latest time to decide. |
+| 🗂️ **Map, list, board or calendar** | The same plan reads as a mind map, a list grouped by phase, a board by status (drag a card to move it forward, with a per-column task limit and swimlanes by person or by phase) or a calendar where you drag a task onto another day. Nothing is copied from one view to another, and Ctrl+Z works everywhere. The “My tasks” tab gathers everything assigned to you across all your interventions, sorted by date. |
 | 👥 **Several people per task** | Drag people's badges onto tiles, a star marks the task lead. The cabling contractor can be on the map without having an account. |
 | 🌙 **D-Day mode** | A screen for the night of the intervention: the time, time elapsed, end of window and point of no return in large print, progress, what each person is working on and what comes next. A "Blocked" button asks for the reason and tells the project lead straight away. |
 | 🔔 **Told at the right time** | A notification when a task is assigned to you, when the one you depend on is done, or when a task gets blocked. In the app out of the box, and by email, Teams or webhook once the administrator opens them. Nothing leaves the server otherwise. |
@@ -93,6 +94,10 @@ All screenshots come from the demo data set that ships with the code. Companies,
 **Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Below, the rollback plan to run if you call it off.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Timeline of the cut-over night with critical path, point of no return and rollback plan" width="100%"></picture>
+
+**The same plan as a board.** One column per status, one swimlane per person: drag a card from one column to the next to move it forward, and the map follows. The list by phase, the calendar and the “My tasks” tab read the same data.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Task board by status, with one swimlane per person" width="100%"></picture>
 
 <table>
   <tr>

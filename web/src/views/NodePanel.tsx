@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
-import { api, ApiError, CHECKLIST_TEMPLATES, type ChecklistItem, type NodeChanges, type PlanNode, type Status, STATUS_LABEL } from "../api";
-import { t } from "../i18n";
+import { type FormEvent, useEffect, useState } from "react";
+import {
+  api, ApiError, CHECKLIST_TEMPLATES, CHECKS, type CheckConfig, type CheckKind, type ChecklistItem, type CheckResult,
+  type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
+} from "../api";
+import { fmtDateTime, t } from "../i18n";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
@@ -11,11 +14,110 @@ function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
 }
 
-function Checklist({ node, canEdit, onError, actions }: {
-  node: PlanNode; canEdit: boolean; onError: (e: Error) => void; actions: MapActions;
+const KIND_NAME: Record<CheckKind, string> = {
+  get ping() { return t("Ping"); },
+  get tcp() { return t("Port TCP"); },
+  get http() { return t("Page web"); },
+  get dns() { return t("DNS"); },
+};
+
+/** Libellé court de la vérification : « Ping 10.69.20.5 », « Port TCP 10.69.20.5:22 »… */
+function checkSummary(c: CheckConfig): string {
+  const where = c.kind === "tcp" ? `${c.target}:${c.port}` : c.target;
+  return `${KIND_NAME[c.kind]} ${where}${c.expect ? ` → ${c.expect}` : ""}`;
+}
+
+/** Réglage de la vérification d'un élément, avec un bouton pour la tester avant de l'enregistrer. */
+function CheckForm({ projectId, item, canTry, onSave, onRemove, onClose, busy }: {
+  projectId: string; item: ChecklistItem; canTry: boolean; busy: boolean;
+  onSave: (c: CheckConfig) => void; onRemove: () => void; onClose: () => void;
 }) {
+  const [kind, setKind] = useState<CheckKind>(item.check?.kind ?? "ping");
+  const [target, setTarget] = useState(item.check?.target ?? "");
+  const [port, setPort] = useState(item.check?.port ? String(item.check.port) : "");
+  const [expect, setExpect] = useState(item.check?.expect ?? "");
+  const [tried, setTried] = useState<CheckResult | null>(null);
+  // Équipements du plan d'adressage, proposés comme cibles
+  const mappings = useQuery({ queryKey: ["mappings", projectId], queryFn: () => api.mappings(projectId) });
+  const config = (): CheckConfig => ({
+    kind, target: target.trim(), port: kind === "tcp" && port ? Number(port) : null,
+    expect: (kind === "http" || kind === "dns") && expect.trim() ? expect.trim() : null,
+  });
+  const test = useMutation({
+    mutationFn: () => api.tryCheck(projectId, config()),
+    onSuccess: setTried,
+    onError: (e: Error) => setTried({ ok: false, detail: e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message, ms: null, address: null }),
+  });
+  const listId = `cibles-${item.id}`;
+  const ready = target.trim() && (kind !== "tcp" || Number(port) > 0);
+  return (
+    <form className="subform checkform" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(config()); }}>
+      <strong>{t("Vérification automatique")}</strong>
+      <div className="row">
+        <select aria-label={t("Type de vérification")} value={kind} onChange={(e) => { setKind(e.target.value as CheckKind); setTried(null); }}>
+          {(Object.keys(KIND_NAME) as CheckKind[]).map((k) => <option key={k} value={k}>{KIND_NAME[k]}</option>)}
+        </select>
+        <input className="grow" list={listId} required maxLength={253} value={target} onChange={(e) => setTarget(e.target.value)}
+          aria-label={t("Cible")}
+          placeholder={kind === "http" ? "https://intranet.lan/" : kind === "dns" ? "srv-fichiers.lan" : "10.69.20.5"} />
+        <datalist id={listId}>
+          {(mappings.data ?? []).flatMap((m) => [
+            <option key={m.id + "n"} value={m.new_ip}>{t("{host} (nouvelle adresse)", { host: m.hostname })}</option>,
+            <option key={m.id + "h"} value={m.hostname}>{m.new_ip}</option>,
+          ])}
+        </datalist>
+      </div>
+      {kind === "tcp" && (
+        <label>{t("Port")}<input type="number" min={1} max={65535} required value={port} onChange={(e) => setPort(e.target.value)} placeholder="22" /></label>
+      )}
+      {kind === "http" && (
+        <label>{t("Codes attendus (facultatif)")}<input maxLength={20} value={expect} onChange={(e) => setExpect(e.target.value)} placeholder="200-399" /></label>
+      )}
+      {kind === "dns" && (
+        <label>{t("Adresse attendue (facultatif)")}<input maxLength={45} value={expect} onChange={(e) => setExpect(e.target.value)} placeholder="10.69.20.5" /></label>
+      )}
+      <p className="note">
+        {kind === "dns" ? t("Le nom est résolu par le DNS du serveur ; la case se coche si la réponse contient l'adresse attendue.")
+          : t("La cible doit être dans un réseau du plan d'adressage de l'intervention, ou dans un réseau ajouté par l'administrateur. La case se coche quand la vérification passe au vert.")}
+      </p>
+      {tried && <p className={`checkres ${tried.ok ? "ok" : "ko"}`} role="status">{tried.ok ? "● " : "○ "}{tried.detail}</p>}
+      <div className="row">
+        <button className="btn sm" disabled={!ready || busy}>{t("Enregistrer")}</button>
+        {canTry && <button type="button" className="btn ghost sm" disabled={!ready || test.isPending} onClick={() => test.mutate()}>
+          {test.isPending ? t("Test…") : t("Tester")}
+        </button>}
+        {item.check && <button type="button" className="btn ghost sm danger-ghost" disabled={busy} onClick={onRemove}>{t("Retirer")}</button>}
+        <button type="button" className="link" onClick={onClose}>{t("Fermer")}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Pastille du dernier résultat : un clic relance la vérification. */
+function CheckDot({ item, canRun, running, onRun }: { item: ChecklistItem; canRun: boolean; running: boolean; onRun: () => void }) {
+  const c = item.check;
+  if (!c) return null;
+  const state = running ? "run" : c.ok === true ? "ok" : c.ok === false ? "ko" : "none";
+  const last = c.at ? t("{detail} ({when})", { detail: c.detail ?? "", when: fmtDateTime(c.at, { dateStyle: "short", timeStyle: "short" }) })
+    : t("Pas encore lancée");
+  const title = `${checkSummary(c)}\n${last}${canRun ? "\n" + t("Cliquer pour relancer") : ""}`;
+  return (
+    <button className={`ckdot ${state}`} title={title} disabled={!canRun || running} onClick={onRun}
+      aria-label={t("Vérification : {what}. {last}", { what: checkSummary(c), last })}>
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
+function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
+  projectId: string; node: PlanNode; canEdit: boolean; canCheck: boolean; onError: (e: Error) => void; actions: MapActions;
+}) {
+  const qc = useQueryClient();
   const [label, setLabel] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
+  const [watching, setWatching] = useState(false);
+  const fresh = (n: PlanNode) => qc.setQueryData<PlanNode[]>(["nodes", projectId], (all) => all?.map((x) => (x.id === n.id ? n : x)));
   const items = node.checklist;
   const item = (id: string) => items.find((c) => c.id === id) as ChecklistItem;
   const toggle = useMutation({ mutationFn: ({ id, done }: { id: string; done: boolean }) => actions.toggleItem(node, item(id), done), onError });
@@ -25,6 +127,22 @@ function Checklist({ node, canEdit, onError, actions }: {
     onSuccess: () => setEditing(null), onError,
   });
   const drop = useMutation({ mutationFn: (id: string) => actions.deleteItem(node, item(id)), onError });
+  const setCheck = useMutation({
+    mutationFn: ({ id, config }: { id: string; config: CheckConfig | null }) => actions.setCheck(node, item(id), config),
+    onSuccess: () => setConfiguring(null), onError,
+  });
+  const runOne = useMutation({ mutationFn: (id: string) => api.runCheck(projectId, id), onSuccess: fresh, onError });
+  const runAll = useMutation({ mutationFn: () => api.runNodeChecks(projectId, node.id), onSuccess: fresh, onError: (e: Error) => { setWatching(false); onError(e); } });
+  const withCheck = items.filter((c) => c.check);
+  const pending = withCheck.filter((c) => !(c.is_done && c.check?.ok));
+  // Surveillance : relance toutes les 30 s ce qui n'est pas encore au vert, et s'arrête seule.
+  useEffect(() => {
+    if (!watching) return;
+    if (pending.length === 0) { setWatching(false); return; }
+    const id = window.setInterval(() => { if (!runAll.isPending) runAll.mutate(); }, 30_000);
+    return () => window.clearInterval(id);
+  }, [watching, pending.length, runAll]);
+  useEffect(() => setWatching(false), [node.id]);
   const order = useMutation({ mutationFn: (ids: string[]) => actions.reorderItems(node, ids), onError });
   const tpl = useMutation({
     mutationFn: (key: string) => actions.applyTemplate(node, key, CHECKLIST_TEMPLATES.find((c) => c.key === key)?.label ?? key),
@@ -48,12 +166,27 @@ function Checklist({ node, canEdit, onError, actions }: {
         <strong>{t("Check-list")}</strong>
         {items.length > 0 && <span className="note">{t("{done}/{total} faits", { done, total: items.length })}</span>}
       </div>
+      {CHECKS.enabled && canCheck && withCheck.length > 0 && (
+        <div className="row checkbar">
+          <button className="btn ghost sm" disabled={runAll.isPending || pending.length === 0} onClick={() => runAll.mutate()}
+            title={t("Lance les vérifications qui ne sont pas encore au vert")}>
+            {runAll.isPending ? t("Vérification…") : t("Vérifier ({n})", { n: pending.length })}
+          </button>
+          <label className="inline" title={t("Relance toutes les 30 secondes tant qu'une vérification reste rouge")}>
+            <input type="checkbox" checked={watching} disabled={pending.length === 0}
+              onChange={(e) => { setWatching(e.target.checked); if (e.target.checked && !runAll.isPending) runAll.mutate(); }} />
+            {t("Surveiller")}
+          </label>
+        </div>
+      )}
       {items.length === 0 && <p className="note">{t("Aucun élément.")}{canEdit ? " " + t("Ajoutez-en ci-dessous ou partez d'un modèle.") : ""}</p>}
       <ul>
         {items.map((c, i) => (
           <li key={c.id} className={c.is_done ? "done" : undefined}>
             <input type="checkbox" checked={c.is_done} aria-label={c.label}
               onChange={(e) => toggle.mutate({ id: c.id, done: e.target.checked })} />
+            <CheckDot item={c} canRun={CHECKS.enabled && canCheck} running={runOne.isPending && runOne.variables === c.id || runAll.isPending}
+              onRun={() => runOne.mutate(c.id)} />
             {editing === c.id ? (
               <input className="grow" autoFocus defaultValue={c.label} maxLength={300}
                 onKeyDown={(e) => { if (e.key === "Escape") setEditing(null); if (e.key === "Enter") e.currentTarget.blur(); }}
@@ -69,6 +202,11 @@ function Checklist({ node, canEdit, onError, actions }: {
             {canEdit && editing !== c.id && (
               <span className="tools">
                 <button title={t("Renommer")} aria-label={t("Renommer {label}", { label: c.label })} onClick={() => setEditing(c.id)}>✎</button>
+                {CHECKS.enabled && (
+                  <button title={c.check ? t("Vérification : {what}", { what: checkSummary(c.check) }) : t("Ajouter une vérification automatique (ping, port, page web, DNS)")}
+                    aria-label={t("Vérification automatique de {label}", { label: c.label })} aria-expanded={configuring === c.id}
+                    className={c.check ? "on" : undefined} onClick={() => setConfiguring(configuring === c.id ? null : c.id)}>⚡</button>
+                )}
                 <button title={c.is_blocking ? t("Ne plus bloquer") : t("Rendre bloquant : la tâche ne doit pas être close sans lui")}
                   aria-pressed={c.is_blocking} className={c.is_blocking ? "on" : undefined}
                   onClick={() => edit.mutate({ id: c.id, body: { is_blocking: !c.is_blocking } })}>!</button>
@@ -76,6 +214,12 @@ function Checklist({ node, canEdit, onError, actions }: {
                 <button title={t("Descendre")} aria-label={t("Descendre {label}", { label: c.label })} disabled={i === items.length - 1} onClick={() => move(c, 1)}>↓</button>
                 <button title={t("Supprimer (Ctrl+Z pour annuler)")} aria-label={t("Supprimer {label}", { label: c.label })} onClick={() => drop.mutate(c.id)}>×</button>
               </span>
+            )}
+            {configuring === c.id && canEdit && (
+              <CheckForm projectId={projectId} item={c} canTry={canCheck} busy={setCheck.isPending}
+                onSave={(config) => setCheck.mutate({ id: c.id, config })}
+                onRemove={() => setCheck.mutate({ id: c.id, config: null })}
+                onClose={() => setConfiguring(null)} />
             )}
           </li>
         ))}
@@ -162,8 +306,8 @@ function Planning({ node, canEdit, onSave }: { node: PlanNode; canEdit: boolean;
   );
 }
 
-export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, onError: report }: {
-  projectId: string; node: PlanNode; all: PlanNode[]; progress?: Progress; onSelect: (id: string | null) => void; canEdit: boolean;
+export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, canCheck = false, onError: report }: {
+  projectId: string; node: PlanNode; all: PlanNode[]; progress?: Progress; onSelect: (id: string | null) => void; canEdit: boolean; canCheck?: boolean;
   onError?: (e: Error) => void;
 }) {
   const qc = useQueryClient();
@@ -307,7 +451,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, o
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
       <Planning node={node} canEdit={canEdit} onSave={(body) => patch.mutate(body)} />
-      <Checklist node={node} canEdit={canEdit} onError={onError} actions={actions} />
+      <Checklist projectId={projectId} node={node} canEdit={canEdit} canCheck={canCheck} onError={onError} actions={actions} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>

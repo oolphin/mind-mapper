@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from "react";
-import { api, ApiError, type Mapping, type MappingInput, type Plan, type PlanInput } from "../api";
+import { api, ApiError, CHECKS, type CheckResult, type Mapping, type MappingInput, type Plan, type PlanInput } from "../api";
 import { t } from "../i18n";
 
 const IP_STATUS: Record<Mapping["status"], string> = {
@@ -116,7 +116,7 @@ function CsvImport({ projectId, onDone }: { projectId: string; onDone: (rows: Ma
   );
 }
 
-export function Addressing({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+export function Addressing({ projectId, canEdit, canCheck = false }: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
   const qc = useQueryClient();
   const key = ["mappings", projectId], pkey = ["plans", projectId];
   const { data = [], isPending, error } = useQuery({ queryKey: key, queryFn: () => api.mappings(projectId) });
@@ -124,6 +124,19 @@ export function Addressing({ projectId, canEdit }: { projectId: string; canEdit:
   const plans = plansQ.data ?? [];
   const [planEdit, setPlanEdit] = useState<string | "new" | null>(null);
   const [rowEdit, setRowEdit] = useState<string | "new" | null>(null);
+  // Dernier ping de chaque équipement, lancé depuis ce tableau (rien n'est enregistré)
+  const [pings, setPings] = useState<Record<string, CheckResult | "run">>({});
+  const pingable = canCheck && CHECKS.enabled;
+  async function ping(m: Mapping) {
+    setPings((p) => ({ ...p, [m.id]: "run" }));
+    let res: CheckResult;
+    try {
+      res = await api.tryCheck(projectId, { kind: "ping", target: m.new_ip });
+    } catch (e) {
+      res = { ok: false, detail: e instanceof ApiError ? (e.problems[0] ?? e.message) : (e as Error).message, ms: null, address: null };
+    }
+    setPings((p) => ({ ...p, [m.id]: res }));
+  }
   const [importing, setImporting] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
 
@@ -233,7 +246,17 @@ export function Addressing({ projectId, canEdit }: { projectId: string; canEdit:
               ) : (
                 <tr key={m.id}>
                   <td className="mono">{m.hostname}<div className="note">{ASSET_KIND[m.kind] ? t(ASSET_KIND[m.kind]) : m.kind}</div></td><td>{m.subnet}</td>
-                  <td className="mono">{m.old_ip || "–"}</td><td className="mono">{m.new_ip}</td>
+                  <td className="mono">{m.old_ip || "–"}</td>
+                  <td className="mono">
+                    {m.new_ip}
+                    {pingable && (
+                      <button className="linkish pingbtn" disabled={pings[m.id] === "run"} onClick={() => void ping(m)}
+                        title={t("Envoyer un ping à la nouvelle adresse depuis le serveur")}>{pings[m.id] === "run" ? "…" : t("ping")}</button>
+                    )}
+                    {pings[m.id] && pings[m.id] !== "run" && (
+                      <div className={`checkres small ${(pings[m.id] as CheckResult).ok ? "ok" : "ko"}`} role="status">{(pings[m.id] as CheckResult).detail}</div>
+                    )}
+                  </td>
                   <td>{m.issues.length ? <span className="err">{m.issues.join(" ; ")}</span> : <span className="ok">{t("Conforme")}</span>}</td>
                   <td>
                     <select aria-label={t("Statut de {name}", { name: m.hostname })} value={m.status}

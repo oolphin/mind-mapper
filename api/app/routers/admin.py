@@ -10,7 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, bruteforce
 from ..db import get_db
 from ..deps import client_ip, current_user, require_admin
-from ..models import Assignment, NodeAssignee, ProjectMember, TeamMember, User, UserSession
+from ..models import (
+    Assignment,
+    NodeAssignee,
+    Notification,
+    NotifyPref,
+    ProjectMember,
+    TeamMember,
+    User,
+    UserSession,
+)
 from ..schemas import DirectoryEntry, GrantAccess, UserCreate, UserOut, UserPatch, UserWithPassword
 from ..security import hash_password, temporary_password
 
@@ -223,6 +232,9 @@ async def delete_user(
     await db.execute(delete(TeamMember).where(TeamMember.user_id == user.id))
     await db.execute(delete(Assignment).where(Assignment.user_id == user.id))
     await db.execute(delete(NodeAssignee).where(NodeAssignee.user_id == user.id))
+    # Réglages et notifications : le compte n'en recevra plus, et ses adresses de webhook disparaissent.
+    await db.execute(delete(NotifyPref).where(NotifyPref.user_id == user.id))
+    await db.execute(delete(Notification).where(Notification.user_id == user.id))
     user.email = None
     user.display_name = "Compte supprimé"
     user.password_hash = None

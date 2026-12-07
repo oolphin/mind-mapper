@@ -61,9 +61,14 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 };
 export interface Project {
   id: string; code: string; title: string; kind: ProjectKind; status: Status; window_start: string | null;
-  can_edit: boolean;
+  can_edit: boolean; can_check?: boolean;
 }
-export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean }
+export type CheckKind = "ping" | "tcp" | "http" | "dns";
+/** Réglage d'une vérification automatique (port pour tcp, expect = IP attendue en dns, code(s) en http). */
+export interface CheckConfig { kind: CheckKind; target: string; port?: number | null; expect?: string | null }
+export interface CheckState extends CheckConfig { ok: boolean | null; at: string | null; detail: string | null }
+export interface CheckResult { ok: boolean; detail: string; ms: number | null; address: string | null }
+export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean; check?: CheckState | null }
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
@@ -260,6 +265,40 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
   return data;
 }
 
+
+/** Tableau du jour J (GET /projects/{id}/live), relu toutes les quelques secondes. */
+export interface LiveTask {
+  id: string; title: string; kind: Kind; status: Status; phase: string | null; due_at: string | null; is_key_point: boolean;
+  started_at: string | null; finished_at: string | null; blocked_reason: string | null; blocked_by: string | null;
+  blocked_at: string | null; waiting_on: string[]; people: string[];
+}
+export interface LivePerson { user_id: string; display_name: string; current: LiveTask[]; next: LiveTask | null; done: number; total: number }
+export type LiveWindow = ProjectWindow;
+export interface LiveBoard {
+  now: string;
+  project: LiveWindow & { id: string; code: string; title: string };
+  can_act: boolean; can_edit: boolean;
+  totals: Record<Status, number> & { total: number; percent: number };
+  people: LivePerson[]; blocked: LiveTask[]; unassigned: LiveTask[]; recent: LiveTask[];
+}
+export type LiveAction = "start" | "done" | "block" | "unblock" | "reopen";
+
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked";
+export interface AppNotification {
+  id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
+  project_code: string | null; node_id: string | null; created_at: string; read: boolean;
+}
+export interface NotifySettings {
+  email: boolean; teams_url: string | null; webhook_url: string | null; events: Record<NotifyEvent, boolean>;
+  address?: string | null;
+  available?: { email: boolean; teams: boolean; webhook: boolean; allow_private: boolean };
+}
+export interface NotifyTestResult { channel: "app" | "email" | "teams" | "webhook"; ok: boolean; error: string | null }
+export interface NotifyAdmin {
+  email: boolean; teams: boolean; webhook: boolean; allow_private: boolean; public_url: string;
+  smtp: { host: string; port: number; security: "starttls" | "ssl" | "none"; username: string; sender: string; has_password?: boolean; password?: string | null };
+}
+
 export const api = {
   exportProject: downloadExport,
   importProject,
@@ -327,6 +366,18 @@ export const api = {
   saveSettings: (body: Partial<Pick<AllSettings, Section>>) => call<AllSettings>("PUT", "/admin/settings", body),
   resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
+  live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
+  liveAction: (pid: string, nodeId: string, action: LiveAction, reason?: string) =>
+    call<LiveTask>("POST", `/projects/${pid}/nodes/${nodeId}/live`, { action, reason: reason || null }),
+  notifications: () => call<{ unread: number; items: AppNotification[] }>("GET", "/me/notifications"),
+  markRead: (ids: string[] = []) => call<void>("POST", "/me/notifications/read", { ids }),
+  clearNotifications: () => call<void>("DELETE", "/me/notifications"),
+  notifySettings: () => call<NotifySettings>("GET", "/me/notification-settings"),
+  saveNotifySettings: (body: NotifySettings) => call<NotifySettings>("PUT", "/me/notification-settings", body),
+  testNotify: () => call<NotifyTestResult[]>("POST", "/me/notification-settings/test"),
+  notifyAdmin: () => call<NotifyAdmin>("GET", "/admin/notifications"),
+  saveNotifyAdmin: (body: NotifyAdmin) => call<NotifyAdmin>("PUT", "/admin/notifications", body),
+  testMail: (to: string) => call<NotifyTestResult>("POST", "/admin/notifications/test", { to }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
     call<Member[]>("PUT", `/projects/${pid}/members`, { user_id, role }),
@@ -363,6 +414,12 @@ export const api = {
   deleteItem: (pid: string, itemId: string) => call<PlanNode>("DELETE", `/projects/${pid}/checklist/${itemId}`),
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),
+  setCheck: (pid: string, itemId: string, body: CheckConfig) =>
+    call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}/check`, body),
+  dropCheck: (pid: string, itemId: string) => call<PlanNode>("DELETE", `/projects/${pid}/checklist/${itemId}/check`),
+  runCheck: (pid: string, itemId: string) => call<PlanNode>("POST", `/projects/${pid}/checklist/${itemId}/check/run`),
+  runNodeChecks: (pid: string, nodeId: string) => call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checks/run`),
+  tryCheck: (pid: string, body: CheckConfig) => call<CheckResult>("POST", `/projects/${pid}/checks/try`, body),
   mappings: (pid: string) => call<Mapping[]>("GET", `/projects/${pid}/addressing`),
   plans: (pid: string) => call<Plan[]>("GET", `/projects/${pid}/addressing/plans`),
   addPlan: (pid: string, body: PlanInput) => call<Plan[]>("POST", `/projects/${pid}/addressing/plans`, body),
@@ -379,11 +436,14 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks";
+export interface ChecksSettings {
+  enabled: boolean; project_networks: boolean; extra_networks: string[]; per_minute: number; timeout: number;
+}
 export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
-  trash_days: number;
+  trash_days: number; checks_enabled?: boolean;
   map?: MapMove;
 }
 export interface ChecklistTemplate {
@@ -395,7 +455,7 @@ export type KindTree = { title: string; tasks: { title: string; key_point: boole
 export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  theme: Theme; trash: { days: number }; map: MapMove; customized: string[];
+  theme: Theme; trash: { days: number }; map: MapMove; checks: ChecksSettings; customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
@@ -403,6 +463,8 @@ export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
 /** Jours pendant lesquels un élément supprimé reste dans la corbeille (réglé par l'administrateur). */
 export const TRASH = { days: 30 };
+/** Vérifications automatiques activées par l'administrateur. */
+export const CHECKS = { enabled: true };
 /** Déplacement par défaut sur la carte, réglé par l'administrateur (mis à jour par applySettings). */
 export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
@@ -414,6 +476,7 @@ export function applySettings(s: PublicSettings) {
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
   TRASH.days = s.trash_days ?? 30;
+  CHECKS.enabled = s.checks_enabled ?? true;
   Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.

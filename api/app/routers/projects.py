@@ -1,11 +1,11 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, custom, trash
+from .. import audit, custom, notify, trash
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..i18n import request_lang
@@ -43,6 +43,7 @@ from ..schemas import (
     ProjectOut,
 )
 from ..security import Action, is_allowed
+from . import live
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -58,6 +59,7 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
     roles = {pid: role for pid, role in (await db.execute(q_roles)).all()}
     for p in projects:
         p.can_edit = is_allowed(roles.get(p.id), Action.edit_structure, is_admin=admin_bypass(user))
+        p.can_check = is_allowed(roles.get(p.id), Action.update_monitoring, is_admin=admin_bypass(user))
     return projects
 
 
@@ -108,6 +110,7 @@ async def create_project(
     )
     await db.commit()
     project.can_edit = True
+    project.can_check = True
     return project
 
 
@@ -205,10 +208,13 @@ async def patch_node(
     node_id: uuid.UUID,
     body: NodePatch,
     request: Request,
+    background: BackgroundTasks,
     user: User = Depends(require(Action.update_progress)),
     db: AsyncSession = Depends(get_db),
 ):
     node = await _node(db, project_id, node_id)
+    outbox = notify.Outbox()
+    old_status = node.status
     if node.version != body.version:
         raise HTTPException(status.HTTP_409_CONFLICT, "Le nœud a été modifié entre-temps, rechargez-le")
 
@@ -230,9 +236,13 @@ async def patch_node(
         else:
             await _person(db, user_id)
             if all(a.user_id != user_id for a in node.assignees):
-                node.assignees.append(NodeAssignee(user_id=user_id, is_lead=not node.assignees))
+                lead = not node.assignees
+                node.assignees.append(NodeAssignee(user_id=user_id, is_lead=lead))
+                await live.on_assigned(db, outbox, node, user_id, user, lead)
     for k, v in changes.items():
         setattr(node, k, v)
+    if "status" in changes and changes["status"] is not None:
+        await live.on_status(db, outbox, node, old_status, node.status, user)
     node.version += 1
     await audit.record(
         db,
@@ -245,6 +255,7 @@ async def patch_node(
         after=body.model_dump(mode="json", exclude_unset=True),
     )
     await db.commit()
+    background.add_task(outbox.flush)
     await db.refresh(node)
     return node
 
@@ -296,6 +307,7 @@ async def add_assignee(
     node_id: uuid.UUID,
     user_id: uuid.UUID,
     request: Request,
+    background: BackgroundTasks,
     body: AssigneeIn | None = None,
     user: User = Depends(require(Action.edit_structure)),
     db: AsyncSession = Depends(get_db),
@@ -305,6 +317,8 @@ async def add_assignee(
     person = await _person(db, user_id)
     lead = bool(body and body.is_lead)
     current = next((a for a in node.assignees if a.user_id == user_id), None)
+    was_lead = current is not None and current.is_lead
+    added = current is None
     if current is None:
         current = NodeAssignee(user_id=user_id, is_lead=False)
         node.assignees.append(current)
@@ -313,6 +327,9 @@ async def add_assignee(
             a.is_lead = a is current
     elif body is not None:
         current.is_lead = False
+    outbox = notify.Outbox()
+    if added or (current.is_lead and not was_lead):
+        await live.on_assigned(db, outbox, node, user_id, user, current.is_lead)
     node.version += 1
     await audit.record(
         db,
@@ -324,6 +341,7 @@ async def add_assignee(
         after={"user_id": str(user_id), "name": person.display_name, "is_lead": current.is_lead},
     )
     await db.commit()
+    background.add_task(outbox.flush)
     await db.refresh(node)
     return node
 

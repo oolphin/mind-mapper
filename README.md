@@ -86,6 +86,10 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="Liste de ce qui reste à faire par personne, avec la carte filtrée sur une personne" width="100%"></picture>
 
+**Le statut en un clic, et toute la tâche sous les yeux.** La pastille de couleur d'une tuile ouvre un petit menu pour passer la tâche à « En cours », « Terminé » ou « Bloqué », sans ouvrir le panneau. La flèche en bas de la tuile (ou un double-clic) l'agrandit pour lire tout ce que la ligne du bas coupait : échéance, attentes, retour arrière, chemin critique…
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/statut-et-tuile-agrandie.png"><img src="docs/captures/clair/statut-et-tuile-agrandie.png" alt="Menu de statut ouvert sur une tuile, et deux tuiles agrandies" width="640"></picture>
+
 **La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. En dessous, le plan de retour arrière à dérouler si on renonce.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Chronologie de la nuit de bascule avec chemin critique, point de non-retour et plan de retour arrière" width="100%"></picture>

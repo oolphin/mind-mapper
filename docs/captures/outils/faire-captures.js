@@ -67,6 +67,18 @@ async function zoomOn(p, t, steps) {
     await p.click('.todo >> text=Fermer');
     await p.selectOption('.progressbar select', ''); await p.waitForTimeout(400);
 
+    // 3 ter. Menu de statut sur une tuile, avec deux tuiles agrandies à côté
+    await tile(p, 'Préconfig').locator('.grow').click();
+    await tile(p, 'Nuit de bascule').locator('.grow').click(); await p.waitForTimeout(300);
+    await tile(p, 'Migration des VM').locator('.stdot').click(); await p.waitForTimeout(400);
+    {
+      const r = await p.locator('.react-flow').boundingBox();
+      await p.screenshot({ path: OUT + 'statut-et-tuile-agrandie.png', clip: { x: r.x + 230, y: r.y, width: 640, height: r.height } });
+    }
+    await p.keyboard.press('Escape');
+    await tile(p, 'Préconfig').locator('.grow').click();
+    await tile(p, 'Nuit de bascule').locator('.grow').click(); await p.waitForTimeout(300);
+
     // 4. Plan d'adressage
     await p.click("text=Plan d'adressage"); await p.waitForTimeout(1200);
     await p.screenshot({ path: OUT + 'plan-adressage.png' });

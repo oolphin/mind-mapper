@@ -274,6 +274,28 @@ def _tree_order(nodes: list[PlanNode]) -> dict[uuid.UUID, int]:
     return order
 
 
+class Actual(BaseModel):
+    """Début et fin réels d'une tâche, tels que notés à chaque changement de statut."""
+
+    node_id: uuid.UUID
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+@router.get("/{project_id}/actuals", response_model=list[Actual])
+async def actuals(
+    project_id: uuid.UUID, user: User = Depends(require(Action.view)), db: AsyncSession = Depends(get_db)
+):
+    """Le réalisé de chaque tâche, pour comparer au prévu (Gantt prévu/réel, burndown, flux cumulés)."""
+    ids = select(PlanNode.id).where(PlanNode.project_id == project_id)
+    rows = (await db.execute(select(NodeLive).where(NodeLive.node_id.in_(ids)))).scalars().all()
+    return [
+        Actual(node_id=r.node_id, started_at=r.started_at, finished_at=r.finished_at)
+        for r in rows
+        if r.started_at or r.finished_at
+    ]
+
+
 @router.get("/{project_id}/live", response_model=Board)
 async def board(project_id: uuid.UUID, user: User = Depends(require(Action.view)), db: AsyncSession = Depends(get_db)):
     project = await db.get(Project, project_id)

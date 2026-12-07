@@ -14,7 +14,7 @@ import type { Progress } from "../../progress";
 import type { Filter, WorkView } from "../../workViews";
 import { useStored } from "./shared";
 
-const FAMILIES: DiagramFamily[] = ["structure", "processus", "planning", "analyse", "reseau"];
+const FAMILIES: DiagramFamily[] = ["gantt", "planning", "suivi", "structure", "processus", "analyse", "reseau"];
 
 /** Petits pictogrammes du catalogue, au trait, en 24 × 24. */
 const PICTO: Record<DiagramKind, string> = {
@@ -36,6 +36,20 @@ const PICTO: Record<DiagramKind, string> = {
   phases_statuts: "M3 3h18v18H3zM3 8h18M8 3v18M13 3v18M18 3v18",
   anneau: "M12 3a9 9 0 1 1-9 9M12 3v5M12 8a4 4 0 1 1-4 4H3",
   topologie: "M9 2h6v4H9zM12 6v4M4 10h16M4 10v4M12 10v4M20 10v4M2 14h4v3H2zM10 14h4v3h-4zM18 14h4v3h-4z",
+  gantt_detail: "M3 3v18M3 6h7M6 10h8M9 14h6M13 18h7M10 6v4M14 10v4",
+  gantt_phases: "M3 3v18M4 7h10M8 12h9M12 17h9M7 7v0M4 7h5",
+  gantt_personnes: "M5 6m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M9 6h6M12 8h8M9 14h11",
+  gantt_jalons: "M3 20h18M7 8l2 2-2 2-2-2zM14 13l2 2-2 2-2-2zM7 12v8M14 17v3",
+  gantt_reel: "M3 3v18M5 6h8M5 9h11M8 14h7M8 17h10",
+  roadmap: "M2 5h20M2 12h20M2 19h20M4 7.5h7M13 7.5h5M6 14.5h9M3 21.5h6",
+  burndown: "M3 3v18h18M5 5l4 5 4 2 6 7",
+  burnup: "M3 3v18h18M3 5h18M5 19l4-5 4-2 6-6",
+  courbe_s: "M3 3v18h18M4 19c6 0 6-14 16-14",
+  flux_cumules: "M3 3v18h18M3 18l6-3 6-1 6-1M3 13l6-3 6-3 6-2",
+  histogramme: "M3 3v18h18M6 21v-6M10 21v-10M14 21v-13M18 21v-8",
+  pareto: "M3 3v18h18M5 21V7M9 21v-9M13 21v-5M17 21v-3M5 7l4-2 4-1 6-1",
+  eisenhower: "M3 3h18v18H3zM12 3v18M3 12h18",
+  cycle_v: "M3 4l9 16 9-16M6 9h12",
 };
 
 /** Les vues déjà présentes, rappelées dans le catalogue sous leur nom de diagramme. */
@@ -71,6 +85,7 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
   const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId), enabled: needs.includes("schedule") });
   const plans = useQuery({ queryKey: ["plans", projectId], queryFn: () => api.plans(projectId), enabled: needs.includes("network") });
   const maps = useQuery({ queryKey: ["mappings", projectId], queryFn: () => api.mappings(projectId), enabled: needs.includes("network") });
+  const actuals = useQuery({ queryKey: ["actuals", projectId], queryFn: () => api.actuals(projectId), enabled: needs.includes("actuals") });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const project = projects.data?.find((p) => p.id === projectId);
   const title = project ? `${project.code} · ${project.title}` : t("Intervention");
@@ -84,12 +99,14 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
     schedule: sched.data?.items ?? null,
     plans: plans.data ?? null,
     mappings: maps.data ?? null,
+    actuals: actuals.data ?? null,
     t, statusLabel: (s) => STATUS_LABEL[s],
     fmtTime: (iso) => fmtDateTime(iso, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
     fmtDay: (iso) => fmtDateTime(iso, { weekday: "short", day: "numeric", month: "short" }),
-  }), [kind, data, deps.data, nameKey, title, filter, prog, sched.data, plans.data, maps.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [kind, data, deps.data, nameKey, title, filter, prog, sched.data, plans.data, maps.data, actuals.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // « Ajuster » : la scène entière dans la zone visible, sans jamais grossir au-delà de 100 %.
+  // « Ajuster » : la scène entière dans la zone visible, sans grossir au-delà de 100 % ni descendre
+  // sous 50 % (au-delà, le texte ne se lit plus : on fait défiler).
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 1000, h: 600 });
   useEffect(() => {
@@ -99,7 +116,7 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const fitScale = scene.w && scene.h ? Math.max(0.2, Math.min(1, (box.w - 8) / scene.w, (box.h - 8) / scene.h)) : 1;
+  const fitScale = scene.w && scene.h ? Math.max(0.5, Math.min(1, (box.w - 8) / scene.w, (box.h - 8) / scene.h)) : 1;
   const scale = zoom === "fit" ? fitScale : zoom;
   const step = (dir: 1 | -1) => {
     const cur = scale;
@@ -109,7 +126,7 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
   const pick = (k: DiagramKind) => { setKind(k); setGallery(false); setZoom("fit"); };
   const svgRef = useRef<SVGSVGElement>(null);
   const fileName = `${project?.code ?? "intervention"}-${kind}`;
-  const loading = (needs.includes("schedule") && sched.isPending) || (needs.includes("network") && (plans.isPending || maps.isPending));
+  const loading = (needs.includes("schedule") && sched.isPending) || (needs.includes("actuals") && actuals.isPending) || (needs.includes("network") && (plans.isPending || maps.isPending));
 
   return (
     <div className="card workview diagview">

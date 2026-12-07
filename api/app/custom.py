@@ -9,6 +9,7 @@ Les valeurs d'origine ont la leur. Un libellé modifié par l'administrateur est
 qu'il a été saisi, en français comme en anglais, tant qu'il n'a pas rempli la variante anglaise.
 """
 
+import ipaddress
 import re
 from datetime import UTC, datetime
 from typing import Literal
@@ -264,6 +265,37 @@ class Trash(BaseModel):
     days: int = Field(default=30, ge=1, le=365)
 
 
+class Checks(BaseModel):
+    """Vérifications automatiques (ping, port, page web, DNS) lancées depuis les check-lists."""
+
+    enabled: bool = True
+    # Les réseaux du plan d'adressage de l'intervention (ancien et nouveau) sont joignables d'office
+    project_networks: bool = True
+    # Réseaux joignables en plus, pour toutes les interventions (CIDR, IPv4 ou IPv6)
+    extra_networks: list[str] = Field(default=[], max_length=200)
+    # Vérifications par personne et par minute
+    per_minute: int = Field(default=30, ge=1, le=600)
+    timeout: float = Field(default=3.0, ge=0.5, le=15)
+
+    @field_validator("extra_networks")
+    @classmethod
+    def _cidr(cls, v: list[str]) -> list[str]:
+        out = []
+        for raw in v:
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                net = ipaddress.ip_network(raw, strict=False)
+            except ValueError as e:
+                raise ValueError(f"réseau invalide : {raw}") from e
+            if net.prefixlen == 0:
+                raise ValueError("un réseau qui couvre tout Internet (/0) n'est pas accepté")
+            if str(net) not in out:
+                out.append(str(net))
+        return out
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -271,6 +303,7 @@ SECTIONS = {
     "checklists": Checklists,
     "theme": Theme,
     "trash": Trash,
+    "checks": Checks,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

@@ -48,6 +48,8 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🗺️ **A map you can work with** | Phases, milestones and tasks as a mind map. Drop a tile onto another to attach it, draw a line to say "this one first". A task waiting on an unfinished step shows it on its own. |
 | ↶ **Room for mistakes** | Ctrl+Z and Ctrl+Y across the whole map: deleted tile, overwritten title, wrong attachment, checklist. A deleted task comes back with its subtasks and people. Deleted interventions go to a bin and can be restored for 30 days (adjustable). Undo never overwrites a colleague's work. |
 | ✅ **Checklists that hold up in the field** | Blocking items, reusable templates (switch, server, re-IP, cutover, acceptance), progress that rolls up to the phase. Technicians tick, the project lead sees it. |
+| ⚡ **Boxes that tick themselves** | After a re-IP, a ping, a TCP port, a web page or a DNS record checks the checklist item and ticks it once green. Checks run from the server, limited to the addressing plan's networks, and every run goes to the audit log. |
+| ⌨️ **Ctrl+K to move fast** | A command palette finds a task, a tab or an intervention in a few keystrokes. And when a phase reaches 100%, the map celebrates, quietly. |
 | 👥 **Several people per task** | Drag people's badges onto tiles, a star marks the task lead. The cabling contractor can be on the map without having an account. |
 | 🌐 **An addressing plan that checks for you** | Old and new network, VLAN, gateway. Duplicates, out-of-range addresses, a device sitting on the gateway's address and overlapping networks are flagged straight away. All-or-nothing CSV import. |
 | 📄 **Your Excel schedule becomes a map** | Drop an Excel, Word, PDF or CSV file: phases, tasks, owners, dates, checklists and the addressing plan are proposed. You review, fix, create. The analysis runs locally, with no AI and no outside service. |
@@ -179,7 +181,7 @@ The installer speaks French. Every option, updating, uninstalling, using a certi
 
 ## Where things stand
 
-Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install online and offline.
+Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, automatic checks, command palette, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install online and offline.
 
 What's next: monitoring, deliverables, post-intervention PDF report, OIDC sign-in, NetBox integration. The roadmap is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [mock-up](prototype/index.html), which opens in a browser without a server, already shows those screens.
 

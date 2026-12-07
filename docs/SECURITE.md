@@ -44,6 +44,22 @@ Après la mise à jour qui introduit le préfixe `__Host-`, chacun doit se recon
 - Les documents importés sont lus en mémoire : archives Office bornées une fois décompressées, XML lu sans entités externes (defusedxml), nombre de lignes, colonnes et pages plafonné.
 - L'interface affiche tout en texte : React échappe le contenu, aucun HTML fourni par un utilisateur n'est injecté dans la page, et la politique de sécurité du contenu (CSP) n'autorise que les scripts servis par Mind Mapper.
 
+## Vérifications automatiques
+
+Les vérifications des check-lists (ping, port TCP, page web, DNS) partent du serveur de l'application. Il devient donc une porte d'entrée vers le réseau interne, et c'est traité comme tel :
+
+- **Pas de commande système.** Le ping passe par une socket ICMP « datagramme », celle que le noyau Linux ouvre à un utilisateur sans privilège ; le reste par les sockets de Python. Aucun shell, aucun `/bin/ping`, aucune saisie qui finit en argument de commande. La cible est validée avant tout : une adresse IP ou un nom d'hôte au format RFC 1123, rien d'autre.
+- **Seulement les réseaux de l'intervention.** La cible est résolue, puis chaque adresse obtenue doit appartenir à un réseau du plan d'adressage de l'intervention (ancien ou nouveau) ou à un réseau ajouté par l'administrateur. Si un nom renvoie une seule adresse en dehors, tout est refusé. Le refus est expliqué à l'écran et aucun paquet ne part.
+- **Toujours refusé**, même si l'administrateur l'ajoute : la boucle locale (127.0.0.0/8, ::1), le lien local (169.254.0.0/16, donc l'adresse de métadonnées des clouds, et fe80::/10), le multicast, les adresses réservées et non spécifiées, y compris écrites en IPv6 (::ffff:127.0.0.1). Un réseau /0 est refusé dans les réglages.
+- **Pas de détournement par le DNS.** La connexion se fait vers l'adresse qui a été contrôlée, jamais vers un nom résolu une seconde fois. Les pages web ne suivent pas les redirections et seule la ligne de statut est lue. Pour HTTPS, le certificat est vérifié ; s'il n'est pas reconnu, le résultat le dit (« certificat non reconnu ») mais la vérification de disponibilité reste valable.
+- **Débit et durée bornés.** 30 vérifications par personne et par minute par défaut, délai d'attente de 3 secondes, 8 vérifications simultanées au plus par processus. Au-delà, l'API répond 429.
+- **Droits.** Régler une vérification : chef de projet ou administrateur. La lancer : technicien, chef de projet ou administrateur. Un lecteur ne lance rien.
+- **Journal.** Chaque réglage, retrait et lancement est inscrit au journal d'audit, avec la cible, l'adresse effectivement contactée et le résultat.
+
+Tout se règle dans **Personnalisation > Vérifications automatiques** : activation, réseaux du plan d'adressage pris d'office ou non, réseaux en plus (un CIDR par ligne), débit et délai.
+
+Pour le ping, le noyau doit autoriser le groupe du service dans `net.ipv4.ping_group_range`. La plupart des distributions l'ouvrent déjà à tout le monde ; sinon l'installateur ajoute le groupe `mindmapper` dans `/etc/sysctl.d/60-mind-mapper-ping.conf` (retiré à la désinstallation). Sans cela, les vérifications par ping disent « ping ICMP non autorisé pour le service », les autres marchent.
+
 ## Régler les seuils
 
 Les valeurs se changent dans `/etc/mind-mapper/api.env`, puis `systemctl restart mind-mapper-api` :

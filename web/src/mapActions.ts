@@ -4,7 +4,7 @@
 // d'annulation est enregistrée seulement si le serveur l'a acceptée.
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api, type ChecklistItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
+import { api, type CheckConfig, type ChecklistItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
 import { historyFor, type Step, UndoConflict } from "./history";
 import { t } from "./i18n";
 
@@ -289,6 +289,26 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
           : t("rendre {title} bloquant ou non", { title: q(item.label) }),
         undo: () => swap(after, before),
         redo: () => swap(before, after),
+      });
+      reload();
+    },
+
+    /** Rattache, change (config) ou retire (null) la vérification automatique d'un élément. */
+    async setCheck(node: PlanNode, item: ChecklistItem, config: CheckConfig | null) {
+      const prev: CheckConfig | null = item.check
+        ? { kind: item.check.kind, target: item.check.target, port: item.check.port ?? null, expect: item.check.expect ?? null }
+        : null;
+      const apply = (c: CheckConfig | null) => (c ? api.setCheck(pid, item.id, c) : api.dropCheck(pid, item.id));
+      await apply(config);
+      const back = async (target: CheckConfig | null) => {
+        const cur = (await current(node.id, node.title)).checklist.find((c) => c.id === item.id);
+        if (!cur) throw new UndoConflict(t("{title} n'est plus dans la check-list.", { title: q(item.label) }));
+        await apply(target);
+      };
+      record({
+        label: config ? t("vérification de {title}", { title: q(item.label) }) : t("retrait de la vérification de {title}", { title: q(item.label) }),
+        undo: () => back(prev),
+        redo: () => back(config),
       });
       reload();
     },

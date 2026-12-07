@@ -56,9 +56,14 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 };
 export interface Project {
   id: string; code: string; title: string; kind: ProjectKind; status: Status; window_start: string | null;
-  can_edit: boolean;
+  can_edit: boolean; can_check?: boolean;
 }
-export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean }
+export type CheckKind = "ping" | "tcp" | "http" | "dns";
+/** Réglage d'une vérification automatique (port pour tcp, expect = IP attendue en dns, code(s) en http). */
+export interface CheckConfig { kind: CheckKind; target: string; port?: number | null; expect?: string | null }
+export interface CheckState extends CheckConfig { ok: boolean | null; at: string | null; detail: string | null }
+export interface CheckResult { ok: boolean; detail: string; ms: number | null; address: string | null }
+export interface ChecklistItem { id: string; label: string; is_done: boolean; is_blocking: boolean; check?: CheckState | null }
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
@@ -329,6 +334,12 @@ export const api = {
   deleteItem: (pid: string, itemId: string) => call<PlanNode>("DELETE", `/projects/${pid}/checklist/${itemId}`),
   toggle: (pid: string, itemId: string, is_done: boolean) =>
     call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}`, { is_done }),
+  setCheck: (pid: string, itemId: string, body: CheckConfig) =>
+    call<PlanNode>("PUT", `/projects/${pid}/checklist/${itemId}/check`, body),
+  dropCheck: (pid: string, itemId: string) => call<PlanNode>("DELETE", `/projects/${pid}/checklist/${itemId}/check`),
+  runCheck: (pid: string, itemId: string) => call<PlanNode>("POST", `/projects/${pid}/checklist/${itemId}/check/run`),
+  runNodeChecks: (pid: string, nodeId: string) => call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checks/run`),
+  tryCheck: (pid: string, body: CheckConfig) => call<CheckResult>("POST", `/projects/${pid}/checks/try`, body),
   mappings: (pid: string) => call<Mapping[]>("GET", `/projects/${pid}/addressing`),
   plans: (pid: string) => call<Plan[]>("GET", `/projects/${pid}/addressing/plans`),
   addPlan: (pid: string, body: PlanInput) => call<Plan[]>("POST", `/projects/${pid}/addressing/plans`, body),
@@ -345,11 +356,14 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "checks";
+export interface ChecksSettings {
+  enabled: boolean; project_networks: boolean; extra_networks: string[]; per_minute: number; timeout: number;
+}
 export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
-  trash_days: number;
+  trash_days: number; checks_enabled?: boolean;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -360,7 +374,7 @@ export type KindTree = { title: string; tasks: { title: string; key_point: boole
 export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  theme: Theme; trash: { days: number }; customized: string[];
+  theme: Theme; trash: { days: number }; checks: ChecksSettings; customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
@@ -368,6 +382,8 @@ export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
 /** Jours pendant lesquels un élément supprimé reste dans la corbeille (réglé par l'administrateur). */
 export const TRASH = { days: 30 };
+/** Vérifications automatiques activées par l'administrateur. */
+export const CHECKS = { enabled: true };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -377,6 +393,7 @@ export function applySettings(s: PublicSettings) {
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
   TRASH.days = s.trash_days ?? 30;
+  CHECKS.enabled = s.checks_enabled ?? true;
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

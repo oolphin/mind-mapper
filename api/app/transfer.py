@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import custom
+from .checks import CheckConfig
 from .models import (
     Asset,
     AssetKind,
@@ -82,6 +83,8 @@ class ChecklistX(_In):
     is_done: bool = False
     is_blocking: bool = False
     done_at: datetime | None = None
+    # Vérification automatique (réglage seulement, pas le dernier résultat)
+    check: CheckConfig | None = None
 
 
 class AssigneeX(_In):
@@ -373,7 +376,24 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                     if a.user_id in person_ref
                 ],
                 "checklist": [
-                    {"label": c.label, "is_done": c.is_done, "is_blocking": c.is_blocking, "done_at": _iso(c.done_at)}
+                    {
+                        "label": c.label,
+                        "is_done": c.is_done,
+                        "is_blocking": c.is_blocking,
+                        "done_at": _iso(c.done_at),
+                        **(
+                            {
+                                "check": {
+                                    "kind": c.check_kind,
+                                    "target": c.check_target,
+                                    "port": c.check_port,
+                                    "expect": c.check_expect,
+                                }
+                            }
+                            if c.check_kind
+                            else {}
+                        ),
+                    }
                     for c in sorted(n.checklist, key=lambda c: c.position)
                 ],
             }
@@ -568,6 +588,10 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                     is_done=c.is_done,
                     is_blocking=c.is_blocking,
                     done_at=c.done_at,
+                    check_kind=c.check.kind if c.check else None,
+                    check_target=c.check.target if c.check else None,
+                    check_port=c.check.port if c.check else None,
+                    check_expect=c.check.expect if c.check else None,
                 )
             )
             items += 1

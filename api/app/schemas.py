@@ -89,6 +89,18 @@ class ProjectOut(ProjectBase):
     status: NodeStatus
     # Droit de modifier la structure de la carte (déplacer, rattacher, relier)
     can_edit: bool = False
+    # Droit de lancer les vérifications automatiques (technicien, chef de projet)
+    can_check: bool = False
+
+
+class CheckOut(BaseModel):
+    kind: str
+    target: str
+    port: int | None = None
+    expect: str | None = None
+    ok: bool | None = None
+    at: datetime | None = None
+    detail: str | None = None
 
 
 class ChecklistOut(BaseModel):
@@ -97,6 +109,7 @@ class ChecklistOut(BaseModel):
     label: str
     is_done: bool
     is_blocking: bool
+    check: CheckOut | None = None
 
 
 class AssignmentOut(BaseModel):

@@ -50,7 +50,21 @@ NODE_COLUMNS = (
     "version",
     "created_at",
 )
-ITEM_COLUMNS = ("id", "node_id", "position", "label", "is_done", "is_blocking", "done_by", "done_at", "created_at")
+ITEM_COLUMNS = (
+    "id",
+    "node_id",
+    "position",
+    "label",
+    "is_done",
+    "is_blocking",
+    "done_by",
+    "done_at",
+    "created_at",
+    "check_kind",
+    "check_target",
+    "check_port",
+    "check_expect",
+)
 
 
 def _out(v):
@@ -237,6 +251,11 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 done_by=done_by if done_by in people else None,
                 done_at=_date(it["done_at"]),
                 created_at=_date(it["created_at"]),
+                # Absents des tâches mises à la corbeille avant les vérifications automatiques
+                check_kind=it.get("check_kind"),
+                check_target=it.get("check_target"),
+                check_port=it.get("check_port"),
+                check_expect=it.get("check_expect"),
             )
         )
     gone = 0

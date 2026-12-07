@@ -5,6 +5,7 @@ import {
 } from "@xyflow/react";
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import { onFocusNode } from "../components/CommandPalette";
 import { initials } from "../components/ModeSwitch";
 import { UndoToast } from "../components/UndoToast";
 import { type History, type Step, typing, useHistory } from "../history";
@@ -22,7 +23,7 @@ const NO_DEPS: Dependency[] = [];
 type Who = { id: string; name: string; lead: boolean };
 type CardData = {
   node: PlanNode; done: number; total: number; who: Who[]; waiting: string[];
-  canEdit: boolean; dropTarget: boolean;
+  canEdit: boolean; dropTarget: boolean; celebrate: boolean;
   onAssign: (nodeId: string, personId: string) => void;
   onUnassign: (nodeId: string, personId: string) => void;
 };
@@ -34,6 +35,18 @@ function progress(n: PlanNode, all: PlanNode[]): { done: number; total: number }
     (acc, k) => { const p = progress(k, all); return { done: acc.done + p.done, total: acc.total + p.total }; },
     { done: n.checklist.filter((c) => c.is_done).length, total: n.checklist.length },
   );
+}
+
+/**
+ * Avancement d'une phase en pourcentage, ou null si rien ne permet de le mesurer : la check-list
+ * de la phase et de ses sous-tâches, ou à défaut l'état « terminé » des sous-tâches.
+ */
+export function phasePercent(n: PlanNode, all: PlanNode[]): number | null {
+  const { done, total } = progress(n, all);
+  if (total) return Math.round((done * 100) / total);
+  const below = [...descendantsOf(n.id, all)].filter((id) => id !== n.id).map((id) => all.find((k) => k.id === id));
+  if (!below.length) return null;
+  return Math.round((below.filter((k) => k?.status === "termine").length * 100) / below.length);
 }
 
 /** Disposition en arbre horizontal : une feuille par ligne, le parent centré sur ses enfants. */
@@ -82,7 +95,7 @@ function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign, onUnassign } = data;
+  const { node, done, total, who, waiting, canEdit, dropTarget, celebrate, onAssign, onUnassign } = data;
   const [over, setOver] = useState(false);
   const pct = total ? Math.round((done * 100) / total) : 0;
   const accept = (e: DragEvent) => {
@@ -93,7 +106,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   };
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${celebrate ? " celebrate" : ""}`}
       style={{ width: W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
@@ -118,6 +131,9 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
         </div>
       )}
       {total > 0 && <div className="bar"><b style={{ width: `${pct}%` }} /></div>}
+      {celebrate && (
+        <span className="burst" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} />)}</span>
+      )}
       <Handle type="source" position={Position.Right} isConnectable={canEdit} />
     </div>
   );
@@ -139,7 +155,7 @@ const errorText = (e: Error) =>
   e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas de modifier la carte.")
     : e instanceof ApiError && e.status === 409 ? t("La carte a été modifiée entre-temps, elle est rechargée.") : e.message;
 
-function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
   const qc = useQueryClient();
   const flow = useReactFlow<Card>();
   const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
@@ -149,6 +165,29 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const [pendingLink, setPendingLink] = useState<{ source: string; target: string } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  // Phases qui viennent d'atteindre 100 % : petite fête sur la tuile et message lu par les lecteurs d'écran.
+  const [party, setParty] = useState<Set<string>>(new Set());
+  const [cheer, setCheer] = useState("");
+  const lastPct = useRef<Map<string, number | null> | null>(null);
+  useEffect(() => {
+    if (isPending) return;
+    const now = new Map(data.filter((n) => n.kind === "phase").map((n) => [n.id, phasePercent(n, data)]));
+    const before = lastPct.current;
+    lastPct.current = now;
+    if (!before) return; // premier affichage : on ne fête pas ce qui était déjà fini
+    const reached = data.filter((n) => n.kind === "phase" && now.get(n.id) === 100 && before.has(n.id) && before.get(n.id) !== 100);
+    if (!reached.length) return;
+    setParty((p) => new Set([...p, ...reached.map((n) => n.id)]));
+    setCheer(reached.length === 1 ? t("Phase « {title} » terminée à 100 %. Bravo !", { title: reached[0].title })
+      : t("{n} phases terminées à 100 %. Bravo !", { n: reached.length }));
+    const ids = reached.map((n) => n.id);
+    const timer = window.setTimeout(() => {
+      setParty((p) => { const next = new Set(p); ids.forEach((id) => next.delete(id)); return next; });
+      setCheer("");
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [data, isPending]);
+  useEffect(() => { lastPct.current = null; }, [projectId]);
   const reload = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["nodes", projectId] });
     qc.invalidateQueries({ queryKey: ["deps", projectId] });
@@ -241,7 +280,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       data: {
         node: n, ...progress(n, data),
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
-        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign, onUnassign,
+        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, celebrate: party.has(n.id), onAssign, onUnassign,
       },
     }));
     const edges: Edge[] = [
@@ -255,7 +294,21 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign]);
+  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign, party]);
+
+  // Palette de commandes : « aller à une tâche » la sélectionne et centre la carte dessus.
+  useEffect(() => onFocusNode((id) => {
+    setSelected(id);
+    // La carte peut être encore en train de s'afficher : quelques essais avant d'abandonner le centrage.
+    let tries = 0;
+    const center = () => {
+      const n = flow.getNode(id);
+      if (!n) { if (++tries < 10) window.setTimeout(center, 150); return; }
+      const w = n.measured?.width ?? W, h = n.measured?.height ?? H;
+      void flow.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: Math.max(flow.getZoom(), 1), duration: 400 });
+    };
+    center();
+  }), [flow]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
   useEffect(() => { setNodes(graph.nodes); }, [graph.nodes]);
@@ -350,6 +403,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             </button>
           )}
         </div>
+        <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {data.length === 0 ? (
           <div className="empty">
@@ -385,7 +439,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
         )}
       </div>
     } panel={
-      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} onError={fail} />
+      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} canCheck={canCheck} onError={fail} />
         : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
     } />
@@ -411,6 +465,6 @@ function UndoRedo({ history, onRun }: { history: History; onRun: (how: "undo" | 
   );
 }
 
-export function MindMap(props: { projectId: string; canEdit: boolean }) {
+export function MindMap(props: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
   return <ReactFlowProvider><Map_ {...props} /></ReactFlowProvider>;
 }

@@ -58,6 +58,7 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
     roles = {pid: role for pid, role in (await db.execute(q_roles)).all()}
     for p in projects:
         p.can_edit = is_allowed(roles.get(p.id), Action.edit_structure, is_admin=admin_bypass(user))
+        p.can_check = is_allowed(roles.get(p.id), Action.update_monitoring, is_admin=admin_bypass(user))
     return projects
 
 
@@ -108,6 +109,7 @@ async def create_project(
     )
     await db.commit()
     project.can_edit = True
+    project.can_check = True
     return project
 
 

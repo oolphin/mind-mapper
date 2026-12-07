@@ -26,6 +26,7 @@ const PATHS = {
   board: "M3 4h5v16H3zM10 4h5v10h-5zM17 4h4v13h-4z",
   calendar: "M3 5h18v16H3zM3 10h18M8 3v4M16 3v4",
   timeline: "M4 6h9M8 12h12M6 18h8",
+  diagram: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
   mytasks: "m9 11 3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
 } as const;

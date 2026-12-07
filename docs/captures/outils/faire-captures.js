@@ -89,6 +89,15 @@ async function zoomOn(p, t, steps) {
     await p.selectOption('.lanesel select', 'aucun');
     await p.click('.viewswitch [aria-label="Calendrier"]'); await p.waitForTimeout(900);
     await p.screenshot({ path: OUT + 'vue-calendrier.png' });
+    // Vue Diagramme : le catalogue, puis trois types parmi les plus parlants
+    await p.click('.viewswitch [aria-label="Diagramme"]'); await p.waitForTimeout(800);
+    await p.click('.diagpick'); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'diagramme-catalogue.png' });
+    for (const [name, label] of [['pert', 'Réseau PERT'], ['couloirs', 'Diagramme en couloirs'], ['ishikawa', "Diagramme d'Ishikawa"]]) {
+      if (!(await p.locator('.diaggallery').count())) { await p.click('.diagpick'); await p.waitForTimeout(300); }
+      await p.click(`.diaggallery button:has-text("${label}")`); await p.waitForTimeout(900);
+      await p.screenshot({ path: OUT + `diagramme-${name}.png` });
+    }
     await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
     await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
     await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);

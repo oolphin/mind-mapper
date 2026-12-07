@@ -1,0 +1,91 @@
+# Installer Mind Mapper sur un serveur
+
+L'installation tient dans un seul fichier, `mind-mapper-install.sh`. Il contient le code de l'API, l'interface déjà construite et toutes les configurations. Il n'y a rien d'autre à copier, et le serveur n'a besoin ni de Node.js ni d'un accès au dépôt GitHub privé. Il lui faut seulement un accès aux dépôts de paquets de la distribution et à PyPI.
+
+**Récupérer le fichier.** Trois façons, au choix, qui font exactement la même installation :
+
+- Le fichier autonome `mind-mapper-install.sh`. Il est joint à chaque version publiée (tag `v*`) sur la page Releases, avec son empreinte SHA-256, et il est disponible dans les artefacts de chaque exécution de la CI. C'est la solution à préférer pour un serveur : il n'a besoin ni de Node.js ni du dépôt.
+- Le fichier hors ligne `mind-mapper-install-hors-ligne.sh` (environ 800 Mo), pour un serveur sans accès à Internet. Il contient en plus les paquets système (PostgreSQL, Python, Caddy, nginx et toutes leurs dépendances) et les modules Python de chaque distribution prise en charge. À l'installation, seuls les paquets de la distribution du serveur sont extraits, et le gestionnaire de paquets n'installe que ce qui manque. La CI le fabrique et l'installe dans des conteneurs sans aucun réseau. Les paquets viennent des dépôts officiels de chaque distribution au moment de la fabrication ; leur intégrité est garantie par l'empreinte SHA-256 du fichier.
+- Le script `install.sh` d'un clone du dépôt, lancé tel quel avec `sudo bash install.sh`. Il construit l'interface lui-même dans un dossier temporaire. Si le système n'a pas de Node.js assez récent, il télécharge Node 22 depuis nodejs.org, vérifie son empreinte et l'efface à la fin. Il faut donc en plus un accès à nodejs.org et au registre npm.
+
+Pour fabriquer soi-même le fichier autonome depuis le dépôt :
+
+```bash
+./install.sh --bundle dist/mind-mapper-install.sh
+```
+
+**L'installer.** Copiez le fichier sur le serveur, vérifiez son empreinte, puis lancez-le en root :
+
+```bash
+sha256sum -c mind-mapper-install.sh.sha256
+sudo bash mind-mapper-install.sh
+```
+
+Sans argument, le script pose quatre questions, avec une valeur par défaut pour chacune : le nom DNS du serveur, le port HTTPS (443), le port local de l'API (8000) et l'identifiant du premier administrateur. Tout peut aussi se passer en ligne de commande, pour une installation sans écran :
+
+```bash
+sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --api-port 9100 --proxy nginx --admin-email admin@corp.local --yes
+```
+
+| Option | Rôle | Défaut |
+|---|---|---|
+| `--port` | port HTTPS public | 443 |
+| `--api-port` | port de l'API, ouvert sur 127.0.0.1 uniquement | 8000 |
+| `--proxy` | `caddy` ou `nginx` | caddy, nginx sur RHEL |
+| `--admin-email` | identifiant du premier administrateur | `admin@<nom du serveur>` |
+| `--yes` | aucune question, valeurs par défaut pour le reste | |
+| `--uninstall` | désinstalle proprement, après une dernière sauvegarde de la base (voir plus bas) | |
+| `--purge` | avec `--uninstall`, supprime aussi la base et les sauvegardes | |
+| `--reset-admin` | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur | |
+| `--version` | affiche la version contenue dans le fichier | |
+
+Le script fait toute la procédure, dans cet ordre :
+- les paquets système ;
+- PostgreSQL, avec un mot de passe aléatoire ;
+- le compte de service `mindmapper` ;
+- l'API et son environnement Python, puis les migrations de la base ;
+- le premier administrateur ;
+- l'interface ;
+- le service systemd durci ;
+- le reverse proxy HTTPS ;
+- la sauvegarde quotidienne ;
+- SELinux et firewalld.
+
+Il vérifie que les ports sont libres. Dès que l'administrateur est créé, son mot de passe provisoire s'affiche, puis encore une fois à la fin. L'interface oblige à le remplacer dès la première connexion. Si l'installation s'arrête avant que vous l'ayez noté, relancez-la : tant que l'administrateur ne s'est jamais connecté, chaque passage lui en donne un nouveau. Les autres comptes se créent ensuite dans l'onglet Comptes.
+
+**Mettre à jour ou changer de réglages.** Relancez le fichier d'une version plus récente, en ligne ou hors ligne. Les questions sont reposées avec les réglages actuels proposés par défaut : Entrée pour les garder, ou une nouvelle valeur pour changer le nom DNS ou les ports. Avant toute modification, le script sauvegarde la base (`/var/backups/mind-mapper/avant-mise-a-jour-<date>.dump`, les cinq dernières sont gardées) et met de côté la version en place. Il applique ensuite les migrations, en gardant les comptes, les interventions, la configuration et le certificat, puis vérifie que l'API redémarre. Si une étape échoue, il remet la version précédente et restaure la base depuis la sauvegarde. La CI teste ce parcours à chaque modification : une ancienne version est installée et remplie de données, puis une mise à jour qui échoue est annulée, et une mise à jour réelle conserve tout.
+
+**Désinstaller.** `sudo bash mind-mapper-install.sh --uninstall` commence par une dernière sauvegarde de la base, rangée dans `/root/mind-mapper-derniere-sauvegarde-<date>.dump`. Il retire ensuite les services, la configuration du proxy (le Caddyfile d'origine est rendu), les règles SELinux et firewalld propres à l'application, les fichiers et le compte de service. Par défaut, la base, les sauvegardes et `/etc/mind-mapper/api.env` sont gardés : une réinstallation repart avec les mêmes données. Avec `--purge`, ou en répondant oui à la question, ils sont supprimés aussi, mais la dernière sauvegarde reste dans `/root`. PostgreSQL, Caddy ou nginx restent installés, puisque d'autres services peuvent s'en servir.
+
+Distributions prises en charge :
+
+| Distribution | Paquets | Reverse proxy par défaut | Particularités gérées |
+|---|---|---|---|
+| Debian 13, Ubuntu 24.04 | apt | Caddy | aucune |
+| Fedora 44 et suivantes | dnf | Caddy | initialisation PostgreSQL, SELinux, firewalld |
+| RHEL 9 et 10, AlmaLinux, Rocky Linux | dnf | nginx | PostgreSQL 16 et Python 3.12 via AppStream sur la 9, authentification scram, SELinux, firewalld, certificat provisoire |
+
+Chaque modification du dépôt fabrique le fichier, puis l'installe seul, deux fois de suite, sur des machines vierges : Debian 13, Ubuntu 24.04, Fedora 44 et la dernière Fedora, AlmaLinux 9 et AlmaLinux 10, avec et sans port personnalisé. Un test lance aussi `install.sh` directement depuis un clone, sans rien construire avant. La CI teste AlmaLinux parce que RHEL demande une souscription ; les paquets sont les mêmes.
+
+Après l'installation :
+
+| Élément | Emplacement |
+|---|---|
+| Application | `/opt/mind-mapper` (version dans `/opt/mind-mapper/VERSION`) |
+| Configuration | `/etc/mind-mapper/api.env` (droits 640) |
+| Service API | `mind-mapper-api.service`, sur 127.0.0.1 et le port choisi |
+| Sauvegarde | `mind-mapper-backup.timer`, chaque nuit vers `/var/backups/mind-mapper`, 14 jours gardés |
+| Reverse proxy | `/etc/caddy/Caddyfile` ou `/etc/nginx/conf.d/mind-mapper.conf` |
+| Journal d'audit | table en ajout seul : le compte de l'application ne peut ni modifier ni effacer |
+
+**Certificat HTTPS.** Au départ, Caddy utilise son autorité interne (`tls internal`) et nginx un certificat autosigné provisoire. Pour mettre le certificat de votre PKI, connectez-vous en administrateur et ouvrez l'onglet **Serveur** : déposez le certificat, la clé privée (sans mot de passe) et la chaîne, au format PEM. Avant toute installation, le serveur vérifie que la clé correspond au certificat, que le certificat couvre le nom DNS choisi et qu'il est en cours de validité, et que la chaîne est dans l'ordre. Il recharge ensuite le proxy sans coupure. Si quelque chose échoue, l'ancien certificat reste en place. Un bouton permet de revenir au certificat interne.
+
+L'API n'a aucun droit sur le proxy. Elle dépose le certificat dans `/var/lib/mind-mapper/tls`, et c'est le service système `mind-mapper-tls` (déclenché par `mind-mapper-tls.path`) qui refait ses propres vérifications, puis installe le certificat dans `/etc/ssl/mind-mapper/custom` et recharge Caddy ou nginx.
+
+**Port HTTPS.** Le port choisi à l'installation se change aussi dans l'onglet **Serveur** : 443, ou un port entre 1024 et 65535. Le même service système vérifie que le port est libre, réécrit la configuration du proxy, déclare le port à SELinux et l'ouvre dans firewalld si besoin, recharge le proxy et contrôle que l'application répond bien sur la nouvelle adresse. Ce n'est qu'ensuite qu'il referme l'ancien port. Au moindre problème, il remet la configuration précédente et l'ancien port continue de servir. Une fois le changement fait, le navigateur est emmené vers la nouvelle adresse. Le port est enregistré dans `api.env`, une mise à jour le garde donc.
+
+Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
+
+---
+
+© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

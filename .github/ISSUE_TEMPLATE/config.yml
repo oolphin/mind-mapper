@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une faille de sécurité
+    url: https://github.com/oolphin/mind-mapper/blob/main/SECURITY.md
+    about: Pas d'issue publique pour une faille. Écrivez à contact@thetekitpro.fr.
+  - name: Une question sur l'installation
+    url: https://github.com/oolphin/mind-mapper/blob/main/docs/INSTALLATION.md
+    about: Les options, la mise à jour, le certificat et le port sont détaillés ici.

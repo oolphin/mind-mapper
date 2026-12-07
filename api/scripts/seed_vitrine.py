@@ -1,0 +1,464 @@
+"""Jeu de démonstration complet, pour les captures d'écran et pour essayer l'outil en vrai.
+
+Ne jamais lancer en production. Toutes les sociétés, personnes et adresses sont fictives.
+
+Crée les tables si besoin (sans Alembic), six comptes et quatre interventions bien remplies :
+carte avec phases, tâches, dépendances, plusieurs personnes par tâche, check-lists à moitié
+cochées, plans d'adressage, livrables et incidents. Les interventions passent par le même
+import que les fichiers d'export, ce qui garde le jeu cohérent avec le format.
+
+    python -m scripts.seed_vitrine "un-mot-de-passe-long"
+
+Comptes créés (même mot de passe pour tous) :
+    camille.durand@demo.fr   cheffe de projet
+    karim.benali@demo.fr     technicien réseau
+    julie.moreau@demo.fr     technicienne systèmes
+    thomas.lefevre@demo.fr   sécurité
+    sophie.martin@demo.fr    lecture seule (côté client)
+    admin@demo.fr            administrateur (Lucas Bernard)
+"""
+
+import asyncio
+import sys
+from datetime import UTC, datetime, timedelta
+
+from app import transfer
+from app.db import Base, SessionLocal, engine
+from app.models import User
+from app.security import hash_password
+
+ACCOUNTS = [
+    ("camille.durand", "Camille Durand"),
+    ("karim.benali", "Karim Benali"),
+    ("julie.moreau", "Julie Moreau"),
+    ("thomas.lefevre", "Thomas Lefèvre"),
+    ("sophie.martin", "Sophie Martin"),
+    ("admin", "Lucas Bernard"),
+]
+
+PEOPLE = [
+    {"ref": "camille", "display_name": "Camille Durand", "email": "camille.durand@demo.fr", "role": "chef_projet"},
+    {"ref": "karim", "display_name": "Karim Benali", "email": "karim.benali@demo.fr", "role": "technicien"},
+    {"ref": "julie", "display_name": "Julie Moreau", "email": "julie.moreau@demo.fr", "role": "technicien"},
+    {"ref": "thomas", "display_name": "Thomas Lefèvre", "email": "thomas.lefevre@demo.fr", "role": "technicien"},
+    {"ref": "sophie", "display_name": "Sophie Martin", "email": "sophie.martin@demo.fr", "role": "lecteur"},
+    # Intervenant extérieur, sans compte : il apparaît sur la carte mais ne se connecte pas.
+    {"ref": "nicolas", "display_name": "Nicolas Petit (câblage)"},
+]
+
+T0 = datetime(2027, 3, 12, 20, 0, tzinfo=UTC)
+
+
+def day(n: int, hour: int = 18) -> str:
+    return (T0 + timedelta(days=n)).replace(hour=hour).isoformat()
+
+
+class Builder:
+    """Petit outil pour écrire une carte lisiblement : phase(), task(), dep()."""
+
+    def __init__(self, root_title: str):
+        self.nodes: list[dict] = []
+        self.deps: list[dict] = []
+        self._pos: dict[str | None, int] = {}
+        self.root = self._add(None, "jalon", root_title, status="en_cours", key=True)
+
+    def _add(self, parent, kind, title, status="a_faire", key=False, people=(), lead=None, checks=(), due=None):
+        ref = f"n{len(self.nodes) + 1}"
+        pos = self._pos.get(parent, 0)
+        self._pos[parent] = pos + 1
+        self.nodes.append(
+            {
+                "ref": ref,
+                "parent": parent,
+                "position": pos,
+                "kind": kind,
+                "title": title,
+                "status": status,
+                "is_key_point": key,
+                "due_at": due,
+                "assignees": [{"person": p, "is_lead": p == lead} for p in people],
+                # « + » devant un point : coché ; « ! » : bloquant.
+                "checklist": [
+                    {"label": c.lstrip("!+"), "is_done": "+" in c[:2], "is_blocking": "!" in c[:2]} for c in checks
+                ],
+            }
+        )
+        return ref
+
+    def phase(self, title, status="a_faire"):
+        return self._add(self.root, "phase", title, status=status)
+
+    def task(self, parent, title, status="a_faire", **kw):
+        return self._add(parent, "tache", title, status=status, **kw)
+
+    def milestone(self, parent, title, status="a_faire", **kw):
+        return self._add(parent, "jalon", title, status=status, key=True, **kw)
+
+    def dep(self, node, depends_on):
+        self.deps.append({"node": node, "depends_on": depends_on})
+
+
+def datacenter() -> dict:
+    b = Builder("Datacenter de Nantes")
+    cad = b.phase("Cadrage", "termine")
+    b.task(
+        cad,
+        "Périmètre validé",
+        "termine",
+        key=True,
+        people=["camille"],
+        lead="camille",
+        checks=["+Liste des applications concernées", "+Contraintes d'arrêt par métier", "+Validation du comité"],
+    )
+    b.task(
+        cad,
+        "Inventaire baies et flux",
+        "termine",
+        people=["karim", "julie"],
+        lead="karim",
+        checks=["+Relevé des baies A1 à A6", "+Export ARP et tables MAC", "+Matrice de flux sortants"],
+    )
+
+    prep = b.phase("Préparation", "en_cours")
+    cab = b.task(
+        prep,
+        "Câblage des baies",
+        "termine",
+        people=["nicolas", "karim"],
+        lead="nicolas",
+        checks=["+Rocades fibre testées", "+Brassage cuivre étiqueté", "+Photos avant/après"],
+        due=day(-6),
+    )
+    cfg = b.task(
+        prep,
+        "Préconfig. switchs cœur",
+        "en_cours",
+        key=True,
+        people=["karim"],
+        lead="karim",
+        checks=[
+            "+VLAN et trunks",
+            "+Agrégats LACP vers les ESXi",
+            "Spanning-tree et priorités",
+            "!Sauvegarde des configurations",
+        ],
+        due=day(-2),
+    )
+    fw = b.task(
+        prep,
+        "Règles firewall",
+        "en_cours",
+        people=["thomas"],
+        lead="thomas",
+        checks=["+Import de la matrice de flux", "Revue des règles any/any", "!Validation sécurité"],
+        due=day(-1),
+    )
+    rb = b.task(
+        prep,
+        "Plan de retour arrière",
+        "a_faire",
+        key=True,
+        people=["camille", "julie"],
+        lead="camille",
+        checks=["!Point de non-retour défini", "Sauvegardes vérifiées", "Contacts d'astreinte"],
+    )
+    b.dep(cfg, cab)
+
+    bas = b.phase("Nuit de bascule")
+    gng = b.milestone(
+        bas,
+        "Go / No go",
+        people=["camille", "sophie"],
+        lead="camille",
+        due=day(0, 19),
+        checks=["!Prérequis tous verts", "!Accord écrit du client"],
+    )
+    vm = b.task(
+        bas,
+        "Migration des VM",
+        people=["julie"],
+        lead="julie",
+        checks=["Contrôleurs de domaine", "ERP et base SQL", "Serveurs de fichiers", "Applicatifs métier"],
+        due=day(0, 23),
+    )
+    ip = b.task(
+        bas,
+        "Re-IP des serveurs",
+        people=["julie", "karim"],
+        lead="julie",
+        checks=["!Enregistrements DNS mis à jour", "Baux DHCP réservés", "Ping de chaque serveur"],
+        due=day(1, 2),
+    )
+    rt = b.task(
+        bas,
+        "Bascule du routage WAN",
+        "bloque",
+        key=True,
+        people=["karim", "thomas"],
+        lead="karim",
+        checks=["Annonce BGP du nouveau préfixe", "!Retrait de l'ancienne route", "Test depuis les agences"],
+        due=day(1, 3),
+    )
+    b.dep(gng, cfg)
+    b.dep(gng, fw)
+    b.dep(gng, rb)
+    b.dep(vm, gng)
+    b.dep(ip, vm)
+    b.dep(rt, ip)
+
+    rec = b.phase("Recette et supervision")
+    tst = b.task(
+        rec,
+        "Tests avec les métiers",
+        key=True,
+        people=["sophie", "julie"],
+        lead="sophie",
+        checks=["Connexion ERP", "Impression étiquettes logistique", "Messagerie", "VPN nomades"],
+    )
+    sup = b.task(
+        rec,
+        "Mise en supervision",
+        people=["thomas"],
+        checks=["Hôtes mis à jour dans Zabbix", "Seuils d'alerte revus", "Tableau de bord partagé"],
+    )
+    b.dep(tst, rt)
+    b.dep(sup, ip)
+
+    clo = b.phase("Clôture")
+    b.task(
+        clo,
+        "Livraison des plans",
+        people=["camille", "karim"],
+        checks=["Plan réseau à jour", "Plan d'adressage", "Synoptique des baies"],
+    )
+    rap = b.task(clo, "Rapport d'intervention", key=True, people=["camille"], lead="camille")
+    b.dep(rap, tst)
+
+    plans = [
+        {
+            "ref": "p1",
+            "label": "Serveurs",
+            "old_cidr": "192.168.10.0/24",
+            "new_cidr": "10.44.10.0/24",
+            "old_vlan": 10,
+            "new_vlan": 110,
+            "new_gateway": "10.44.10.1",
+        },
+        {
+            "ref": "p2",
+            "label": "Stockage iSCSI",
+            "old_cidr": "192.168.20.0/24",
+            "new_cidr": "10.44.20.0/24",
+            "old_vlan": 20,
+            "new_vlan": 120,
+            "new_gateway": "10.44.20.1",
+        },
+        {
+            "ref": "p3",
+            "label": "Administration",
+            "old_cidr": "192.168.99.0/24",
+            "new_cidr": "10.44.99.0/24",
+            "old_vlan": 99,
+            "new_vlan": 199,
+            "new_gateway": "10.44.99.1",
+        },
+        {"ref": "p4", "label": "DMZ", "new_cidr": "172.16.44.0/27", "new_vlan": 300, "new_gateway": "172.16.44.1"},
+    ]
+    rows = [
+        ("NTE-DC-01", "serveur", "Dell", "PowerEdge R660", "p1", "192.168.10.10", "10.44.10.10", "valide"),
+        ("NTE-DC-02", "serveur", "Dell", "PowerEdge R660", "p1", "192.168.10.11", "10.44.10.11", "valide"),
+        ("NTE-ERP-01", "serveur", "HPE", "ProLiant DL380", "p1", "192.168.10.20", "10.44.10.20", "bascule"),
+        ("NTE-SQL-01", "serveur", "HPE", "ProLiant DL380", "p1", "192.168.10.21", "10.44.10.21", "bascule"),
+        ("NTE-FS-01", "serveur", "Dell", "PowerEdge R760", "p1", "192.168.10.30", "10.44.10.30", "a_faire"),
+        ("NTE-PRT-01", "serveur", "Dell", "PowerEdge R450", "p1", "192.168.10.40", "10.44.10.40", "a_faire"),
+        ("NTE-SAN-A", "autre", "NetApp", "AFF A250", "p2", "192.168.20.5", "10.44.20.5", "valide"),
+        ("NTE-SAN-B", "autre", "NetApp", "AFF A250", "p2", "192.168.20.6", "10.44.20.6", "valide"),
+        ("NTE-CORE-01", "switch", "Cisco", "Catalyst 9500", "p3", "192.168.99.2", "10.44.99.2", "valide"),
+        ("NTE-CORE-02", "switch", "Cisco", "Catalyst 9500", "p3", "192.168.99.3", "10.44.99.3", "valide"),
+        ("NTE-FW-01", "firewall", "Fortinet", "FortiGate 200F", "p3", "192.168.99.1", "10.44.99.1", "bascule"),
+        ("NTE-ESX-01", "serveur", "Dell", "PowerEdge R760", "p3", "192.168.99.21", "10.44.99.21", "a_faire"),
+        ("NTE-ESX-02", "serveur", "Dell", "PowerEdge R760", "p3", "192.168.99.22", "10.44.99.22", "a_faire"),
+        ("NTE-WEB-01", "serveur", "Dell", "PowerEdge R450", "p4", None, "172.16.44.10", "a_faire"),
+        ("NTE-RP-01", "serveur", "Dell", "PowerEdge R450", "p4", None, "172.16.44.11", "a_faire"),
+    ]
+    assets, mappings = [], []
+    for i, (host, kind, vendor, model, plan, old, new, st) in enumerate(rows, 1):
+        assets.append(
+            {
+                "ref": f"a{i}",
+                "hostname": host,
+                "kind": kind,
+                "vendor": vendor,
+                "model": model,
+                "location": "Baie A" + str((i % 4) + 1),
+            }
+        )
+        mappings.append({"asset": f"a{i}", "plan": plan, "old_ip": old, "new_ip": new, "status": st})
+
+    return {
+        "format": transfer.FORMAT,
+        "version": transfer.VERSION,
+        "project": {
+            "code": "NTE-DC27",
+            "title": "Déménagement du datacenter de Nantes",
+            "kind": "site",
+            "status": "en_cours",
+            "window_start": day(0, 19),
+            "window_end": day(1, 6),
+            "rollback_deadline": day(1, 3),
+        },
+        "people": PEOPLE,
+        "nodes": b.nodes,
+        "dependencies": b.deps,
+        "plans": plans,
+        "assets": assets,
+        "mappings": mappings,
+        "deliverables": [
+            {"kind": "plan_reseau", "title": "Plan réseau cible Nantes", "status": "valide", "owner": "karim"},
+            {
+                "kind": "plan_adressage",
+                "title": "Plan d'adressage 10.44.0.0/16",
+                "status": "relecture",
+                "owner": "karim",
+            },
+            {"kind": "matrice_flux", "title": "Matrice de flux inter-zones", "status": "relecture", "owner": "thomas"},
+            {"kind": "procedure", "title": "Procédure de bascule pas à pas", "status": "brouillon", "owner": "camille"},
+        ],
+        "incidents": [
+            {
+                "node": rt,
+                "severity": "majeur",
+                "description": "L'opérateur n'a pas encore ouvert la session BGP sur le nouveau routeur.",
+            },
+        ],
+    }
+
+
+def segmentation() -> dict:
+    b = Builder("Siège de Lyon")
+    con = b.phase("Conception", "termine")
+    b.task(
+        con,
+        "Cartographie des flux",
+        "termine",
+        key=True,
+        people=["thomas"],
+        lead="thomas",
+        checks=["+Capture NetFlow sur 15 jours", "+Flux applicatifs identifiés"],
+    )
+    b.task(
+        con,
+        "VLAN et zones de confiance",
+        "termine",
+        key=True,
+        people=["karim", "thomas"],
+        checks=["+Utilisateurs", "+Serveurs", "+Imprimantes", "+Caméras", "+Invités"],
+    )
+    pre = b.phase("Préparation", "en_cours")
+    acl = b.task(
+        pre,
+        "ACL et règles inter-VLAN",
+        "en_cours",
+        people=["thomas"],
+        lead="thomas",
+        checks=["+Règles rédigées", "Revue par un pair", "!Validation RSSI"],
+    )
+    sw = b.task(
+        pre,
+        "14 switchs d'étage",
+        "en_cours",
+        people=["karim", "nicolas"],
+        lead="karim",
+        checks=["+Étages 1 et 2", "+Étage 3", "Étages 4 et 5", "Sous-sol"],
+    )
+    bas = b.phase("Bascule par étage")
+    e1 = b.task(bas, "Étage 1 : comptabilité", people=["karim"], checks=["Ports passés", "Tests utilisateurs"])
+    e2 = b.task(bas, "Étage 2 : direction", people=["karim"], checks=["Ports passés", "Tests utilisateurs"])
+    b.dep(e1, acl)
+    b.dep(e1, sw)
+    b.dep(e2, e1)
+    b.phase("Recette et supervision")
+    return {
+        "format": transfer.FORMAT,
+        "version": transfer.VERSION,
+        "project": {
+            "code": "LYO-SEG",
+            "title": "Segmentation réseau du siège de Lyon",
+            "kind": "segmentation",
+            "status": "en_cours",
+        },
+        "people": PEOPLE,
+        "nodes": b.nodes,
+        "dependencies": b.deps,
+    }
+
+
+def rachat() -> dict:
+    b = Builder("Orbital Logistique")
+    c = b.phase("Cadrage", "termine")
+    b.task(c, "Audit du SI racheté", "termine", key=True, people=["camille", "thomas"])
+    m = b.phase("Messagerie et identité", "en_cours")
+    b.task(m, "Approbation des forêts AD", "termine", people=["julie"])
+    b.task(
+        m,
+        "240 boîtes aux lettres",
+        "en_cours",
+        people=["julie"],
+        checks=["+Lot pilote (20)", "+Lot 1 (80)", "Lot 2 (140)"],
+    )
+    r = b.phase("Réseau")
+    b.task(r, "Tunnel IPsec provisoire", "termine", people=["thomas"])
+    b.task(r, "Raccordement MPLS", people=["karim"])
+    b.phase("Applications métier")
+    return {
+        "format": transfer.FORMAT,
+        "version": transfer.VERSION,
+        "project": {
+            "code": "ORB-INT",
+            "title": "Intégration du SI d'Orbital Logistique",
+            "kind": "societe",
+            "status": "en_cours",
+        },
+        "people": PEOPLE,
+        "nodes": b.nodes,
+        "dependencies": b.deps,
+    }
+
+
+def wifi() -> dict:
+    b = Builder("Entrepôt de Bordeaux")
+    e = b.phase("Étude")
+    b.task(e, "Site survey prédictif", "termine", people=["karim"])
+    b.task(e, "Commande des 38 bornes", "en_cours", people=["camille"])
+    b.phase("Pose et configuration")
+    return {
+        "format": transfer.FORMAT,
+        "version": transfer.VERSION,
+        "project": {"code": "BDX-WIFI", "title": "Wifi de l'entrepôt de Bordeaux", "kind": "wifi"},
+        "people": PEOPLE,
+        "nodes": b.nodes,
+        "dependencies": b.deps,
+    }
+
+
+async def main(password: str) -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with SessionLocal() as db:
+        users = {}
+        for login, name in ACCOUNTS:
+            u = User(email=f"{login}@demo.fr", display_name=name, password_hash=hash_password(password))
+            u.is_admin = login == "admin"
+            db.add(u)
+            users[login] = u
+        await db.flush()
+        for build in (wifi, rachat, segmentation, datacenter):
+            await transfer.restore(db, transfer.parse(build()), users["camille.durand"])
+        await db.commit()
+    print("Jeu de démonstration créé : 4 interventions, 6 comptes.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    asyncio.run(main(sys.argv[1]))

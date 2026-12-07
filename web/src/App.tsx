@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
-import { BrandMark, initials, ModeSwitch } from "./components/ModeSwitch";
+import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
+import { setLang, t } from "./i18n";
 import { setModePref } from "./theme";
 import { Customize } from "./views/Customize";
 import { FromDocument } from "./views/FromDocument";
@@ -27,6 +28,8 @@ export function App() {
   const ready = me.isSuccess && !me.data.must_change_password;
   // Le mode choisi sur un autre poste prend le pas sur celui gardé par ce navigateur.
   useEffect(() => { if (me.data?.theme_mode) setModePref(me.data.theme_mode); }, [me.data?.theme_mode]);
+  // Même chose pour la langue enregistrée sur le compte.
+  useEffect(() => { if (me.data?.lang) setLang(me.data.lang); }, [me.data?.lang]);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
   const [current, setCurrent] = useState<Project | null>(null);
   const [tab, setTab] = useState<Tab>("carte");
@@ -38,7 +41,7 @@ export function App() {
   });
   function confirmDrop(p: Project) {
     const code = window.prompt(
-      `Supprimer définitivement « ${p.title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code ${p.code} pour confirmer :`,
+      t("Supprimer définitivement « {title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code {code} pour confirmer :", { title: p.title, code: p.code }),
     );
     if (code !== null) drop.mutate({ id: p.id, code: code.trim() });
   }
@@ -53,14 +56,14 @@ export function App() {
     onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
 
-  if (me.isPending || settings.isPending) return <p className="pad">Chargement…</p>;
+  if (me.isPending || settings.isPending) return <p className="pad">{t("Chargement…")}</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
   if (me.data.must_change_password) return <ChangePassword me={me.data} onDone={reloadMe} />;
 
   const list = projects.data ?? [];
   const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
-  const tabBtn = (t: Tab, label: string) => (
-    <button aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{label}</button>
+  const tabBtn = (id: Tab, label: string) => (
+    <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
   );
   const needsProject = tab === "carte" || tab === "reip" || tab === "membres";
 
@@ -72,40 +75,41 @@ export function App() {
             {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
             <span>{BRAND.name}</span>
           </div>
+          <LangSwitch signedIn />
           <ModeSwitch signedIn />
-          <button className="userchip" onClick={() => setTab("motdepasse")} title="Mon compte et mot de passe">
+          <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
             <span className="avatar" aria-hidden="true">{initials(me.data.display_name)}</span>
             {me.data.display_name}
           </button>
           <button className="btn ghost sm" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
-            Déconnexion
+            {t("Déconnexion")}
           </button>
         </div>
         <div className="toprow">
           <div className="title grow">
-            <h1>{project?.title ?? "Aucune intervention"}</h1>
+            <h1>{project?.title ?? t("Aucune intervention")}</h1>
             {project && <span className="kindtag">{KIND_LABEL[project.kind] ?? project.kind}</span>}
           </div>
           {list.length > 1 && (
-            <select aria-label="Intervention" value={project?.id}
+            <select aria-label={t("Intervention")} value={project?.id}
               onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
               {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
             </select>
           )}
           {project?.can_edit && (
-            <button className="btn ghost sm" title="Télécharger toute l'intervention pour la reprendre sur une autre installation"
+            <button className="btn ghost sm" title={t("Télécharger toute l'intervention pour la reprendre sur une autre installation")}
               disabled={exporter.isPending} onClick={() => exporter.mutate(project.id)}>
-              Exporter
+              {t("Exporter")}
             </button>
           )}
           {project?.can_edit && (
-            <button className="btn ghost sm danger-ghost" title="Supprimer cette intervention (créée par erreur…)"
+            <button className="btn ghost sm danger-ghost" title={t("Supprimer cette intervention (créée par erreur…)")}
               disabled={drop.isPending} onClick={() => confirmDrop(project)}>
-              Supprimer l'intervention
+              {t("Supprimer l'intervention")}
             </button>
           )}
         </div>
-        <nav className="tabs" aria-label="Sections">
+        <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("carte", "Mind map")}
           {tabBtn("reip", "Plan d'adressage")}
           {tabBtn("membres", "Membres")}
@@ -118,7 +122,7 @@ export function App() {
       <main key={tab}>
         {needsProject && !project && (
           <div className="stackv">
-            <p>Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.</p>
+            <p>{t("Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.")}</p>
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
             <FromDocument onImported={imported} />
             <ImportProject onImported={imported} />

@@ -139,6 +139,8 @@ class User(Timestamped, Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Mode d'affichage choisi par l'utilisateur (light, dark, system) ; vide = celui de l'installation
     theme_mode: Mapped[str | None] = mapped_column(String(8))
+    # Langue de l'interface choisie par l'utilisateur (fr, en) ; vide = celle du navigateur
+    lang: Mapped[str | None] = mapped_column(String(5))
 
     @property
     def mfa_enabled(self) -> bool:

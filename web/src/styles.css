@@ -89,6 +89,7 @@ nav.tabs button[aria-current=page]::after{transform:scaleX(1)}
 .modeswitch button:hover{color:var(--on-chrome)}
 .modeswitch button[aria-pressed=true]{background:var(--on-chrome);color:var(--chrome)}
 .modeswitch svg{width:16px;height:16px}
+.langswitch button{width:auto;min-width:30px;padding:0 8px;font-size:.74rem;font-weight:650;letter-spacing:.04em}
 
 /* ---------- Surfaces ---------- */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:var(--s4);box-shadow:var(--shadow-1)}

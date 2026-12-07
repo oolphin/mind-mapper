@@ -53,10 +53,14 @@ class MeOut(BaseModel):
     must_change_password: bool
     mfa_enabled: bool = False
     theme_mode: Literal["light", "dark", "system"] | None = None
+    lang: Literal["fr", "en"] | None = None
 
 
 class Preferences(BaseModel):
+    """Seuls les champs envoyés sont modifiés : choisir la langue ne touche pas au mode, et inversement."""
+
     theme_mode: Literal["light", "dark", "system"] | None = None
+    lang: Literal["fr", "en"] | None = None
 
 
 class LoginOut(BaseModel):

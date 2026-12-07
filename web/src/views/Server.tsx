@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type CertPart, type TlsStatus } from "../api";
 import { Security } from "./Security";
+import { fmtDate, fmtDateTime, t } from "../i18n";
 
-const day = (d: string) => new Date(d).toLocaleDateString("fr-FR", { dateStyle: "long" });
+const day = (d: string) => fmtDate(d, { dateStyle: "long" });
 const daysLeft = (d: string) => Math.floor((new Date(d).getTime() - Date.now()) / 86_400_000);
 
 type Field = "certificate" | "private_key" | "chain";
@@ -18,21 +19,21 @@ function Current({ st }: { st: TlsStatus }) {
   if (!c) {
     return (
       <p>
-        Certificat <strong>interne</strong> généré par le serveur pour <code>{st.domain || "ce serveur"}</code>.
-        Les navigateurs afficheront un avertissement tant que vous n'aurez pas déposé un certificat de votre autorité.
+        {t("Certificat")} <strong>{t("interne")}</strong> {t("généré par le serveur pour")} <code>{st.domain || t("ce serveur")}</code>.
+        {" "}{t("Les navigateurs afficheront un avertissement tant que vous n'aurez pas déposé un certificat de votre autorité.")}
       </p>
     );
   }
   const left = daysLeft(c.not_after);
   return (
     <dl className="facts">
-      <dt>Certificat</dt><dd>{c.subject}</dd>
-      <dt>Émis par</dt><dd>{c.issuer}{c.self_signed && " (autosigné)"}</dd>
-      <dt>Noms couverts</dt><dd>{c.names.join(", ") || "aucun"}</dd>
-      <dt>Valable jusqu'au</dt>
-      <dd className={left < 30 ? "err" : undefined}>{day(c.not_after)} ({left} jours restants)</dd>
-      <dt>Chaîne</dt>
-      <dd>{st.chain.length ? st.chain.map((x) => x.subject).join(" → ") : "aucun certificat intermédiaire déposé"}</dd>
+      <dt>{t("Certificat")}</dt><dd>{c.subject}</dd>
+      <dt>{t("Émis par")}</dt><dd>{c.issuer}{c.self_signed && t(" (autosigné)")}</dd>
+      <dt>{t("Noms couverts")}</dt><dd>{c.names.join(", ") || t("aucun")}</dd>
+      <dt>{t("Valable jusqu'au")}</dt>
+      <dd className={left < 30 ? "err" : undefined}>{day(c.not_after)} {t("({n} jours restants)", { n: left })}</dd>
+      <dt>{t("Chaîne")}</dt>
+      <dd>{st.chain.length ? st.chain.map((x) => x.subject).join(" → ") : t("aucun certificat intermédiaire déposé")}</dd>
     </dl>
   );
 }
@@ -63,7 +64,7 @@ function PortCard({ st }: { st: TlsStatus }) {
   useEffect(() => {
     if (target === null) return;
     const goto = () => { location.href = urlFor(st.domain, target) + location.pathname; };
-    if (watch.error) { const t = setTimeout(goto, 2000); return () => clearTimeout(t); }
+    if (watch.error) { const timer = setTimeout(goto, 2000); return () => clearTimeout(timer); }
     const now = watch.data;
     if (!now || now.pending) return;
     if (now.port === target) goto();
@@ -77,21 +78,19 @@ function PortCard({ st }: { st: TlsStatus }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     const port = Number(value);
-    if (!confirm(`Mind Mapper sera servi sur ${urlFor(st.domain, port)}. L'adresse actuelle cessera de répondre. Continuer ?`)) return;
+    if (!confirm(t("Mind Mapper sera servi sur {url}. L'adresse actuelle cessera de répondre. Continuer ?", { url: urlFor(st.domain, port) }))) return;
     change.mutate(port);
   }
 
   return (
     <form className="card stackv" onSubmit={submit}>
-      <h2>Port HTTPS</h2>
-      <p>Adresse actuelle : <code>{st.url}</code></p>
+      <h2>{t("Port HTTPS")}</h2>
+      <p>{t("Adresse actuelle :")} <code>{st.url}</code></p>
       <p className="note">
-        443 ou un port entre 1024 et 65535. Le serveur vérifie que le port est libre, adapte le proxy,
-        SELinux et le pare-feu, contrôle que la nouvelle adresse répond, puis ferme l'ancienne.
-        Si quelque chose ne va pas, il garde le port actuel.
+        {t("443 ou un port entre 1024 et 65535. Le serveur vérifie que le port est libre, adapte le proxy, SELinux et le pare-feu, contrôle que la nouvelle adresse répond, puis ferme l'ancienne. Si quelque chose ne va pas, il garde le port actuel.")}
       </p>
       <label>
-        Nouveau port
+        {t("Nouveau port")}
         <input
           type="number" min={1} max={65535} required value={value}
           disabled={target !== null} onChange={(e) => setValue(e.target.value)}
@@ -99,18 +98,18 @@ function PortCard({ st }: { st: TlsStatus }) {
       </label>
       {target !== null && (
         <p role="status">
-          Passage au port {target} en cours… Vous serez redirigé vers <code>{urlFor(st.domain, target)}</code>.
+          {t("Passage au port {port} en cours… Vous serez redirigé vers", { port: target })} <code>{urlFor(st.domain, target)}</code>.
         </p>
       )}
       {problems.length > 0 && (
         <div className="err" role="alert">
-          <strong>Port refusé :</strong>
+          <strong>{t("Port refusé :")}</strong>
           <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
       )}
       <div className="row">
         <button className="btn" disabled={st.pending || target !== null || change.isPending || Number(value) === st.port}>
-          Changer le port
+          {t("Changer le port")}
         </button>
       </div>
     </form>
@@ -161,7 +160,7 @@ function ImportCard({ st, busy, onDone }: { st: TlsStatus; busy: boolean; onDone
   async function readPfx(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 64 * 1024) { setProblems(["fichier trop volumineux pour un certificat (64 Ko au plus)"]); return; }
+    if (file.size > 64 * 1024) { setProblems([t("fichier trop volumineux pour un certificat (64 Ko au plus)")]); return; }
     setPfx({ name: file.name, data: toBase64(new Uint8Array(await file.arrayBuffer())) });
   }
 
@@ -174,55 +173,54 @@ function ImportCard({ st, busy, onDone }: { st: TlsStatus; busy: boolean; onDone
   const ready = format === "pfx" ? !!pfx : !!form.certificate && !!form.private_key;
   return (
     <form className="card stackv" onSubmit={submit}>
-      <h2>Importer un certificat</h2>
+      <h2>{t("Importer un certificat")}</h2>
       <p className="note">
-        Le certificat doit couvrir <code>{st.domain || "le nom du serveur"}</code>. Le serveur vérifie que la clé
-        correspond, les dates, la chaîne et ses signatures avant de l'installer, puis recharge le proxy sans coupure.
-        En cas de problème, l'ancien certificat reste en place.
+        {t("Le certificat doit couvrir")} <code>{st.domain || t("le nom du serveur")}</code>.
+        {" "}{t("Le serveur vérifie que la clé correspond, les dates, la chaîne et ses signatures avant de l'installer, puis recharge le proxy sans coupure. En cas de problème, l'ancien certificat reste en place.")}
       </p>
-      <div className="row" role="radiogroup" aria-label="Format">
-        <label className="inline"><input type="radio" checked={format === "pem"} onChange={() => setFormat("pem")} /> PEM ou DER (.pem, .crt, .cer, .key)</label>
-        <label className="inline"><input type="radio" checked={format === "pfx"} onChange={() => setFormat("pfx")} /> PKCS#12 (.pfx, .p12)</label>
+      <div className="row" role="radiogroup" aria-label={t("Format")}>
+        <label className="inline"><input type="radio" checked={format === "pem"} onChange={() => setFormat("pem")} /> {t("PEM ou DER (.pem, .crt, .cer, .key)")}</label>
+        <label className="inline"><input type="radio" checked={format === "pfx"} onChange={() => setFormat("pfx")} /> {t("PKCS#12 (.pfx, .p12)")}</label>
       </div>
       {format === "pem" ? (
         <>
           {FIELDS.map((f) => (
             <label key={f.name}>
-              {f.label}
+              {t(f.label)}
               <input type="file" accept=".pem,.crt,.cer,.der,.key,.txt" onChange={(e) => readFile(f.name, e)} />
               <textarea
-                rows={4} spellCheck={false} placeholder={`ou collez le contenu ici (${f.hint})`}
+                rows={4} spellCheck={false} placeholder={t("ou collez le contenu ici ({hint})", { hint: t(f.hint) })}
                 required={f.required} value={form[f.name]}
                 onChange={(e) => setForm({ ...form, [f.name]: e.target.value })}
               />
             </label>
           ))}
           <label>
-            Mot de passe de la clé (seulement si elle est chiffrée)
+            {t("Mot de passe de la clé (seulement si elle est chiffrée)")}
             <input type="password" autoComplete="off" value={keyPassword} onChange={(e) => setKeyPassword(e.target.value)} />
           </label>
         </>
       ) : (
         <>
           <label>
-            Fichier PFX ou P12 (certificat, clé et chaîne)
+            {t("Fichier PFX ou P12 (certificat, clé et chaîne)")}
             <input type="file" accept=".pfx,.p12" onChange={readPfx} />
           </label>
-          {pfx && <p className="note">Fichier choisi : {pfx.name}</p>}
+          {pfx && <p className="note">{t("Fichier choisi : {name}", { name: pfx.name })}</p>}
           <label>
-            Mot de passe du fichier
+            {t("Mot de passe du fichier")}
             <input type="password" autoComplete="off" value={pfxPassword} onChange={(e) => setPfxPassword(e.target.value)} />
           </label>
         </>
       )}
       {problems.length > 0 && (
         <div className="err" role="alert">
-          <strong>Certificat refusé :</strong>
+          <strong>{t("Certificat refusé :")}</strong>
           <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
       )}
       <div className="row">
-        <button className="btn" disabled={busy || upload.isPending || !ready}>Vérifier et installer</button>
+        <button className="btn" disabled={busy || upload.isPending || !ready}>{t("Vérifier et installer")}</button>
       </div>
     </form>
   );
@@ -242,14 +240,14 @@ function ExportCard({ st, busy }: { st: TlsStatus; busy: boolean }) {
 
   async function exportPart(part: CertPart) {
     setError("");
-    try { await api.exportCert(part); } catch (e) { setError(e instanceof Error ? e.message : "Échec"); }
+    try { await api.exportCert(part); } catch (e) { setError(e instanceof Error ? e.message : t("Échec")); }
   }
 
   async function exportKey(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const passphrase = String(f.get("passphrase"));
-    if (passphrase !== String(f.get("passphrase2"))) { setError("Les deux saisies du mot de passe du fichier diffèrent."); return; }
+    if (passphrase !== String(f.get("passphrase2"))) { setError(t("Les deux saisies du mot de passe du fichier diffèrent.")); return; }
     setError(""); setInfo("");
     try {
       await api.requestKeyExport({ password: String(f.get("password")), otp: String(f.get("otp") || "") || null, passphrase });
@@ -259,13 +257,13 @@ function ExportCard({ st, busy }: { st: TlsStatus; busy: boolean }) {
         await new Promise((r) => setTimeout(r, 1000));
         if (await api.fetchKeyExport()) {
           setAskKey(false);
-          setInfo("Fichier PFX téléchargé. Il n'existe plus sur le serveur : gardez-le en lieu sûr.");
+          setInfo(t("Fichier PFX téléchargé. Il n'existe plus sur le serveur : gardez-le en lieu sûr."));
           return;
         }
       }
-      setError("Le serveur n'a pas préparé le fichier à temps.");
+      setError(t("Le serveur n'a pas préparé le fichier à temps."));
     } catch (err) {
-      setError(err instanceof ApiError && err.problems.length ? err.problems.join(", ") : err instanceof Error ? err.message : "Échec");
+      setError(err instanceof ApiError && err.problems.length ? err.problems.join(", ") : err instanceof Error ? err.message : t("Échec"));
     } finally {
       setWaiting(false);
     }
@@ -274,41 +272,39 @@ function ExportCard({ st, busy }: { st: TlsStatus; busy: boolean }) {
   if (st.mode !== "custom") {
     return (
       <div className="card stackv">
-        <h2>Exporter le certificat</h2>
-        <p className="note">Rien à exporter : le serveur utilise son certificat interne. Importez d'abord un certificat.</p>
+        <h2>{t("Exporter le certificat")}</h2>
+        <p className="note">{t("Rien à exporter : le serveur utilise son certificat interne. Importez d'abord un certificat.")}</p>
       </div>
     );
   }
   return (
     <div className="card stackv">
-      <h2>Exporter le certificat</h2>
-      <p className="note">Partie publique, au format PEM. Chaque export est inscrit au journal.</p>
+      <h2>{t("Exporter le certificat")}</h2>
+      <p className="note">{t("Partie publique, au format PEM. Chaque export est inscrit au journal.")}</p>
       <div className="row">
         {PARTS.map((p) => (
           <button key={p.part} className="btn ghost" disabled={p.part === "chain" && !st.chain.length}
-            onClick={() => exportPart(p.part)}>{p.label}</button>
+            onClick={() => exportPart(p.part)}>{t(p.label)}</button>
         ))}
       </div>
       {!askKey ? (
         <div className="row">
-          <button className="btn danger" disabled={busy} onClick={() => setAskKey(true)}>Exporter aussi la clé privée…</button>
+          <button className="btn danger" disabled={busy} onClick={() => setAskKey(true)}>{t("Exporter aussi la clé privée…")}</button>
         </div>
       ) : (
         <form className="stackv danger-zone" onSubmit={exportKey}>
-          <h3>Export de la clé privée</h3>
+          <h3>{t("Export de la clé privée")}</h3>
           <p className="note">
-            Avec cette clé, n'importe qui peut se faire passer pour ce serveur. Elle est livrée dans un fichier PFX
-            chiffré (AES-256) par le mot de passe que vous choisissez ci-dessous, téléchargeable une seule fois,
-            dans les 5 minutes. Confirmez votre identité pour continuer.
+            {t("Avec cette clé, n'importe qui peut se faire passer pour ce serveur. Elle est livrée dans un fichier PFX chiffré (AES-256) par le mot de passe que vous choisissez ci-dessous, téléchargeable une seule fois, dans les 5 minutes. Confirmez votre identité pour continuer.")}
           </p>
-          <label>Votre mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>
-          <label>Code TOTP (si activé)<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" /></label>
-          <label>Mot de passe du fichier PFX (12 caractères minimum)<input name="passphrase" type="password" autoComplete="new-password" minLength={12} required /></label>
-          <label>Confirmation<input name="passphrase2" type="password" autoComplete="new-password" minLength={12} required /></label>
-          <label className="inline"><input type="checkbox" required /> Je comprends que ce fichier doit être protégé comme un mot de passe.</label>
+          <label>{t("Votre mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
+          <label>{t("Code TOTP (si activé)")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" /></label>
+          <label>{t("Mot de passe du fichier PFX (12 caractères minimum)")}<input name="passphrase" type="password" autoComplete="new-password" minLength={12} required /></label>
+          <label>{t("Confirmation")}<input name="passphrase2" type="password" autoComplete="new-password" minLength={12} required /></label>
+          <label className="inline"><input type="checkbox" required /> {t("Je comprends que ce fichier doit être protégé comme un mot de passe.")}</label>
           <div className="row">
-            <button className="btn danger" disabled={busy || waiting}>{waiting ? "Préparation…" : "Exporter la clé"}</button>
-            <button type="button" className="btn ghost" onClick={() => { setAskKey(false); setError(""); }}>Annuler</button>
+            <button className="btn danger" disabled={busy || waiting}>{waiting ? t("Préparation…") : t("Exporter la clé")}</button>
+            <button type="button" className="btn ghost" onClick={() => { setAskKey(false); setError(""); }}>{t("Annuler")}</button>
           </div>
         </form>
       )}
@@ -334,7 +330,7 @@ export function Server() {
     onError: (e: Error) => setProblems([e.message]),
   });
 
-  if (tls.isPending) return <p>Chargement…</p>;
+  if (tls.isPending) return <p>{t("Chargement…")}</p>;
   if (tls.error) return <p className="err">{tls.error.message}</p>;
   const st = tls.data;
   const busy = st.pending || reset.isPending;
@@ -343,12 +339,12 @@ export function Server() {
   return (
     <section className="stackv narrow">
       <div className="card stackv">
-        <h2>Certificat HTTPS</h2>
+        <h2>{t("Certificat HTTPS")}</h2>
         <Current st={st} />
-        {st.pending && <p role="status">Changement en cours, le serveur recharge sa configuration…</p>}
+        {st.pending && <p role="status">{t("Changement en cours, le serveur recharge sa configuration…")}</p>}
         {!st.pending && last && (
           <p role="status" className={last.ok ? "ok" : "err"}>
-            {last.message}{last.at && ` (${new Date(last.at).toLocaleString("fr-FR")})`}
+            {last.message}{last.at && ` (${fmtDateTime(last.at)})`}
           </p>
         )}
         {problems.map((p) => <p key={p} className="err" role="alert">{p}</p>)}
@@ -356,8 +352,8 @@ export function Server() {
           <div className="row">
             <button
               className="btn ghost" disabled={busy}
-              onClick={() => { if (confirm("Revenir au certificat interne du serveur ?")) reset.mutate(); }}>
-              Revenir au certificat interne
+              onClick={() => { if (confirm(t("Revenir au certificat interne du serveur ?"))) reset.mutate(); }}>
+              {t("Revenir au certificat interne")}
             </button>
           </div>
         )}

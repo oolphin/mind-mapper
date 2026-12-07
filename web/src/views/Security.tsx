@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Blocked, type SecurityEvent } from "../api";
+import { fmtDateTime, t } from "../i18n";
 
 const LABELS: Record<string, string> = {
   login: "Connexion",
@@ -41,18 +42,18 @@ export function Security() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["security"] }),
   });
 
-  if (sec.isPending) return <div className="card"><p>Chargement…</p></div>;
+  if (sec.isPending) return <div className="card"><p>{t("Chargement…")}</p></div>;
   if (sec.error) return <div className="card"><p className="err">{sec.error.message}</p></div>;
   const { policy: p, blocked_emails, blocked_ips, events, admins_without_mfa } = sec.data;
 
   const list = (items: Blocked[], kind: "email" | "ip") =>
-    items.length === 0 ? <p className="note">Aucun.</p> : (
+    items.length === 0 ? <p className="note">{t("Aucun.")}</p> : (
       <ul>
         {items.map((b) => (
           <li key={b.value} className="row">
-            <code>{b.value}</code> encore {minutes(b.seconds)}
+            <code>{b.value}</code> {t("encore {time}", { time: minutes(b.seconds) })}
             <button className="btn ghost sm" disabled={unblock.isPending} onClick={() => unblock.mutate({ kind, value: b.value })}>
-              Débloquer
+              {t("Débloquer")}
             </button>
           </li>
         ))}
@@ -61,42 +62,45 @@ export function Security() {
 
   return (
     <div className="card stackv">
-      <h2>Sécurité</h2>
+      <h2>{t("Sécurité")}</h2>
       {admins_without_mfa.length > 0 && (
         <p className="err" role="alert">
-          Administrateurs sans double authentification : {admins_without_mfa.join(", ")}. Chacun peut l'activer
-          en cliquant sur son nom en haut à droite.
+          {t("Administrateurs sans double authentification : {list}. Chacun peut l'activer en cliquant sur son nom en haut à droite.", { list: admins_without_mfa.join(", ") })}
         </p>
       )}
       <details>
-        <summary>Politique en vigueur</summary>
+        <summary>{t("Politique en vigueur")}</summary>
         <ul className="note">
           <li>
-            Identifiant bloqué après {p.login_max_failures} échecs, d'abord {p.login_lock_minutes} min, puis le double à chaque
-            nouvelle série (au plus {Math.round(p.login_lock_max_minutes / 60)} h). Les adresses inexistantes sont traitées de la même façon.
+            {t("Identifiant bloqué après {n} échecs, d'abord {lock} min, puis le double à chaque nouvelle série (au plus {max} h). Les adresses inexistantes sont traitées de la même façon.", {
+              n: p.login_max_failures, lock: p.login_lock_minutes, max: Math.round(p.login_lock_max_minutes / 60),
+            })}
           </li>
-          <li>Adresse IP bloquée {p.login_ip_lock_minutes} min après {p.login_ip_max_failures} échecs en {p.login_ip_window_minutes} min, tous comptes confondus.</li>
-          <li>API limitée à {p.api_rate_per_minute} requêtes par minute et par adresse.</li>
+          <li>{t("Adresse IP bloquée {lock} min après {n} échecs en {window} min, tous comptes confondus.", {
+            lock: p.login_ip_lock_minutes, n: p.login_ip_max_failures, window: p.login_ip_window_minutes,
+          })}</li>
+          <li>{t("API limitée à {n} requêtes par minute et par adresse.", { n: p.api_rate_per_minute })}</li>
           <li>
-            Session fermée après {p.session_idle_minutes} min sans activité, {p.session_ttl_hours} h au plus,
-            {" "}{p.max_sessions_per_user} sessions ouvertes au plus par compte.
+            {t("Session fermée après {idle} min sans activité, {ttl} h au plus, {max} sessions ouvertes au plus par compte.", {
+              idle: p.session_idle_minutes, ttl: p.session_ttl_hours, max: p.max_sessions_per_user,
+            })}
           </li>
         </ul>
-        <p className="note">Ces valeurs se règlent dans /etc/mind-mapper/api.env (variables MM_LOGIN_*, MM_SESSION_*, MM_API_RATE_PER_MINUTE).</p>
+        <p className="note">{t("Ces valeurs se règlent dans /etc/mind-mapper/api.env (variables MM_LOGIN_*, MM_SESSION_*, MM_API_RATE_PER_MINUTE).")}</p>
       </details>
-      <h3>Identifiants bloqués</h3>
+      <h3>{t("Identifiants bloqués")}</h3>
       {list(blocked_emails, "email")}
-      <h3>Adresses IP bloquées</h3>
+      <h3>{t("Adresses IP bloquées")}</h3>
       {list(blocked_ips, "ip")}
-      <h3>Derniers événements</h3>
+      <h3>{t("Derniers événements")}</h3>
       <div className="scroll">
         <table>
-          <thead><tr><th>Date</th><th>Événement</th><th>Compte</th><th>Adresse</th><th>Détail</th></tr></thead>
+          <thead><tr><th>{t("Date")}</th><th>{t("Événement")}</th><th>{t("Compte")}</th><th>{t("Adresse")}</th><th>{t("Détail")}</th></tr></thead>
           <tbody>
             {events.map((e, i) => (
               <tr key={`${e.at}-${i}`} className={ALERT.has(e.action) ? "err" : undefined}>
-                <td>{new Date(e.at).toLocaleString("fr-FR")}</td>
-                <td>{LABELS[e.action] ?? e.action}</td>
+                <td>{fmtDateTime(e.at)}</td>
+                <td>{LABELS[e.action] ? t(LABELS[e.action]) : e.action}</td>
                 <td>{e.who ?? "—"}</td>
                 <td>{e.ip ?? "—"}</td>
                 <td>{detail(e)}</td>

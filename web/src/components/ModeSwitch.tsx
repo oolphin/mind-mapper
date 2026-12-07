@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { LANGS, type Lang, setLang, t, useLang } from "../i18n";
 import { MODE_LABEL, type ModePref, setModePref, useTheme } from "../theme";
 
 const ICONS: Record<ModePref, React.ReactNode> = {
@@ -33,11 +34,34 @@ export function ModeSwitch({ signedIn }: { signedIn: boolean }) {
     if (signedIn) api.savePreferences({ theme_mode: p }).catch(() => { /* gardé localement, réessayé au prochain choix */ });
   }
   return (
-    <div className="modeswitch" role="group" aria-label="Apparence">
+    <div className="modeswitch" role="group" aria-label={t("Apparence")}>
       {(["light", "dark", "system"] as ModePref[]).map((m) => (
-        <button key={m} type="button" aria-pressed={pref === m} title={`Mode ${MODE_LABEL[m].toLowerCase()}`}
-          aria-label={`Mode ${MODE_LABEL[m].toLowerCase()}`} onClick={() => choose(m)}>
+        <button key={m} type="button" aria-pressed={pref === m} title={t("Mode {name}", { name: t(MODE_LABEL[m]).toLowerCase() })}
+          aria-label={t("Mode {name}", { name: t(MODE_LABEL[m]).toLowerCase() })} onClick={() => choose(m)}>
           {ICONS[m]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Choix de la langue (FR / EN). Gardé par le navigateur et, une fois connecté, sur le compte.
+ * Le libellé de chaque bouton est dans sa propre langue : on retrouve la sienne même sans lire l'autre.
+ */
+export function LangSwitch({ signedIn }: { signedIn: boolean }) {
+  const current = useLang();
+  function choose(l: Lang) {
+    if (l === current) return;
+    if (signedIn) api.savePreferences({ lang: l }).catch(() => { /* gardé localement */ });
+    setLang(l);
+  }
+  return (
+    <div className="modeswitch langswitch" role="group" aria-label={t("Langue")}>
+      {LANGS.map((l) => (
+        <button key={l.code} type="button" lang={l.code} aria-pressed={current === l.code} title={l.label}
+          aria-label={l.label} onClick={() => choose(l.code)}>
+          {l.short}
         </button>
       ))}
     </div>

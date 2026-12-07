@@ -1020,3 +1020,12 @@ svg.diagram{--st:var(--line-strong);display:block;font-family:var(--font-body);o
 .diagram path.dg-area.link:hover{filter:brightness(1.08)}
 .diagram path.dg-area.sel{stroke:var(--accent-ink);stroke-width:3}
 @container (max-width:900px){.diagtip{display:none}}
+/* Couleurs de série (une par personne) et traits des courbes de suivi. */
+.diagram .tone-c0{--st:#2f6fd6}.diagram .tone-c1{--st:#e0447c}.diagram .tone-c2{--st:#1a9a6c}.diagram .tone-c3{--st:#d98a12}
+.diagram .tone-c4{--st:#7a4fd0}.diagram .tone-c5{--st:#0f97b3}.diagram .tone-c6{--st:#b8503a}.diagram .tone-c7{--st:#6b7f2a}
+.diagram .k-plan{stroke:var(--muted);stroke-width:2;stroke-dasharray:6 4}
+.diagram .k-real{stroke:var(--accent);stroke-width:2.8;stroke-linejoin:round}
+.diagram .k-ac{stroke:var(--st-en_cours);stroke-width:2.2}
+.diagram .k-total{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:2 4}
+.diagram .k-now{stroke:var(--accent-ink);stroke-width:1.6;stroke-dasharray:4 3}
+.diagram .dg-area.tone-c0,.diagram .dg-area.tone-a_faire,.diagram .dg-area.tone-en_cours,.diagram .dg-area.tone-termine{stroke:none}

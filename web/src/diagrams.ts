@@ -6,6 +6,7 @@
 // ne fait que dessiner la scène en SVG. Rien n'est stocké : on recalcule à chaque changement.
 // Pas de dépendance ici non plus, pour tester tel quel (tests/diagrammes.test.ts).
 
+import { PLANNING_BUILDERS } from "./diagramsPlanning.ts";
 import { matches, type Filter, type Status, STATUS_ORDER, type ViewNode, NO_FILTER } from "./workViews.ts";
 
 // --- Catalogue -----------------------------------------------------------------------------
@@ -15,10 +16,13 @@ export type DiagramKind =
   | "logigramme" | "couloirs" | "sequence" | "etats"
   | "pert" | "precedences" | "frise"
   | "ishikawa" | "raci" | "charge" | "phases_statuts" | "anneau"
-  | "topologie";
+  | "topologie"
+  | "gantt_detail" | "gantt_phases" | "gantt_personnes" | "gantt_jalons" | "gantt_reel" | "roadmap"
+  | "burndown" | "burnup" | "courbe_s" | "flux_cumules" | "histogramme" | "pareto"
+  | "eisenhower" | "cycle_v";
 
 /** Familles du catalogue, dans l'ordre d'affichage. */
-export type DiagramFamily = "structure" | "processus" | "planning" | "analyse" | "reseau";
+export type DiagramFamily = "structure" | "processus" | "gantt" | "planning" | "suivi" | "analyse" | "reseau";
 
 export interface DiagramInfo {
   id: DiagramKind;
@@ -43,9 +47,23 @@ export const DIAGRAMS: DiagramInfo[] = [
   { id: "couloirs", family: "processus", label: "Diagramme en couloirs", aka: "Swimlane, couloirs de nage", tip: "Un couloir par personne et une colonne par phase : qui fait quoi, et quand ça passe de main en main" },
   { id: "sequence", family: "processus", label: "Diagramme de séquence", aka: "UML séquence", tip: "Une ligne de vie par personne, les tâches dans l'ordre et les passages de relais entre personnes" },
   { id: "etats", family: "processus", label: "Diagramme d'états", aka: "Machine à états", tip: "Les quatre statuts, les passages possibles de l'un à l'autre et le nombre de tâches dans chacun" },
+  { id: "cycle_v", family: "processus", label: "Cycle en V", aka: "Modèle en V, conception et validation", tip: "Les phases de conception descendent à gauche, celles de vérification remontent à droite, chacune face à ce qu'elle vérifie" },
+  { id: "gantt_detail", family: "gantt", label: "Gantt détaillé", aka: "Toutes les tâches, numérotées, avec dépendances", tip: "Chaque tâche sur sa ligne avec son numéro, les phases en accolade, les dépendances en flèches et le chemin critique en rouge" },
+  { id: "gantt_phases", family: "gantt", label: "Gantt par phase", aka: "Gantt de synthèse", tip: "Une barre par phase, remplie selon son avancement, avec ses jalons" },
+  { id: "gantt_personnes", family: "gantt", label: "Gantt par personne", aka: "Plan de charge, Gantt des ressources", tip: "Une ligne par personne et ses tâches dessus ; deux tâches en même temps sont bordées de rouge" },
+  { id: "gantt_jalons", family: "gantt", label: "Gantt des jalons", aka: "Milestone chart", tip: "Les jalons et points clés à leur date prévue, avec l'échéance et l'écart quand elle est dépassée" },
+  { id: "gantt_reel", family: "gantt", label: "Gantt prévu / réel", aka: "Suivi des écarts, Gantt de suivi", tip: "Pour chaque tâche, la barre prévue et la barre réelle, et l'avance ou le retard à l'arrivée" },
+  { id: "roadmap", family: "planning", label: "Roadmap", aka: "Feuille de route", tip: "Un couloir par phase et ses grandes étapes dans le temps, pour présenter le planning sans le détail" },
   { id: "pert", family: "planning", label: "Réseau PERT", aka: "Diagramme de réseau, méthode des potentiels", tip: "Chaque tâche avec son début et sa fin au plus tôt, sa durée et sa marge ; le chemin critique en rouge" },
   { id: "precedences", family: "planning", label: "Graphe des dépendances", aka: "Diagramme de précédence", tip: "Seulement les tâches liées par une dépendance, rangées dans l'ordre où elles peuvent se faire" },
   { id: "frise", family: "planning", label: "Frise chronologique", aka: "Timeline", tip: "Les phases et les jalons sur un axe du temps" },
+  { id: "burndown", family: "suivi", label: "Burndown", aka: "Reste à faire", tip: "Les heures de travail qui restent, prévu et réel, face à un rythme régulier" },
+  { id: "burnup", family: "suivi", label: "Burnup", aka: "Travail fait et périmètre", tip: "Le nombre de tâches finies, prévu et réel, sous la ligne du périmètre" },
+  { id: "courbe_s", family: "suivi", label: "Courbe en S et valeur acquise", aka: "EVM, VP / VA / CR", tip: "Travail prévu, travail réellement acquis et temps passé, avec les indices de délai et de coût" },
+  { id: "flux_cumules", family: "suivi", label: "Diagramme de flux cumulés", aka: "CFD, Kanban", tip: "Combien de tâches sont à faire, en cours et terminées à chaque instant, d'après les changements de statut" },
+  { id: "histogramme", family: "suivi", label: "Histogramme de charge", aka: "Charge par tranche de temps", tip: "Les heures prévues de chaque personne par tranche de temps ; au-dessus du trait, il faut travailler à plusieurs" },
+  { id: "pareto", family: "suivi", label: "Diagramme de Pareto", aka: "Loi des 80/20", tip: "Le travail qui reste par personne, du plus chargé au moins chargé, et la part cumulée" },
+  { id: "eisenhower", family: "analyse", label: "Matrice d'Eisenhower", aka: "Urgent / important", tip: "Les tâches à faire rangées en quatre cases : important = point clé ou chemin critique, urgent = échéance proche ou dépassée" },
   { id: "ishikawa", family: "analyse", label: "Diagramme d'Ishikawa", aka: "Arête de poisson, causes et effet", tip: "L'intervention en tête, chaque phase est une arête et ses tâches les petites arêtes" },
   { id: "raci", family: "analyse", label: "Matrice d'affectation", aka: "RACI, matrice des responsabilités", tip: "Les tâches en lignes, les personnes en colonnes : R pour le responsable, P pour les participants" },
   { id: "charge", family: "analyse", label: "Carte de charge", aka: "Heatmap personnes × phases", tip: "Le nombre de tâches et d'heures de chaque personne dans chaque phase" },
@@ -60,7 +78,9 @@ export const isDiagramKind = (v: unknown): v is DiagramKind => typeof v === "str
 export const FAMILY_LABEL: Record<DiagramFamily, string> = {
   structure: "Structure",
   processus: "Processus",
+  gantt: "Gantt",
   planning: "Planning",
+  suivi: "Suivi et pilotage",
   analyse: "Analyse",
   reseau: "Réseau",
 };
@@ -68,7 +88,8 @@ export const FAMILY_LABEL: Record<DiagramFamily, string> = {
 // --- Scène ---------------------------------------------------------------------------------
 
 /** Couleur d'un élément : un statut, ou un rôle dans le dessin. */
-export type Tone = Status | "root" | "phase" | "neutral" | "lane" | "muted" | "plan" | "accent";
+/** c0 à c7 : couleurs de série, pour distinguer des personnes sur un même graphique. */
+export type Tone = Status | "root" | "phase" | "neutral" | "lane" | "muted" | "plan" | "accent" | `c${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`;
 export type Shape = "rect" | "round" | "pill" | "diamond" | "circle" | "note";
 
 export interface Box {
@@ -92,7 +113,8 @@ export interface Box {
   top?: boolean;
 }
 
-export type LineKind = "tree" | "flow" | "dep" | "crit" | "axis" | "grid" | "bone" | "life" | "handoff";
+export type LineKind = "tree" | "flow" | "dep" | "crit" | "axis" | "grid" | "bone" | "life" | "handoff"
+  | "plan" | "real" | "now" | "total" | "ac";
 export interface Line { id: string; d: string; kind: LineKind; arrow?: boolean }
 
 export interface Area { id: string; d: string; tone: Tone; node?: string; title?: string; heat?: number }
@@ -113,13 +135,13 @@ export interface Scene {
   empty?: string;
 }
 
-const scene = (): Scene => ({ w: 0, h: 0, areas: [], lines: [], boxes: [], labels: [] });
+export const scene = (): Scene => ({ w: 0, h: 0, areas: [], lines: [], boxes: [], labels: [] });
 
 /** Fixe la taille de la scène d'après son contenu, avec une marge. */
-function fit(s: Scene, pad = 24): Scene {
+export function fit(s: Scene, pad = 24): Scene {
   let w = 0, h = 0;
   for (const b of s.boxes) { w = Math.max(w, b.x + b.w); h = Math.max(h, b.y + b.h); }
-  for (const l of s.labels) { w = Math.max(w, l.x + (l.anchor === "end" ? 0 : l.text.length * (l.size ?? 12) * 0.3)); h = Math.max(h, l.y + 6); }
+  for (const l of s.labels) { w = Math.max(w, l.x + (l.anchor === "end" ? 0 : l.text.length * (l.size ?? 12) * 0.6)); h = Math.max(h, l.y + 6); }
   s.w = Math.max(s.w, Math.ceil(w + pad));
   s.h = Math.max(s.h, Math.ceil(h + pad));
   return s;
@@ -131,8 +153,8 @@ export function clip(text: string, width: number, size = 12): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
-const r1 = (n: number) => Math.round(n * 10) / 10;
-const curveH = (x1: number, y1: number, x2: number, y2: number) => {
+export const r1 = (n: number) => Math.round(n * 10) / 10;
+export const curveH = (x1: number, y1: number, x2: number, y2: number) => {
   const mx = r1((x1 + x2) / 2);
   return `M${r1(x1)},${r1(y1)} C${mx},${r1(y1)} ${mx},${r1(y2)} ${r1(x2)},${r1(y2)}`;
 };
@@ -140,7 +162,7 @@ const curveV = (x1: number, y1: number, x2: number, y2: number) => {
   const my = r1((y1 + y2) / 2);
   return `M${r1(x1)},${r1(y1)} C${r1(x1)},${my} ${r1(x2)},${my} ${r1(x2)},${r1(y2)}`;
 };
-const seg = (...pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${r1(x)},${r1(y)}`).join(" ");
+export const seg = (...pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${r1(x)},${r1(y)}`).join(" ");
 
 // --- Données d'entrée ----------------------------------------------------------------------
 
@@ -168,6 +190,10 @@ export interface DiagramInput {
   pct?: Map<string, number>;
   schedule?: ScheduleRow[] | null;
   plans?: NetPlan[] | null;
+  /** Début et fin réels notés à chaque changement de statut. */
+  actuals?: { node_id: string; started_at: string | null; finished_at: string | null }[] | null;
+  /** Instant présent, en millisecondes (fixé dans les tests). */
+  now?: number;
   mappings?: NetMapping[] | null;
   /** Traduction des quelques mots posés par le dessin. */
   t: (fr: string, vars?: Record<string, string | number>) => string;
@@ -180,7 +206,7 @@ export interface DiagramInput {
 
 // --- Arbre commun --------------------------------------------------------------------------
 
-interface T {
+export interface T {
   node: DiagramNode | null;
   id: string;
   title: string;
@@ -230,7 +256,7 @@ export function buildTree(input: Pick<DiagramInput, "nodes" | "filter" | "title"
  * Racine à dessiner : quand toute la carte pend sous une seule tâche (le nom du site, du projet…),
  * c'est elle qui sert de racine, plutôt que de répéter le nom de l'intervention au-dessus.
  */
-function trunk(root: T): T {
+export function trunk(root: T): T {
   if (root.kids.length !== 1 || !root.kids[0].kids.length) return root;
   const only = root.kids[0];
   const shift = (t: T, d: number) => { t.depth -= d; t.kids.forEach((k) => shift(k, d)); };
@@ -238,11 +264,11 @@ function trunk(root: T): T {
   return only;
 }
 
-const walk = (t: T, f: (x: T) => void) => { f(t); for (const k of t.kids) walk(k, f); };
-const leavesOf = (t: T): T[] => (t.kids.length ? t.kids.flatMap(leavesOf) : t.node ? [t] : []);
+export const walk = (t: T, f: (x: T) => void) => { f(t); for (const k of t.kids) walk(k, f); };
+export const leavesOf = (t: T): T[] => (t.kids.length ? t.kids.flatMap(leavesOf) : t.node ? [t] : []);
 
 /** Les sections du dessin : les phases, sinon les enfants de la tâche racine unique, sinon les tâches de premier niveau. */
-function sections(root: T): T[] {
+export function sections(root: T): T[] {
   const phases: T[] = [];
   const find = (t: T) => { for (const k of t.kids) { if (k.node?.kind === "phase") phases.push(k); else find(k); } };
   find(root);
@@ -252,7 +278,7 @@ function sections(root: T): T[] {
 }
 
 const toneOf = (t: T): Tone => (!t.node ? "root" : t.node.kind === "phase" ? "phase" : t.node.status);
-const tip = (n: DiagramNode | null, input: DiagramInput) => (n ? `${n.title} · ${input.statusLabel(n.status)}` : input.title);
+export const tip = (n: DiagramNode | null, input: DiagramInput) => (n ? `${n.title} · ${input.statusLabel(n.status)}` : input.title);
 
 /** Personne d'une tâche pour les couloirs : son responsable, sinon la première personne affectée. */
 export function ownerOf(n: Pick<ViewNode, "assignees">): string | null {
@@ -820,7 +846,7 @@ function precedences(input: DiagramInput): Scene {
 }
 
 /** Pas de graduation de la frise, en minutes. */
-const TICKS = [15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080, 20160, 43200];
+export const TICKS = [15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080, 20160, 43200];
 
 /** Frise : les phases en bandes sur l'axe du temps, les jalons et points clés en repères. */
 function frise(input: DiagramInput): Scene {
@@ -1126,6 +1152,7 @@ const BUILDERS: Record<DiagramKind, (input: DiagramInput) => Scene> = {
   pert, precedences, frise,
   ishikawa, raci, charge, phases_statuts: phasesStatuts, anneau,
   topologie,
+  ...PLANNING_BUILDERS,
 };
 
 /** Dessine les données dans la forme demandée. */
@@ -1134,6 +1161,9 @@ export function buildDiagram(kind: DiagramKind, input: DiagramInput): Scene {
 }
 
 /** Ce dont un diagramme a besoin en plus des tâches, pour ne charger que l'utile. */
-export const NEEDS: Partial<Record<DiagramKind, ("schedule" | "network")[]>> = {
+export const NEEDS: Partial<Record<DiagramKind, ("schedule" | "network" | "actuals")[]>> = {
   pert: ["schedule"], frise: ["schedule"], sequence: ["schedule"], topologie: ["network"],
+  gantt_detail: ["schedule"], gantt_phases: ["schedule"], gantt_personnes: ["schedule"], gantt_jalons: ["schedule"], roadmap: ["schedule"],
+  gantt_reel: ["schedule", "actuals"], burndown: ["schedule", "actuals"], burnup: ["schedule", "actuals"], courbe_s: ["schedule", "actuals"],
+  flux_cumules: ["schedule", "actuals"], histogramme: ["schedule"], pareto: ["schedule"], eisenhower: ["schedule"],
 };

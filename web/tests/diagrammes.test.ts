@@ -33,6 +33,11 @@ const input = (extra: Partial<DiagramInput> = {}): DiagramInput => ({
   nodes, deps, title: "DC27 · Déménagement", nameOf: (id) => ({ ana: "Ana", bob: "Bob" })[id] ?? "?",
   schedule, t: (fr, vars) => (vars ? fr.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k])) : fr),
   statusLabel: (s) => s, fmtTime: (iso) => iso.slice(11, 16), fmtDay: (iso) => iso.slice(0, 10),
+  now: t0 + 150 * 60000,
+  actuals: [
+    { node_id: "Inventaire", started_at: at(0), finished_at: at(140) },
+    { node_id: "Commande", started_at: at(10), finished_at: null },
+  ],
   plans: [{ id: "p1", label: "Serveurs", new_cidr: "10.20.0.0/24", old_cidr: "192.168.1.0/24", new_vlan: 20, old_vlan: 10, new_gateway: "10.20.0.1" }],
   mappings: [{ id: "m1", hostname: "srv-ad01", kind: "serveur", subnet_plan_id: "p1", old_ip: "192.168.1.10", new_ip: "10.20.0.10", status: "valide" }],
   ...extra,
@@ -45,7 +50,7 @@ test("chaque type de diagramme se dessine sans valeur impossible, dans les limit
     const s = buildDiagram(kind, input());
     assert.equal(s.empty, undefined, `${kind} : ${s.empty}`);
     assert.ok(s.w > 0 && s.h > 0, `${kind} : taille nulle`);
-    assert.ok(s.boxes.length + s.areas.length > 0, `${kind} : rien de dessiné`);
+    assert.ok(s.boxes.length + s.areas.length + s.lines.length > 0, `${kind} : rien de dessiné`);
     for (const b of s.boxes) {
       assert.ok([b.x, b.y, b.w, b.h].every(finite), `${kind} : boîte ${b.id} mal placée`);
       assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= s.w + 1 && b.y + b.h <= s.h + 1, `${kind} : boîte ${b.id} hors de la scène`);
@@ -60,7 +65,7 @@ test("chaque type de diagramme se dessine sans valeur impossible, dans les limit
 
 test("une carte vide donne un message au lieu d'un dessin", () => {
   for (const kind of DIAGRAM_KINDS) {
-    if (kind === "topologie" || kind === "etats") continue;
+    if (kind === "topologie" || kind === "etats" || kind === "cycle_v") continue;
     const s = buildDiagram(kind, input({ nodes: [], deps: [] }));
     assert.ok(s.empty, `${kind} devrait être vide`);
   }
@@ -155,4 +160,39 @@ test("chaque nom du catalogue a sa traduction anglaise", async () => {
   for (const k of [...DIAGRAMS.flatMap((d) => [d.label, d.aka, d.tip]), ...Object.values(FAMILY_LABEL)]) {
     assert.ok(k in EN, `pas de traduction pour « ${k} »`);
   }
+});
+
+test("Gantt prévu / réel : écart à l'arrivée et tâche pas commencée", () => {
+  const s = buildDiagram("gantt_reel", input());
+  // Inventaire : prévu jusqu'à 22:00, fini à 22:20
+  assert.equal(s.labels.find((l) => l.id === "gap-Inventaire")!.text, "+20min");
+  // Le jalon Go était prévu à 22:00, il est 22:30 et il est encore à faire : signalé
+  assert.ok(s.labels.some((l) => l.id === "nd-Go"));
+  // Commande commencée, pas finie : barre réelle jusqu'à maintenant
+  assert.ok(s.boxes.some((b) => b.id === "r-Commande"));
+});
+
+test("valeur acquise : VP, VA et CR à un instant donné", async () => {
+  const s = buildDiagram("courbe_s", input());
+  // À 22:30 : VP = 120 (Inventaire) + 60 (Commande) + 30 (moitié de Débrancher) = 210 ; VA = 120 (Inventaire finie)
+  // CR = 140 (Inventaire) + 140 (Commande, en cours depuis 20:10) + 30 (Débrancher, bloquée, début estimé à 22:00) = 310
+  assert.equal(s.labels.find((l) => l.id === "spi")!.text.endsWith("0.57"), true);
+  assert.equal(s.labels.find((l) => l.id === "cpi")!.text.endsWith("0.39"), true);
+});
+
+test("Gantt par personne : deux tâches en même temps sont signalées", () => {
+  const s = buildDiagram("gantt_personnes", input());
+  // Ana a Inventaire (20:00-22:00) et Go (22:00, jalon) : pas de chevauchement réel
+  assert.ok(!s.boxes.find((b) => b.id === "ana-Inventaire")!.critical);
+  const busy = buildDiagram("gantt_personnes", input({ nodes: nodes.map((x) => (x.id === "Commande" ? { ...x, assignees: [{ user_id: "ana", is_lead: true }] } : x)) }));
+  assert.ok(busy.boxes.find((b) => b.id === "ana-Commande")!.critical);
+});
+
+test("Eisenhower : un point clé proche de son échéance est urgent et important", () => {
+  const s = buildDiagram("eisenhower", input());
+  assert.ok(s.boxes.some((b) => b.id === "faire-Go"));
+});
+
+test("flux cumulés : vide tant que rien n'a commencé", () => {
+  assert.ok(buildDiagram("flux_cumules", input({ actuals: [], nodes: nodes.map((x) => ({ ...x, status: "a_faire" })) })).empty);
 });

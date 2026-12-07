@@ -151,13 +151,21 @@ Dans ces trois vues, la barre d'outils remplace les outils propres à la carte p
 
 ## Les diagrammes
 
-La vue **Diagramme**, dans le même sélecteur, redessine l'intervention sous la forme qu'on veut. Le bouton en haut à gauche de la vue porte le nom du diagramme affiché ; il ouvre le catalogue, rangé en cinq familles :
+La vue **Diagramme**, dans le même sélecteur, redessine l'intervention sous la forme qu'on veut. Le bouton en haut à gauche de la vue porte le nom du diagramme affiché ; il ouvre le catalogue, rangé par familles :
 
+- **Gantt** : Gantt détaillé (toutes les tâches numérotées, les phases en accolade, les dépendances en flèches, le chemin critique en rouge), Gantt par phase (une barre par phase remplie selon son avancement), Gantt par personne (le plan de charge de chacun, deux tâches en même temps bordées de rouge), Gantt des jalons et Gantt prévu / réel.
+- **Planning** : roadmap (un couloir par phase, pour présenter le planning sans le détail), réseau PERT (début et fin au plus tôt, durée, marge), graphe des dépendances et frise chronologique.
+- **Suivi et pilotage** : burndown, burnup, courbe en S avec la valeur acquise et ses indices, diagramme de flux cumulés, histogramme de charge et Pareto du travail restant par personne.
 - **Structure** : organigramme des tâches (le découpage façon WBS, numéroté 1, 1.1, 1.1.2…), arbre horizontal, arbre radial, carte proportionnelle (treemap) et rayons de soleil (sunburst).
-- **Processus** : logigramme (du Début à la Fin, une colonne par phase, les jalons en losange), diagramme en couloirs (une bande par personne, une colonne par phase), diagramme de séquence (une ligne de vie par personne et les passages de relais) et diagramme d'états (les quatre statuts et combien de tâches sont dans chacun).
-- **Planning** : réseau PERT (début et fin au plus tôt, durée, marge, chemin critique en rouge), graphe des dépendances et frise chronologique.
-- **Analyse** : Ishikawa en arête de poisson, matrice d'affectation façon RACI (R pour le responsable, P pour les autres), carte de charge par personne et par phase, matrice phases × statuts et anneau de répartition.
+- **Processus** : logigramme (du Début à la Fin, une colonne par phase, les jalons en losange), diagramme en couloirs, diagramme de séquence, diagramme d'états et cycle en V.
+- **Analyse** : matrice d'Eisenhower, Ishikawa en arête de poisson, matrice d'affectation façon RACI (R pour le responsable, P pour les autres), carte de charge par personne et par phase, matrice phases × statuts et anneau de répartition.
 - **Réseau** : le schéma des réseaux du plan d'adressage, avec chaque équipement, son ancienne et sa nouvelle adresse, coloré selon où en est sa bascule.
+
+**D'où viennent le prévu et le réel.** Le prévu, c'est la chronologie (durées, dépendances, fenêtre d'intervention). Le réel, ce sont les heures de début et de fin que l'application note toute seule chaque fois qu'une tâche passe « En cours » ou « Terminé », depuis la carte, le tableau ou l'écran jour J. Une tâche terminée avant que ces heures existent (import, modèle, ancienne version) reçoit une date estimée, sa fin prévue, et elle est dessinée en pâle dans le Gantt prévu / réel.
+
+**Lire les courbes de suivi.** Le burndown montre les heures de travail qui restent : si la courbe réelle reste au-dessus du prévu, on prend du retard. Le burnup compte les tâches finies sous la ligne du périmètre. La courbe en S compare trois choses, en heures : la valeur planifiée (le travail qui devrait être fait à cette date), la valeur acquise (le travail prévu des tâches réellement finies) et le coût réel en temps (le temps réellement passé sur les tâches commencées). L'indice de délai (VA / VP) et l'indice de coût (VA / CR) sont donnés à l'instant présent : en dessous de 1, on est en retard, ou les tâches prennent plus longtemps que prévu. Le diagramme de flux cumulés se remplit au fil des changements de statut : une bande « En cours » qui s'épaissit veut dire qu'on commence plus qu'on ne finit.
+
+**La matrice d'Eisenhower** range les tâches qui restent à faire : une tâche est importante si c'est un point clé ou si elle est sur le chemin critique, urgente si son échéance est dépassée ou tombe dans les 48 heures, ou si elle doit commencer dans les 24 heures.
 
 Le bas du catalogue renvoie vers les vues qui sont déjà des diagrammes à part entière : la carte mentale, le Gantt (Chronologie), le Kanban (Tableau), la liste et le calendrier.
 
@@ -166,6 +174,18 @@ Ce ne sont pas des copies : chaque diagramme est recalculé à partir de la cart
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-catalogue.png"><img src="captures/clair/diagramme-catalogue.png" alt="Catalogue des diagrammes : structure, processus, planning, analyse, réseau et autres vues"></picture>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-pert.png"><img src="captures/clair/diagramme-pert.png" alt="Réseau PERT de la nuit de bascule, chemin critique en rouge"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-gantt-personnes.png"><img src="captures/clair/diagramme-gantt-personnes.png" alt="Gantt par personne : le plan de charge de chacun, les chevauchements bordés de rouge"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-gantt-reel.png"><img src="captures/clair/diagramme-gantt-reel.png" alt="Gantt prévu / réel : barre prévue, barre réelle et écart à l'arrivée"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-courbe-s.png"><img src="captures/clair/diagramme-courbe-s.png" alt="Courbe en S : valeur planifiée, valeur acquise, coût réel en temps et indices"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-burndown.png"><img src="captures/clair/diagramme-burndown.png" alt="Burndown : reste à faire prévu et réel"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-roadmap.png"><img src="captures/clair/diagramme-roadmap.png" alt="Roadmap : un couloir par phase et ses grandes étapes"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-eisenhower.png"><img src="captures/clair/diagramme-eisenhower.png" alt="Matrice d'Eisenhower des tâches restantes"></picture>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-couloirs.png"><img src="captures/clair/diagramme-couloirs.png" alt="Diagramme en couloirs : une bande par personne, une colonne par phase"></picture>
 

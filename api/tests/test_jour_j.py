@@ -361,3 +361,20 @@ def test_vrai_mail_et_vrai_webhook():
     finally:
         smtp.shutdown()
         http.shutdown()
+
+
+async def test_realise_des_taches(ctx):
+    """Début et fin réels, notés à chaque changement de statut, lisibles par tout membre."""
+    pid = ctx["project"]
+    chef, h, a, b, _ = await _setup(pid)
+    tech, csrf_t = await login("tech")
+    ht = {"X-CSRF-Token": csrf_t}
+    assert (await chef.get(f"/api/projects/{pid}/actuals")).json() == []
+    await tech.post(f"/api/projects/{pid}/nodes/{a['id']}/live", json={"action": "start"}, headers=ht)
+    await tech.post(f"/api/projects/{pid}/nodes/{a['id']}/live", json={"action": "done"}, headers=ht)
+    lecteur, _ = await login("lecteur")
+    rows = (await lecteur.get(f"/api/projects/{pid}/actuals")).json()
+    assert [r["node_id"] for r in rows] == [a["id"]]
+    assert rows[0]["started_at"] and rows[0]["finished_at"] and rows[0]["started_at"] <= rows[0]["finished_at"]
+    externe, _ = await login("externe")
+    assert (await externe.get(f"/api/projects/{pid}/actuals")).status_code == 404

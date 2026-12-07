@@ -9,6 +9,8 @@
 // et le décalage de la souris, il rend les positions à afficher à chaque image. Les ondulations
 // des liens sont lues par le composant de lien dans `waves`.
 
+import { treePoints } from "./edgeRoute.ts";
+
 export type Vec = { x: number; y: number };
 
 export interface FollowerStart {
@@ -167,11 +169,8 @@ export class Octopus {
 
 const SAMPLES = 28;
 
-/** Points du lien en escalier (comme le lien habituel) : à droite, en travers, puis à gauche. */
-function stairs(sx: number, sy: number, tx: number, ty: number): Vec[] {
-  const mx = (sx + tx) / 2;
-  return [{ x: sx, y: sy }, { x: mx, y: sy }, { x: mx, y: ty }, { x: tx, y: ty }];
-}
+/** Points du lien au repos : le même arbre que la carte (tronc commun près du parent). */
+const stairs = treePoints;
 
 function along(points: Vec[], u: number): Vec {
   const lens = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));

@@ -14,7 +14,7 @@ Chaque écran de Mind Mapper, dans l'ordre où on le découvre. L'installation e
 
 **Des liens qui ne se croisent pas.** Les liens d'une tâche vers ses sous-tâches partent tous du même point, à droite de la tâche, et s'ouvrent en éventail de courbes douces jusqu'au côté gauche de chaque sous-tâche, sans aucun angle droit. Toutes les courbes d'une même tâche se plient sur la même distance, ce qui garantit qu'elles ne se croisent jamais, même quand on a rangé les sous-tâches à la main. Les dépendances, en pointillés, relient les côtés des deux tuiles qui se font face ; entre deux tuiles de la même colonne, elles passent sur le côté en arc au lieu de traverser les tuiles du milieu. Si une sous-tâche est posée à gauche de sa tâche, le lien devient une courbe.
 
-**La barre d'outils.** Tout tient sur une ligne au-dessus de la carte, pour laisser la hauteur à la carte elle-même. Tout à gauche, le choix de la vue (Carte, Liste, Tableau, Calendrier, Chronologie), décrit plus bas. Puis la pastille d'avancement de l'intervention (un clic ouvre « À faire par intervenant »), puis Annuler et Rétablir, le chemin critique, agrandir ou replier les tuiles, le mode de déplacement, Réorganiser, Affecter, la liste « Mettre en avant », la corbeille de la carte et le « ? » qui rappelle les gestes et les raccourcis. À droite, l'affichage : carte seule, panneau en grand, largeur d'origine et plein écran. Sur un écran large, les boutons portent leur libellé ; sur un écran plus étroit, seule l'icône reste, et le libellé s'affiche au survol. La carte descend jusqu'en bas de la fenêtre.
+**La barre d'outils.** Tout tient sur une ligne au-dessus de la carte, pour laisser la hauteur à la carte elle-même. Tout à gauche, le choix de la vue (Carte, Liste, Tableau, Calendrier, Diagramme, Chronologie), décrit plus bas. Puis la pastille d'avancement de l'intervention (un clic ouvre « À faire par intervenant »), puis Annuler et Rétablir, le chemin critique, agrandir ou replier les tuiles, le mode de déplacement, Réorganiser, Affecter, la liste « Mettre en avant », la corbeille de la carte et le « ? » qui rappelle les gestes et les raccourcis. À droite, l'affichage : carte seule, panneau en grand, largeur d'origine et plein écran. Sur un écran large, les boutons portent leur libellé ; sur un écran plus étroit, seule l'icône reste, et le libellé s'affiche au survol. La carte descend jusqu'en bas de la fenêtre.
 
 **Changer le statut sans quitter la carte.** La pastille de couleur devant le nom d'une tâche est un bouton. Un clic ouvre un petit menu avec les quatre états (À faire, En cours, Terminé, Bloqué, ou les libellés et couleurs choisis dans Personnalisation) : on clique sur le bon, et la tuile, son anneau et le pourcentage de la tâche au-dessus se mettent à jour. Sur une tâche sans check-list, le mot « À faire » écrit sous le titre ouvre le même menu. Au clavier, les flèches se déplacent dans le menu, Entrée valide, Échap ferme, et les chiffres 1 à 4 choisissent directement. Chaque changement compte pour une étape : Ctrl+Z le défait. Le technicien peut le faire comme le chef de projet ; un lecteur voit la pastille, sans menu.
 
@@ -148,6 +148,28 @@ Dans ces trois vues, la barre d'outils remplace les outils propres à la carte p
 **Mes tâches.** Le premier onglet en haut de l'écran rassemble tout ce qui vous est confié, dans toutes vos interventions, rangé en « En retard », « Aujourd'hui », « Cette semaine », « Plus tard » et « Sans date ». Chaque ligne rappelle le code de l'intervention et la phase, signale si vous êtes responsable et où en est la check-list. La pastille change le statut sans quitter la page (Ctrl+Z annule), et un clic sur le titre ouvre l'intervention avec la tâche sélectionnée. Les tâches terminées sont cachées, la case « Afficher les terminées » les fait revenir. C'est la page à ouvrir le matin pour savoir par quoi commencer.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/mes-taches.png"><img src="captures/clair/mes-taches.png" alt="Onglet Mes tâches : les tâches de Camille rangées par date, toutes interventions confondues"></picture>
+
+## Les diagrammes
+
+La vue **Diagramme**, dans le même sélecteur, redessine l'intervention sous la forme qu'on veut. Le bouton en haut à gauche de la vue porte le nom du diagramme affiché ; il ouvre le catalogue, rangé en cinq familles :
+
+- **Structure** : organigramme des tâches (le découpage façon WBS, numéroté 1, 1.1, 1.1.2…), arbre horizontal, arbre radial, carte proportionnelle (treemap) et rayons de soleil (sunburst).
+- **Processus** : logigramme (du Début à la Fin, une colonne par phase, les jalons en losange), diagramme en couloirs (une bande par personne, une colonne par phase), diagramme de séquence (une ligne de vie par personne et les passages de relais) et diagramme d'états (les quatre statuts et combien de tâches sont dans chacun).
+- **Planning** : réseau PERT (début et fin au plus tôt, durée, marge, chemin critique en rouge), graphe des dépendances et frise chronologique.
+- **Analyse** : Ishikawa en arête de poisson, matrice d'affectation façon RACI (R pour le responsable, P pour les autres), carte de charge par personne et par phase, matrice phases × statuts et anneau de répartition.
+- **Réseau** : le schéma des réseaux du plan d'adressage, avec chaque équipement, son ancienne et sa nouvelle adresse, coloré selon où en est sa bascule.
+
+Le bas du catalogue renvoie vers les vues qui sont déjà des diagrammes à part entière : la carte mentale, le Gantt (Chronologie), le Kanban (Tableau), la liste et le calendrier.
+
+Ce ne sont pas des copies : chaque diagramme est recalculé à partir de la carte, de ses dépendances, de la chronologie et du plan d'adressage, et suit les filtres de la barre d'outils (nom, personne, tâches terminées masquées). Les couleurs sont celles des statuts, un bord rouge marque le chemin critique, un bord rose les points clés. Un clic sur une tâche l'ouvre dans le panneau de droite, comme sur la carte ; au clavier, Tab passe d'une tâche à l'autre et Entrée l'ouvre. Le zoom se règle avec − et +, le pourcentage du milieu bascule entre « ajusté à la fenêtre » et la taille réelle. **SVG** et **PNG** téléchargent le diagramme tel qu'il est affiché, avec les couleurs du thème : le SVG se reprend dans Inkscape, draw.io ou un document Word, le PNG se colle directement dans un compte rendu ou un mail. Le type choisi est gardé par le navigateur.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-catalogue.png"><img src="captures/clair/diagramme-catalogue.png" alt="Catalogue des diagrammes : structure, processus, planning, analyse, réseau et autres vues"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-pert.png"><img src="captures/clair/diagramme-pert.png" alt="Réseau PERT de la nuit de bascule, chemin critique en rouge"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-couloirs.png"><img src="captures/clair/diagramme-couloirs.png" alt="Diagramme en couloirs : une bande par personne, une colonne par phase"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/diagramme-ishikawa.png"><img src="captures/clair/diagramme-ishikawa.png" alt="Diagramme d'Ishikawa : l'intervention en tête, une arête par phase"></picture>
 
 ## Le jour J
 

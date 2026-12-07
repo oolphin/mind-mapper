@@ -1,4 +1,4 @@
-// Outils communs aux vues Liste, Tableau et Calendrier : sélecteur de vue, filtres, petits éléments.
+// Outils communs aux vues Liste, Tableau, Calendrier et Diagramme : sélecteur de vue, filtres, petits éléments.
 import { type ReactNode, useEffect, useState } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { initials } from "../../components/ModeSwitch";
@@ -11,6 +11,7 @@ const VIEWS: { id: WorkView | "chrono"; label: string; icon: IconName; tip: stri
   { id: "liste", label: "Liste", icon: "list", tip: "Toutes les tâches en lignes, rangées par phase" },
   { id: "tableau", label: "Tableau", icon: "board", tip: "Une colonne par statut : glissez une carte pour la faire avancer" },
   { id: "calendrier", label: "Calendrier", icon: "calendar", tip: "Les échéances au mois ou à la semaine" },
+  { id: "diagramme", label: "Diagramme", icon: "diagram", tip: "Les mêmes tâches en organigramme, logigramme, PERT, Ishikawa, couloirs… au choix" },
   { id: "chrono", label: "Chronologie", icon: "timeline", tip: "Le planning en barres, avec le chemin critique" },
 ];
 

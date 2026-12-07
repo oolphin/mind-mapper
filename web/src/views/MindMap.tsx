@@ -27,6 +27,7 @@ import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
 import { BoardView } from "./work/BoardView";
 import { CalendarView } from "./work/CalendarView";
+import { DiagramView } from "./work/DiagramView";
 import { ListView } from "./work/ListView";
 import { FilterBar, useStored, ViewSwitch } from "./work/shared";
 
@@ -828,6 +829,10 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         {view === "calendrier" && (
           <CalendarView projectId={projectId} data={data} filter={filter} selected={selected} onSelect={setSelected} canEdit={canEdit}
             onDate={(id, due) => { const n = byId.get(id); if (n) actions.patch(n, { due_at: due }).then(ok, fail); }} />
+        )}
+        {view === "diagramme" && (
+          <DiagramView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
+            onView={setView} onChrono={onChrono} />
         )}
         {trashOpen && canEdit && <MapTrash projectId={projectId} actions={actions} onClose={() => setTrashOpen(false)} onMessage={setMessage} />}
         {notice && <UndoToast message={notice.message} onClose={closeNotice}

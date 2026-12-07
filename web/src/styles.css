@@ -951,3 +951,72 @@ td.wrap{white-space:normal;word-break:break-all}
 .mtpath b{font-family:var(--font-mono);font-weight:600;color:var(--ink)}
 .mytask.s-termine .rowtitle{color:var(--muted);text-decoration:line-through}
 .leadtag{font-size:12px;color:var(--accent-ink);white-space:nowrap}
+
+/* --- Vue Diagramme ------------------------------------------------------------------------- */
+.diagview{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s2) var(--s3) var(--s3);position:relative;overflow:hidden}
+.diagbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.diagpick{gap:8px;font-weight:600}
+.diagpick .picto{flex:none}
+.diagtip{flex:1 1 240px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diagzoom{display:inline-flex;gap:2px}
+.diagzoom .btn{min-width:34px;justify-content:center;font-variant-numeric:tabular-nums}
+.diagscroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface)}
+.diagscroll>.empty{display:grid;place-items:center;height:100%;padding:var(--s4);text-align:center;color:var(--muted)}
+.diagscroll>.note{padding:var(--s3)}
+.diaggallery{position:absolute;z-index:20;top:52px;left:var(--s3);right:var(--s3);max-height:calc(100% - 64px);overflow:auto;padding:var(--s3);
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-2,0 12px 32px rgba(0,0,0,.18))}
+.diaggallery h4{margin:var(--s2) 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.diaggallery section:first-child h4{margin-top:0}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
+.dgrid button{display:grid;grid-template-columns:30px 1fr;grid-template-rows:auto auto;column-gap:8px;align-items:center;text-align:left;
+  padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--raised);color:var(--ink);cursor:pointer;font:inherit}
+.dgrid button:hover{border-color:var(--line-strong);background:var(--surface)}
+.dgrid button.on{border-color:var(--accent);background:var(--accent-soft)}
+.dgrid .picto{grid-row:1 / span 2;display:grid;place-items:center;color:var(--accent-ink)}
+.dgrid .dname{font-size:13px;font-weight:600;line-height:1.25}
+.dgrid .daka{font-size:11.5px;color:var(--muted);line-height:1.25}
+
+svg.diagram{--st:var(--line-strong);display:block;font-family:var(--font-body);overflow:visible}
+.diagram .dg-shape{fill:color-mix(in srgb,var(--st) 14%,var(--surface));stroke:var(--st);stroke-width:1.4}
+.diagram .tone-a_faire{--st:var(--st-a_faire)}.diagram .tone-en_cours{--st:var(--st-en_cours)}
+.diagram .tone-termine{--st:var(--st-termine)}.diagram .tone-bloque{--st:var(--st-bloque)}
+.diagram .tone-phase .dg-shape{fill:var(--accent-soft);stroke:var(--accent-line);stroke-width:1.6}
+.diagram .tone-root .dg-shape{fill:var(--ink);stroke:var(--ink)}
+.diagram .tone-root text{fill:var(--surface)}
+.diagram .tone-neutral .dg-shape{fill:var(--surface);stroke:var(--line)}
+.diagram .tone-plan .dg-shape{fill:var(--raised);stroke:var(--line-strong);stroke-width:1.6}
+.diagram .tone-accent .dg-shape{fill:var(--accent-soft);stroke:var(--accent-line)}
+.diagram .tone-accent .dg-t1{fill:var(--accent-ink)}
+.diagram .dg-shape[fill-opacity]{fill:var(--st)}
+.diagram .tone-accent .dg-shape[fill-opacity]{fill:var(--accent)}
+.diagram .crit .dg-shape{stroke:var(--st-bloque);stroke-width:2.6}
+.diagram .key .dg-shape{stroke:var(--accent);stroke-width:2.2}
+.diagram .link{cursor:pointer}
+.diagram g.link:hover .dg-shape{stroke-width:2.4}
+.diagram g.link:focus{outline:none}
+.diagram g.link:focus-visible .dg-shape,.diagram .sel .dg-shape{stroke:var(--accent-ink);stroke-width:3}
+.diagram text{fill:var(--ink);pointer-events:none}
+.diagram .dg-t1{font-size:12px;font-weight:600}
+.diagram .dg-t2{font-size:11px;fill:var(--muted)}
+.diagram .tone-root .dg-t2{fill:var(--surface);opacity:.75}
+.diagram .dg-label.b{font-weight:600}
+.diagram .dg-label.m{fill:var(--muted)}
+.diagram .dg-line{fill:none;stroke:var(--line-strong);stroke-width:1.4}
+.diagram .k-tree{stroke:color-mix(in srgb,var(--accent) 45%,var(--line-strong))}
+.diagram .k-flow{stroke:var(--muted);stroke-width:1.5}
+.diagram .k-dep{stroke:var(--muted);stroke-dasharray:5 4}
+.diagram .k-crit{stroke:var(--st-bloque);stroke-width:2.4}
+.diagram .k-axis{stroke:var(--ink);stroke-width:1.6}
+.diagram .k-grid{stroke:var(--line);stroke-width:1}
+.diagram .k-bone{stroke:var(--ink);stroke-width:2.6}
+.diagram .k-life{stroke:var(--line-strong);stroke-dasharray:4 4}
+.diagram .k-handoff{stroke:var(--muted);stroke-dasharray:2 4}
+.diagram .dg-arrow{fill:var(--muted)}.diagram .dg-arrow.crit{fill:var(--st-bloque)}
+.diagram .dg-area{fill:color-mix(in srgb,var(--st) 55%,var(--surface));stroke:var(--surface);stroke-width:1.5}
+.diagram .dg-area.tone-phase{fill:var(--accent-soft);stroke:var(--surface)}
+.diagram .dg-area.tone-muted{fill:var(--raised);stroke:var(--line);stroke-width:1}
+.diagram .dg-area.tone-lane{fill:var(--sunken);stroke:none}
+.diagram .dg-area.tone-root{fill:var(--ink)}
+.diagram path.dg-area.link:hover{filter:brightness(1.08)}
+.diagram path.dg-area.sel{stroke:var(--accent-ink);stroke-width:3}
+@container (max-width:900px){.diagtip{display:none}}

@@ -799,3 +799,155 @@ td.wrap{white-space:normal;word-break:break-all}
 .node.open .who{white-space:normal}
 /* Liens parent → sous-tâches en éventail : un peu plus épais, teintés de la couleur principale. */
 .react-flow__edge-path.fan{stroke:color-mix(in srgb,var(--accent) 62%,var(--line-strong));stroke-width:1.8;stroke-linecap:round}
+
+/* --- Vues Liste, Tableau, Calendrier, Mes tâches ------------------------------------------ */
+.seg{display:inline-flex;padding:2px;gap:2px;border-radius:999px;background:var(--raised);border:1px solid var(--line);flex:none}
+.seg button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border-radius:999px;border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;transition:background-color var(--fast),color var(--fast)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-1);font-weight:600}
+.viewswitch button{padding:0 8px}
+/* Libellé de la vue en cours seulement ; tous les libellés quand la barre a la place. */
+.viewswitch .lbl{display:none}
+.viewswitch button.on .lbl{display:inline}
+@container (min-width:1700px){.viewswitch .lbl{display:inline}}
+.filterbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.filterbar .fsearch{min-height:32px;height:32px;width:170px;padding:0 10px;font-size:13px}
+.filterbar .focussel{height:32px}
+.fcheck{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.fcheck input{width:auto;min-height:0}
+.workwrap{position:relative;display:flex;flex-direction:column;min-height:0;height:100%}
+.workview{flex:1;min-height:0;overflow:auto;padding:var(--s3)}
+.workview.empty{display:grid;place-items:center}
+.mk{color:var(--muted);margin-right:2px}.mk.key{color:var(--accent-ink)}
+.pts{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.due{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.due.late{color:var(--st-bloque);font-weight:600}
+.spacer{flex:1 1 auto}
+.faces{display:inline-flex;align-items:center;flex:none}
+.due,.pts,.face,.stbtn{flex:none}
+.face{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:10.5px;font-weight:600;background:var(--sunken);color:var(--ink);margin-left:3px}
+.face:first-child{margin-left:0}
+.face.lead{background:var(--accent-soft);color:var(--accent-ink)}
+.face.more{background:var(--raised);color:var(--muted)}
+.stbtn{display:inline-flex;align-items:center;gap:6px;padding:4px;border:0;background:none;border-radius:999px;cursor:pointer;flex:none;font-size:13px}
+.stbtn:not(.ro):hover{background:var(--sunken)}
+.stbtn .dot{width:11px;height:11px}
+.rowtitle{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:inherit;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rowtitle:hover{color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}
+
+/* Liste */
+.tasklist{width:100%;border-collapse:collapse;font-size:14px}
+.tasklist th{position:sticky;top:calc(-1*var(--s3));z-index:1;background:var(--surface);text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+.tasklist td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tasklist tr:hover td{background:var(--raised)}
+.tasklist tr.sel td{background:var(--accent-soft)}
+.tasklist tr.sec td{padding-top:10px;border-bottom-color:var(--line-strong)}
+.tasklist tr.top .rowtitle{font-family:var(--font-head);font-weight:700;font-size:16px}
+.tasklist tr.sec .rowtitle{font-family:var(--font-head);font-weight:600;font-size:15px}
+.tasklist tr.s-termine:not(.sec) .rowtitle{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line-strong)}
+.tasklist .c-title{width:100%;max-width:0}
+.tasklist .c-who,.tasklist .c-date,.tasklist .c-pct{white-space:nowrap}
+.tasklist .indent{display:flex;align-items:center;gap:4px;padding-left:calc(var(--lvl,0)*22px)}
+.tasklist .indent>*{flex:none}.tasklist .indent>.rowtitle{flex:0 1 auto}
+.tasklist .fold{width:20px;height:20px;display:inline-grid;place-items:center;border:0;background:none;color:var(--muted);cursor:pointer;border-radius:5px;padding:0}
+.tasklist .fold:hover:not(:disabled){background:var(--sunken);color:var(--ink)}
+.tasklist .kids{font-size:12px;color:var(--muted);margin-left:6px}
+.tasklist .c-date{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tasklist .pctcell{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.tasklist .addrow td{border-bottom:1px solid var(--line);background:none !important}
+.addlink{margin-left:26px;font-size:13px}
+.addtask{display:flex;align-items:center;gap:8px;padding:2px 0 2px 26px}
+.addtask input{max-width:420px;min-height:32px}
+.addphase{padding:var(--s3) 0}
+@container (max-width:780px){.tasklist .c-date,.tasklist .c-who{display:none}}
+
+/* Tableau */
+.boardhead{display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s3);flex-wrap:wrap}
+.lanesel{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.lanesel select{width:auto;min-height:32px;font-size:13px;padding-block:0}
+.wipedit{display:grid;gap:var(--s2);padding:var(--s3);margin-bottom:var(--s3);border:1px solid var(--line);border-radius:var(--radius);background:var(--raised)}
+.wipfields{display:flex;gap:var(--s3);flex-wrap:wrap}
+.wipfields label{display:grid;gap:4px;font-size:13px}
+.wipfields label span{display:inline-flex;align-items:center;gap:6px}
+.wipfields input{width:110px;min-height:32px}
+.board{display:grid;gap:var(--s2);min-width:760px}
+.brow{display:grid;grid-template-columns:repeat(4,minmax(170px,1fr));gap:var(--s2)}
+.board:has(.lanecol) .brow{grid-template-columns:150px repeat(4,minmax(170px,1fr))}
+.bhead{position:sticky;top:calc(-1*var(--s3));z-index:2;background:var(--surface);padding-block:4px}
+.bcolhead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--raised);border-top:3px solid var(--st-a_faire);font-weight:600;font-size:13.5px}
+.bcolhead.s-en_cours{border-top-color:var(--st-en_cours)}.bcolhead.s-termine{border-top-color:var(--st-termine)}.bcolhead.s-bloque{border-top-color:var(--st-bloque)}
+.bcolhead .bname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcount{font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;padding:1px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+.bcolhead.w-plein .bcount{color:var(--ink);border-color:var(--line-strong)}
+.bcolhead.w-depasse{background:color-mix(in srgb,var(--st-bloque) 10%,var(--raised))}
+.bcolhead.w-depasse .bcount{color:var(--surface);background:var(--st-bloque);border-color:var(--st-bloque)}
+.wipwarn{font-size:11px;font-weight:600;color:var(--st-bloque)}
+.lanecol{display:grid;align-content:start;gap:2px;padding:8px 4px;font-size:13px}
+.lanecol strong{overflow-wrap:anywhere}
+.brow:not(.bhead)+.brow:not(.bhead){border-top:1px dashed var(--line);padding-top:var(--s2)}
+.bcell{display:grid;align-content:start;gap:var(--s2);min-height:72px;padding:6px;border-radius:var(--radius-sm);background:var(--sunken);border:2px dashed transparent;transition:border-color var(--fast),background-color var(--fast)}
+.bcell.over{border-color:var(--accent-line);background:var(--accent-soft)}
+.bcard{display:grid;gap:4px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--st-a_faire);box-shadow:var(--shadow-1);cursor:grab;transition:transform var(--fast) var(--ease),box-shadow var(--fast)}
+.bcard[draggable=false]{cursor:default}
+.bcard.s-en_cours{border-left-color:var(--st-en_cours)}.bcard.s-termine{border-left-color:var(--st-termine)}.bcard.s-bloque{border-left-color:var(--st-bloque)}
+.bcard:hover{box-shadow:var(--shadow-2)}
+.bcard.sel{outline:2px solid var(--accent);outline-offset:1px}
+.bcard.lifting{opacity:.45;transform:scale(.98)}
+.bctop{display:flex;align-items:flex-start;gap:2px}
+.bctitle{border:0;background:none;padding:2px 0;text-align:left;font:inherit;font-weight:600;font-size:13.5px;line-height:1.3;color:inherit;cursor:pointer;overflow-wrap:anywhere}
+.bctitle:hover{color:var(--accent-ink)}
+.bcard.s-termine .bctitle{color:var(--muted)}
+.bcpath{margin:0;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcmeta{display:flex;align-items:center;gap:8px;min-height:24px}
+.bcard .bar{height:3px;border-radius:2px;background:var(--sunken);overflow:hidden}
+.bcard .bar b{display:block;height:100%;background:var(--rc,var(--st-en_cours))}
+
+/* Calendrier */
+.calview{display:flex;flex-direction:column;gap:var(--s3)}
+.calhead{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap}
+.calhead .row.tight{gap:4px}
+.caltitle{flex:1;text-transform:capitalize;font-size:1.1rem}
+.calbody{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:var(--s3);min-height:0}
+@container (max-width:900px){.calbody{grid-template-columns:1fr}}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--line);gap:1px}
+.calwd{background:var(--raised);padding:6px 8px;font-size:12px;font-weight:600;color:var(--muted);text-transform:capitalize}
+.calday{background:var(--surface);min-height:104px;padding:4px;display:flex;flex-direction:column;gap:3px;transition:background-color var(--fast)}
+.calgrid.semaine .calday{min-height:340px}
+.calday.we{background:color-mix(in srgb,var(--raised) 60%,var(--surface))}
+.calday.out{background:var(--raised)}
+.calday.out .dnum{opacity:.5}
+.calday.over{background:var(--accent-soft);outline:2px dashed var(--accent-line);outline-offset:-3px}
+.dnum{font-size:12px;font-weight:600;color:var(--muted);align-self:flex-end;min-width:22px;height:22px;display:inline-grid;place-items:center;border-radius:999px}
+.calday.today .dnum{background:var(--accent);color:var(--on-accent)}
+.calchip{display:flex;align-items:center;gap:5px;width:100%;padding:2px 6px;border:1px solid var(--line);border-radius:6px;background:var(--raised);font-size:12px;line-height:1.35;text-align:left;cursor:pointer;color:inherit}
+.calchip[draggable=true]{cursor:grab}
+.calchip:hover{border-color:var(--line-strong)}
+.calchip.sel{outline:2px solid var(--accent);outline-offset:0}
+.calchip .dot{width:8px;height:8px}
+.calchip .hh{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.calchip .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calchip.mark{border-color:var(--accent-line);background:var(--accent-soft)}
+.calchip.late{border-color:var(--st-bloque)}
+.calchip.late .hh{color:var(--st-bloque);font-weight:600}
+.calchip.startonly{border-style:dashed}
+.calchip.s-termine .tt{text-decoration:line-through;color:var(--muted)}
+.calday .more{align-self:flex-start;font-size:12px}
+.caltray{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3);border:1px solid var(--line);border-radius:var(--radius);background:var(--raised);align-self:start;max-height:100%;overflow:auto}
+.caltray h3{display:flex;align-items:center;gap:6px;font-size:14px}
+.traylist{display:grid;gap:4px}
+.traylist .calchip{background:var(--surface)}
+
+/* Mes tâches */
+.mytasks{max-width:1100px}
+.mybucket{padding:var(--s3) var(--s4)}
+.mybucket h3{display:flex;align-items:center;gap:8px;margin-bottom:var(--s2)}
+.mybucket .count{font-size:12px;font-weight:600;color:var(--muted);padding:0 8px;border-radius:999px;background:var(--raised);border:1px solid var(--line)}
+.mybucket.b-retard h3{color:var(--st-bloque)}
+.mybucket ul{list-style:none;margin:0;padding:0}
+.mytask{display:flex;align-items:center;gap:var(--s3);padding:8px 0;border-top:1px solid var(--line)}
+.mytask:first-child{border-top:0}
+.mtmain{flex:1;display:grid;min-width:0}
+.mtpath{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtpath b{font-family:var(--font-mono);font-weight:600;color:var(--ink)}
+.mytask.s-termine .rowtitle{color:var(--muted);text-decoration:line-through}
+.leadtag{font-size:12px;color:var(--accent-ink);white-space:nowrap}

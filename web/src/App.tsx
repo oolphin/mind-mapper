@@ -29,8 +29,9 @@ import { Server } from "./views/Server";
 import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
+import { MyTasks } from "./views/MyTasks";
 
-type Tab = "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
+type Tab = "mestaches" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -102,7 +103,7 @@ export function App() {
   const commands = useMemo<Command[]>(() => {
     const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
     const tabs: [Tab, string, boolean][] = [
-      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
+      ["mestaches", "Mes tâches", true], ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
       ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
       ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
@@ -200,6 +201,7 @@ export function App() {
           </button>
         </div>
         <nav className="tabs" aria-label={t("Sections")}>
+          {tabBtn("mestaches", "Mes tâches")}
           {tabBtn("carte", "Mind map")}
           {tabBtn("chrono", "Chronologie")}
           {tabBtn("reip", "Plan d'adressage")}
@@ -225,7 +227,8 @@ export function App() {
             <ImportProject onImported={imported} />
           </div>
         )}
-        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
+        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} onChrono={() => setTab("chrono")} />}
+        {tab === "mestaches" && <MyTasks onOpen={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "rapport" && <Report projectId={project.id} />}

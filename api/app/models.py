@@ -231,6 +231,8 @@ class Project(Timestamped, Base):
     # Intervention mise à la corbeille : masquée partout, restaurable jusqu'à la purge.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    # Réglages partagés de la vue Tableau : limite de tâches par colonne de statut ({"wip": {"en_cours": 4}}).
+    board: Mapped[dict | None] = mapped_column(JSON)
 
 
 class ProjectMember(Base):

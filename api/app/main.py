@@ -22,6 +22,7 @@ from .routers import (
     settings,
     transfer,
     trash,
+    views,
 )
 
 cfg = get_settings()
@@ -86,6 +87,7 @@ ROUTERS = (
     settings.public,
     settings.router,
     preferences.router,
+    views.router,
     notifications.me,
     notifications.admin,
 )

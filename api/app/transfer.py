@@ -44,6 +44,7 @@ from .models import (
     SubnetPlan,
     User,
 )
+from .routers.views import BoardSettings
 
 FORMAT = "mind-mapper-projet"
 VERSION = 1
@@ -196,6 +197,8 @@ class ProjectX(_In):
     window_start: datetime | None = None
     window_end: datetime | None = None
     rollback_deadline: datetime | None = None
+    # Limites de la vue Tableau ; absentes des fichiers d'avant la vue.
+    board: BoardSettings | None = None
 
 
 class ExportFile(_In):
@@ -353,6 +356,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
             "window_start": _iso(project.window_start),
             "window_end": _iso(project.window_end),
             "rollback_deadline": _iso(project.rollback_deadline),
+            "board": project.board or None,
         },
         "people": [
             {
@@ -512,6 +516,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
         window_start=p.window_start,
         window_end=p.window_end,
         rollback_deadline=p.rollback_deadline,
+        board={"wip": {k: v for k, v in p.board.wip.items() if v}} if p.board else None,
     )
     db.add(project)
     await db.flush()

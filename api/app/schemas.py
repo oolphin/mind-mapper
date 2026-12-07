@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -52,6 +52,11 @@ class MeOut(BaseModel):
     is_admin: bool
     must_change_password: bool
     mfa_enabled: bool = False
+    theme_mode: Literal["light", "dark", "system"] | None = None
+
+
+class Preferences(BaseModel):
+    theme_mode: Literal["light", "dark", "system"] | None = None
 
 
 class LoginOut(BaseModel):

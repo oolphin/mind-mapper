@@ -95,7 +95,7 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
     </td>
     <td width="50%">
       <b>Personnalisation</b><br>
-      Nom, couleur, logo, états des tâches, modèles de check-lists, types d'intervention.
+      Nom, logo, thème clair et sombre, états des tâches, modèles de check-lists, types d'intervention.
       <img src="docs/captures/personnalisation.png" alt="Onglet Personnalisation">
     </td>
   </tr>

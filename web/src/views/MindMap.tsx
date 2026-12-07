@@ -5,6 +5,7 @@ import {
 } from "@xyflow/react";
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import { initials } from "../components/ModeSwitch";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
 
@@ -87,7 +88,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   };
   return (
     <div
-      className={`node k-${node.kind}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
       style={{ width: W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
@@ -288,7 +289,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             <span className="note">Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.</span>
             <div className="pills" aria-label="Personnes à glisser sur une tâche">
               {people.map((p) => (
-                <span key={p.id} className="pill" draggable title={`Glisser sur une tâche pour l'affecter à ${p.display_name}`}
+                <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={`Glisser sur une tâche pour l'affecter à ${p.display_name}`}
                   onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
                   {p.display_name}
                 </span>
@@ -314,7 +315,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             onNodeDrag={(_, n) => setHoverTarget(targetUnder(n))} onNodeDragStop={onNodeDragStop}
             onConnect={onConnect} onEdgeClick={onEdgeClick}
             proOptions={{ hideAttribution: true }}>
-            <Background gap={24} />
+            <Background gap={22} size={1.2} />
             <Controls showInteractive={false} />
           </ReactFlow>
         )}

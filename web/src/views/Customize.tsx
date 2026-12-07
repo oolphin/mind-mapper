@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
+import { setSiteTheme } from "../theme";
+import { ThemeEditor } from "./ThemeEditor";
 import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type Status, type Statuses } from "../api";
 
 const MAX_LOGO = 300 * 1024;
@@ -66,10 +68,6 @@ function BrandingForm({ value, save }: { value: Branding; save: (b: Branding) =>
   return (
     <>
       <label>Nom de l'application<input value={b.app_name} maxLength={60} onChange={(e) => setB({ ...b, app_name: e.target.value })} /></label>
-      <label className="inline">Couleur principale
-        <input type="color" value={b.accent} onChange={(e) => setB({ ...b, accent: e.target.value })} />
-        <code>{b.accent}</code>
-      </label>
       <label>Logo (PNG, JPEG, WebP ou SVG, 300 Ko au plus)
         <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={readLogo} />
       </label>
@@ -223,6 +221,7 @@ export function Customize() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const done = (s: AllSettings) => {
     qc.setQueryData(["admin-settings"], s);
+    setSiteTheme(s.theme, s.statuses);
     qc.invalidateQueries({ queryKey: ["settings"] });
     setMsg({ ok: true, text: "Enregistré. La personnalisation s'applique à tous les utilisateurs." });
   };
@@ -239,6 +238,10 @@ export function Customize() {
       {msg && <p role="status" className={msg.ok ? "ok" : "err"}>{msg.text}</p>}
       <Section title="Identité" custom={custom("branding")} onReset={() => reset.mutate("branding")}>
         <BrandingForm value={s.branding} save={(branding) => save.mutate({ branding })} />
+      </Section>
+      <Section title="Thème et apparence" custom={custom("theme")} onReset={() => reset.mutate("theme")}>
+        <p className="note">Palette, couleur principale, arrondis, densité et polices, pour les modes clair et sombre. L'aperçu se met à jour à chaque réglage.</p>
+        <ThemeEditor value={s.theme} statuses={s.statuses} busy={save.isPending} save={(theme) => save.mutate({ theme })} />
       </Section>
       <Section title="États des tâches" custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />

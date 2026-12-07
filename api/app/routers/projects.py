@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, custom
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
+from ..i18n import request_lang
 from ..models import (
     Assignment,
     ChecklistItem,
@@ -62,7 +63,7 @@ async def list_projects(user: User = Depends(current_user), db: AsyncSession = D
 async def create_project(
     body: ProjectIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
-    tree = await custom.kind_tree(db, body.kind)
+    tree = await custom.kind_tree(db, body.kind, request_lang(request))
     if tree is None:
         raise HTTPException(422, f"Type d'intervention inconnu : {body.kind}")
     project = Project(**body.model_dump(exclude={"with_template"}))
@@ -656,7 +657,7 @@ async def apply_template(
     present = {c.label.strip().lower() for c in node.checklist}
     pos = max((c.position for c in node.checklist), default=-1) + 1
     added = 0
-    for it in template.items:
+    for it in template.items_for(request_lang(request)):
         if it.label.strip().lower() in present:
             continue
         node.checklist.append(ChecklistItem(label=it.label, is_blocking=it.is_blocking, position=pos + added))

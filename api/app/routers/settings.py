@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, custom
 from ..db import get_db
 from ..deps import client_ip, require_admin
+from ..i18n import request_lang
 from ..models import User
 
 public = APIRouter(prefix="/settings", tags=["settings"])
@@ -50,16 +51,24 @@ class SettingsIn(BaseModel):
 
 
 @public.get("", response_model=PublicSettings)
-async def get_public(db: AsyncSession = Depends(get_db)):
-    """Lu avant la connexion : nom, logo et couleurs s'affichent dès la page d'accueil."""
+async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
+    """Lu avant la connexion : nom, logo et couleurs s'affichent dès la page d'accueil.
+
+    Les libellés sont rendus dans la langue demandée (Accept-Language) quand une variante existe.
+    """
+    lang = request_lang(request)
     kinds = await custom.load(db, "kinds")
+    statuses = await custom.load(db, "statuses")
+    if lang == "en":
+        for style in (statuses.a_faire, statuses.en_cours, statuses.termine, statuses.bloque):
+            style.label = style.label_en or style.label
     return PublicSettings(
         branding=await custom.load(db, "branding"),
-        statuses=await custom.load(db, "statuses"),
+        statuses=statuses,
         theme=await custom.load(db, "theme"),
-        kinds=[KindLabel(key=k.key, label=k.label) for k in kinds.items],
+        kinds=[KindLabel(key=k.key, label=k.label_for(lang)) for k in kinds.items],
         checklists=[
-            ChecklistLabel(key=c.key, label=c.label, count=len(c.items))
+            ChecklistLabel(key=c.key, label=c.label_for(lang), count=len(c.items_for(lang)))
             for c in (await custom.load(db, "checklists")).items
         ],
     )

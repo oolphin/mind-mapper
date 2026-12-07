@@ -3,6 +3,10 @@
 Tout ce qui est modifiable est rangé dans la table app_setting, une ligne par rubrique.
 Une rubrique absente prend les valeurs par défaut ci-dessous : une installation neuve
 fonctionne sans rien configurer, et « revenir aux valeurs d'origine » revient à effacer la ligne.
+
+Langues : chaque libellé a une variante anglaise facultative (label_en, tree_en, items_en).
+Les valeurs d'origine ont la leur. Un libellé modifié par l'administrateur est affiché tel
+qu'il a été saisi, en français comme en anglais, tant qu'il n'a pas rempli la variante anglaise.
 """
 
 import re
@@ -34,16 +38,29 @@ class Branding(BaseModel):
         return v or None
 
 
+def _en(v: str | None) -> str | None:
+    """Variante anglaise : une chaîne vide revient à ne pas en avoir."""
+    v = (v or "").strip()
+    return v or None
+
+
 class StatusStyle(BaseModel):
     label: str = Field(min_length=1, max_length=40)
+    label_en: str | None = Field(default=None, max_length=40)
     color: str = Field(pattern=HEX)
+
+    _clean = field_validator("label_en")(classmethod(lambda cls, v: _en(v)))
+
+
+def _status(label: str, color: str) -> StatusStyle:
+    return StatusStyle(label=label, label_en=kinds.en(label), color=color)
 
 
 class Statuses(BaseModel):
-    a_faire: StatusStyle = StatusStyle(label="À faire", color="#7a96a1")
-    en_cours: StatusStyle = StatusStyle(label="En cours", color="#1a63c4")
-    termine: StatusStyle = StatusStyle(label="Terminé", color="#0b7a55")
-    bloque: StatusStyle = StatusStyle(label="Bloqué", color="#c3102b")
+    a_faire: StatusStyle = _status("À faire", "#7a96a1")
+    en_cours: StatusStyle = _status("En cours", "#1a63c4")
+    termine: StatusStyle = _status("Terminé", "#0b7a55")
+    bloque: StatusStyle = _status("Bloqué", "#c3102b")
 
 
 class TaskDef(BaseModel):
@@ -59,7 +76,18 @@ class PhaseDef(BaseModel):
 class KindDef(BaseModel):
     key: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
     label: str = Field(min_length=1, max_length=80)
+    label_en: str | None = Field(default=None, max_length=80)
     tree: list[PhaseDef] = Field(default=[], max_length=40)
+    # Carte de départ proposée en anglais ; vide, la carte française sert dans les deux langues
+    tree_en: list[PhaseDef] = Field(default=[], max_length=40)
+
+    _clean = field_validator("label_en")(classmethod(lambda cls, v: _en(v)))
+
+    def label_for(self, lang: str) -> str:
+        return (self.label_en or self.label) if lang == "en" else self.label
+
+    def tree_for(self, lang: str) -> list[PhaseDef]:
+        return (self.tree_en or self.tree) if lang == "en" else self.tree
 
 
 class Kinds(BaseModel):
@@ -84,7 +112,17 @@ class ChecklistItemDef(BaseModel):
 class ChecklistTemplate(BaseModel):
     key: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
     label: str = Field(min_length=1, max_length=80)
+    label_en: str | None = Field(default=None, max_length=80)
     items: list[ChecklistItemDef] = Field(default=[], max_length=100)
+    items_en: list[ChecklistItemDef] = Field(default=[], max_length=100)
+
+    _clean = field_validator("label_en")(classmethod(lambda cls, v: _en(v)))
+
+    def label_for(self, lang: str) -> str:
+        return (self.label_en or self.label) if lang == "en" else self.label
+
+    def items_for(self, lang: str) -> list[ChecklistItemDef]:
+        return (self.items_en or self.items) if lang == "en" else self.items
 
 
 class Checklists(BaseModel):
@@ -127,7 +165,13 @@ class Theme(BaseModel):
 
 
 def _cl(key: str, label: str, items: list[tuple[str, bool]]) -> ChecklistTemplate:
-    return ChecklistTemplate(key=key, label=label, items=[ChecklistItemDef(label=t, is_blocking=b) for t, b in items])
+    return ChecklistTemplate(
+        key=key,
+        label=label,
+        label_en=kinds.en(label),
+        items=[ChecklistItemDef(label=t, is_blocking=b) for t, b in items],
+        items_en=[ChecklistItemDef(label=kinds.en(t), is_blocking=b) for t, b in items],
+    )
 
 
 def default_checklists() -> Checklists:
@@ -194,16 +238,19 @@ def default_checklists() -> Checklists:
     )
 
 
+def _tree(tree: list[tuple[str, list[tuple[str, bool]]]]) -> list[PhaseDef]:
+    return [PhaseDef(title=phase, tasks=[TaskDef(title=t, key_point=k) for t, k in tasks]) for phase, tasks in tree]
+
+
 def default_kinds() -> Kinds:
     return Kinds(
         items=[
             KindDef(
                 key=key,
                 label=label,
-                tree=[
-                    PhaseDef(title=phase, tasks=[TaskDef(title=t, key_point=k) for t, k in tasks])
-                    for phase, tasks in kinds.starter_tree(key)
-                ],
+                label_en=kinds.label(key, "en"),
+                tree=_tree(kinds.starter_tree(key)),
+                tree_en=_tree(kinds.starter_tree(key, "en")),
             )
             for key, label in kinds.LABELS.items()
         ]
@@ -231,7 +278,37 @@ async def load(db: AsyncSession, section: str):
     if section == "kinds":
         keys = {k.key for k in value.items}
         value.items += [d for d in default_kinds().items if d.key not in keys and d.key not in value.known]
+    _fill_english(value)
     return value
+
+
+def _fill_english(value: BaseModel) -> None:
+    """Réglages enregistrés avant l'arrivée de l'anglais : un libellé resté à sa valeur d'origine
+    reçoit sa traduction d'origine. Un libellé modifié garde ce que l'administrateur a saisi."""
+    if isinstance(value, Statuses):
+        for style in (value.a_faire, value.en_cours, value.termine, value.bloque):
+            if style.label_en is None and style.label in kinds.EN:
+                style.label_en = kinds.en(style.label)
+    elif isinstance(value, Kinds):
+        origin = {d.key: d for d in default_kinds().items}
+        for k in value.items:
+            d = origin.get(k.key)
+            if d is None:
+                continue
+            if k.label_en is None and k.label == d.label:
+                k.label_en = d.label_en
+            if not k.tree_en and k.tree == d.tree:
+                k.tree_en = d.tree_en
+    elif isinstance(value, Checklists):
+        origin = {d.key: d for d in default_checklists().items}
+        for c in value.items:
+            d = origin.get(c.key)
+            if d is None:
+                continue
+            if c.label_en is None and c.label == d.label:
+                c.label_en = d.label_en
+            if not c.items_en and c.items == d.items:
+                c.items_en = d.items_en
 
 
 async def save(db: AsyncSession, section: str, value: BaseModel) -> None:
@@ -253,9 +330,9 @@ async def customized(db: AsyncSession) -> set[str]:
     return set((await db.execute(select(AppSetting.key))).scalars().all())
 
 
-async def kind_tree(db: AsyncSession, key: str) -> list[tuple[str, list[tuple[str, bool]]]] | None:
-    """Carte de départ du type demandé, ou None s'il n'existe pas."""
+async def kind_tree(db: AsyncSession, key: str, lang: str = "fr") -> list[tuple[str, list[tuple[str, bool]]]] | None:
+    """Carte de départ du type demandé, dans la langue demandée, ou None s'il n'existe pas."""
     for k in (await load(db, "kinds")).items:
         if k.key == key:
-            return [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree]
+            return [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree_for(lang)]
     return None

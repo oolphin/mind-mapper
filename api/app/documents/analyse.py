@@ -87,6 +87,27 @@ KEYWORDS: dict[str, dict[str, int]] = {
         "erp": 2, "licences": 1, "changement de si": 3, "migration du si": 3, "filiale": 2,
     },
 }
+# Les mêmes indices pour un document rédigé en anglais.
+KEYWORDS_EN: dict[str, dict[str, int]] = {
+    "reip": {"re-addressing": 3, "readdressing": 3, "new ip": 3, "old ip": 3, "new address": 2, "ip plan": 2,
+             "addressing plan": 2, "ip change": 2, "subnet mask": 1, "lease": 1},
+    "segmentation": {"segmentation": 3, "microsegmentation": 3, "flow matrix": 2, "inter-vlan": 2, "filtering": 1,
+                     "isolation": 2, "trust zone": 2},
+    "serveurs": {"server": 1, "servers": 1, "virtual machine": 2, "server migration": 3, "storage": 1, "backup": 1},
+    "reseau": {"switches": 2, "router": 2, "routers": 2, "core network": 3, "network core": 3, "cabling": 2,
+               "patch cable": 2, "rack": 1},
+    "securite": {"firewall rules": 2, "security policy": 2, "hardening": 2},
+    "wifi": {"access points": 2, "wireless": 2, "wlan": 2, "roaming": 2, "site survey": 2, "radio coverage": 3},
+    "postes": {"workstation": 3, "workstations": 3, "desktop": 1, "desktops": 1, "laptops": 2, "user profile": 2,
+               "golden image": 3, "printer": 1, "printers": 1},
+    "site": {"relocation": 3, "move": 1, "office move": 3, "new site": 3, "new premises": 3, "server room": 2,
+             "carrier": 1, "dismantling": 2},
+    "societe": {"merger": 3, "takeover": 3, "tenant migration": 3, "email": 1, "mailbox": 2, "directory": 1,
+                "business applications": 2, "subsidiary": 2, "it migration": 3},
+}
+for _k, _words in KEYWORDS_EN.items():
+    for _w, _p in _words.items():
+        KEYWORDS[_k].setdefault(_w, _p)
 # fmt: on
 _KEY_RX: dict[str, list[tuple[re.Pattern, int]]] = {}
 
@@ -962,3 +983,32 @@ def _to_export(draft: Draft, title: str, code: str, kind: str) -> tuple[dict[str
         "dependencies": len(deps),
     }
     return export, stats
+
+
+_GENERATED_EN = {
+    "Points à vérifier": "Items to check",
+    "Intervention importée": "Imported intervention",
+    "Bascule du plan d'adressage importé": "Cutover of the imported addressing plan",
+    "Adressage": "Addressing",
+    "Sans titre": "Untitled",
+}
+_SWITCHED = re.compile(r"^(?P<label>.+) : (?P<n>\d+) équipement\(s\) basculé\(s\) et testé\(s\)$")
+
+
+def localize(result: dict[str, Any], lang: str) -> dict[str, Any]:
+    """Met en anglais les textes que l'analyse ajoute d'elle-même (phase « Points à vérifier »,
+    tâche de bascule de l'adressage, titre par défaut). Le texte tiré du document ne change pas."""
+    if lang != "en":
+        return result
+    draft = result.get("draft") or {}
+    project = draft.get("project") or {}
+    if project.get("title") in _GENERATED_EN:
+        project["title"] = _GENERATED_EN[project["title"]]
+    for node in draft.get("nodes") or []:
+        if node.get("title") in _GENERATED_EN:
+            node["title"] = _GENERATED_EN[node["title"]]
+        for item in node.get("checklist") or []:
+            m = _SWITCHED.match(item.get("label") or "")
+            if m:
+                item["label"] = f"{m['label']}: {m['n']} device(s) cut over and tested"[:300]
+    return result

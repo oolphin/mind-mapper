@@ -1,0 +1,415 @@
+"""Langue des réponses de l'API : français par défaut, anglais sur demande.
+
+Le code écrit ses messages en français, comme avant. Quand le navigateur demande
+l'anglais (en-tête Accept-Language, que l'interface remplit avec la langue choisie),
+le middleware `Translate` traduit les messages d'erreur et les remarques avant l'envoi.
+
+On ne traduit que les champs qui portent un message de l'application (detail, problems,
+issues, notes, message, msg), jamais les titres, libellés ou noms saisis par les
+utilisateurs : une tâche nommée « Session expirée » reste telle quelle.
+
+Les messages variables s'écrivent avec des marques {nom}. Une valeur capturée est
+elle-même traduite si elle correspond à un message connu (« nouveau réseau », par exemple),
+et une liste séparée par des virgules est traduite élément par élément.
+"""
+
+import json
+import re
+from typing import Literal
+
+Lang = Literal["fr", "en"]
+LANGS: tuple[Lang, ...] = ("fr", "en")
+
+# Clés JSON dont la valeur est un message de l'application
+MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
+
+MESSAGES: dict[str, str] = {
+    # Connexion, session, droits
+    "Authentification requise": "Authentication required",
+    "Session expirée": "Session expired",
+    "Session expirée après inactivité": "Session expired after inactivity",
+    "Jeton CSRF invalide": "Invalid CSRF token",
+    "Réservé aux administrateurs": "Administrators only",
+    "Projet introuvable": "Project not found",
+    "Action non autorisée pour ce rôle": "This role is not allowed to do that",
+    "Identifiants invalides": "Invalid credentials",
+    "Mot de passe incorrect": "Incorrect password",
+    "Mot de passe ou code TOTP incorrect": "Incorrect password or TOTP code",
+    "Mot de passe actuel incorrect": "Current password is incorrect",
+    "La double authentification est déjà active": "Two-factor authentication is already on",
+    "La double authentification n'est pas active": "Two-factor authentication is not on",
+    "Commencez par générer un secret": "Generate a secret first",
+    "Code incorrect : vérifiez l'heure de votre téléphone": "Wrong code: check the time on your phone",
+    "Trop de tentatives. Réessayez dans {n} minute.": "Too many attempts. Try again in {n} minute.",
+    "Trop de tentatives. Réessayez dans {n} minutes.": "Too many attempts. Try again in {n} minutes.",
+    "Trop de requêtes, ralentissez.": "Too many requests, slow down.",
+    "Origine refusée": "Origin refused",
+    "Requête trop volumineuse": "Request too large",
+    # Mots de passe
+    "au moins 12 caractères": "at least 12 characters",
+    "256 caractères au maximum": "256 characters at most",
+    "au moins trois types de caractères parmi minuscules, majuscules, chiffres et symboles": (
+        "at least three kinds of characters among lowercase, uppercase, digits and symbols"
+    ),
+    "trop facile à deviner": "too easy to guess",
+    "différent du mot de passe actuel": "different from the current password",
+    "Le mot de passe doit faire au moins 12 caractères.": "The password must be at least 12 characters long.",
+    "adresse invalide": "invalid address",
+    # Comptes
+    "Compte introuvable": "Account not found",
+    "Compte introuvable ou désactivé": "Account not found or disabled",
+    "Un compte existe déjà avec cette adresse": "An account already exists with this address",
+    "Vous ne pouvez pas retirer vos propres droits ni désactiver votre compte": (
+        "You cannot remove your own rights or disable your own account"
+    ),
+    "Il doit rester au moins un administrateur actif": "At least one active administrator must remain",
+    "Cet intervenant n'a pas d'accès : utilisez « Ouvrir un accès »": ("This person has no login: use “Give access”"),
+    "Désactivez votre propre TOTP depuis « Mon compte »": "Turn off your own TOTP from “My account”",
+    "Ce compte a déjà un accès": "This account already has a login",
+    "Vous ne pouvez pas supprimer votre propre compte": "You cannot delete your own account",
+    "une adresse est nécessaire pour se connecter": "an email address is needed to sign in",
+    # Interventions, carte, membres
+    "Type d'intervention inconnu : {kind}": "Unknown intervention type: {kind}",
+    "Intervention introuvable": "Intervention not found",
+    "saisissez le code « {code} » pour confirmer": "type the code “{code}” to confirm",
+    "Personne introuvable": "Person not found",
+    "Nœud introuvable": "Node not found",
+    "Le nœud a été modifié entre-temps, rechargez-le": "The node was changed in the meantime, reload it",
+    "Cette personne n'est pas affectée à la tâche": "This person is not assigned to the task",
+    "Impossible de rattacher une tâche à elle-même ou à l'une de ses sous-tâches": (
+        "A task cannot be attached to itself or to one of its subtasks"
+    ),
+    "Une tâche ne peut pas dépendre d'elle-même": "A task cannot depend on itself",
+    "Ce lien existe déjà": "This link already exists",
+    "Ce lien créerait une boucle de dépendances": "This link would create a dependency loop",
+    "Lien introuvable": "Link not found",
+    "Une personne existe déjà avec cette adresse : choisissez-la dans la liste": (
+        "A person already exists with this address: pick them from the list"
+    ),
+    "Élément introuvable": "Item not found",
+    "Modèle de check-list introuvable": "Checklist template not found",
+    "La liste doit contenir chaque élément de la check-list une fois": (
+        "The list must contain each checklist item exactly once"
+    ),
+    "Cet intervenant n'a pas d'accès à l'application : un administrateur doit d'abord lui en ouvrir un": (
+        "This person has no login to the application: an administrator must give them access first"
+    ),
+    "Ce compte n'est pas membre": "This account is not a member",
+    "L'intervention doit garder au moins un chef de projet": "The intervention must keep at least one project lead",
+    # Personnalisation
+    "Rubrique inconnue": "Unknown section",
+    "logo attendu en PNG, JPEG, WebP ou SVG": "logo must be PNG, JPEG, WebP or SVG",
+    "deux types d'intervention ont le même code": "two intervention types share the same code",
+    "deux modèles de check-list ont le même code": "two checklist templates share the same code",
+    # Plan d'adressage
+    "Plan d'adressage introuvable": "Addressing plan not found",
+    "Ligne introuvable": "Row not found",
+    "Un plan s'appelle déjà « {label} »": "A plan is already called “{label}”",
+    "Le plan « {label} » contient encore {n} équipement(s) : supprimez-les ou déplacez-les d'abord": (
+        "Plan “{label}” still holds {n} device(s): delete or move them first"
+    ),
+    "ancien réseau": "old network",
+    "nouveau réseau": "new network",
+    "passerelle": "gateway",
+    "{name} : {value} n'est pas l'adresse du réseau, vouliez-vous dire {fixed} ?": (
+        "{name}: {value} is not the network address, did you mean {fixed}?"
+    ),
+    "{name} : {value} n'est pas un réseau valide (ex. 10.20.30.0/24)": (
+        "{name}: {value} is not a valid network (e.g. 10.20.30.0/24)"
+    ),
+    "{name} : seul l'IPv4 est pris en charge pour l'instant": "{name}: only IPv4 is supported for now",
+    "passerelle : {ip} n'est pas une adresse IPv4": "gateway: {ip} is not an IPv4 address",
+    "passerelle : {ip} est hors de {net}": "gateway: {ip} is outside {net}",
+    "ancienne IP invalide": "invalid old IP",
+    "ancienne IP hors {net}": "old IP outside {net}",
+    "nouvelle IP invalide": "invalid new IP",
+    "hors du plan {net}": "outside plan {net}",
+    "adresse réseau ou broadcast": "network or broadcast address",
+    "identique à la passerelle": "same as the gateway",
+    "doublon avec {list}": "duplicate of {list}",
+    "en-tête attendu : equipement;type;plan;ancienne_ip;nouvelle_ip (type et ancienne_ip facultatifs)": (
+        "expected header: equipement;type;plan;ancienne_ip;nouvelle_ip (type and ancienne_ip are optional)"
+    ),
+    "ligne {n} : plan « {plan} » inconnu, créez-le d'abord": "row {n}: unknown plan “{plan}”, create it first",
+    "ligne {n} : nom d'équipement ou adresse manquant": "row {n}: device name or address missing",
+    "ligne {n} ({host}) : {list}": "row {n} ({host}): {list}",
+    "… import arrêté après 50 erreurs": "… import stopped after 50 errors",
+    "aucune ligne à importer": "no rows to import",
+    # Export et import d'une intervention
+    "fichier trop volumineux (20 Mo au maximum)": "file too large (20 MB at most)",
+    "fichier vide": "empty file",
+    "le fichier n'est pas un JSON lisible": "the file is not readable JSON",
+    "ce fichier n'est pas un export de projet Mind Mapper": "this file is not a Mind Mapper project export",
+    "version du fichier illisible": "unreadable file version",
+    "fichier au format {v}, plus récent que cette installation (format {cur}) : mettez Mind Mapper à jour avant d'importer": (
+        "file uses format {v}, newer than this installation (format {cur}): update Mind Mapper before importing"
+    ),
+    "plus de {n} points de check-list": "more than {n} checklist items",
+    "tâche « {t} » : parent « {p} » inconnu": "task “{t}”: unknown parent “{p}”",
+    "tâche « {t} » : personne « {p} » inconnue": "task “{t}”: unknown person “{p}”",
+    "la tâche « {t} » est sa propre ancêtre": "task “{t}” is its own ancestor",
+    "dépendance {a} → {b} invalide": "invalid dependency {a} → {b}",
+    "adresse {ip} : équipement ou plan inconnu": "address {ip}: unknown device or plan",
+    "livrable « {t} » : responsable inconnu": "deliverable “{t}”: unknown owner",
+    "incident rattaché à une tâche inconnue": "incident attached to an unknown task",
+    "{kind} « {ref} » présent deux fois": "{kind} “{ref}” appears twice",
+    "type d'intervention « {k} » inconnu ici, remplacé par « mixte »": (
+        "intervention type “{k}” is unknown here, replaced by “mixte”"
+    ),
+    "le code {c} existe déjà ici, l'intervention importée s'appelle {n}": (
+        "code {c} already exists here, the imported intervention is named {n}"
+    ),
+    # Lecture de documents
+    "format non pris en charge ({ext}) ; formats acceptés : {list}": "unsupported format ({ext}); accepted formats: {list}",
+    "inconnu": "unknown",
+    "archive trop volumineuse une fois décompressée": "archive too large once decompressed",
+    "document OpenDocument vide": "empty OpenDocument file",
+    "ce PDF ne contient pas de texte (document scanné ?) : il faudrait d'abord le passer en OCR": (
+        "this PDF has no text (scanned document?): run it through OCR first"
+    ),
+    "fichier {fmt} illisible ou abîmé ({err})": "{fmt} file unreadable or damaged ({err})",
+    "classeur Excel illisible ({err})": "unreadable Excel workbook ({err})",
+    "PDF protégé par mot de passe : enregistrez-le sans protection puis réessayez": (
+        "password-protected PDF: save it without protection and try again"
+    ),
+    "PDF illisible ({err})": "unreadable PDF ({err})",
+    "OpenDocument texte": "OpenDocument text",
+    "OpenDocument classeur": "OpenDocument spreadsheet",
+    "feuille « {name} »": "sheet “{name}”",
+    "tâches (colonnes non reconnues)": "tasks (columns not recognised)",
+    "{where} : colonnes non reconnues, chaque ligne a été reprise comme une tâche": (
+        "{where}: columns not recognised, each row became a task"
+    ),
+    "{where} : {n} équipement(s) sans nouvelle adresse, gardé(s) dans l'inventaire": (
+        "{where}: {n} device(s) without a new address, kept in the inventory"
+    ),
+    "{where} : réseau non précisé pour {n} ligne(s), un /24 a été supposé (à vérifier)": (
+        "{where}: no network given for {n} row(s), a /24 was assumed (please check)"
+    ),
+    "aucune structure trouvée dans le document": "no structure found in the document",
+    "document très long : seules les {n} premières tâches ont été reprises": (
+        "very long document: only the first {n} tasks were kept"
+    ),
+    "adresse {ip} attribuée deux fois : seule la première est gardée": (
+        "address {ip} assigned twice: only the first one is kept"
+    ),
+    # Serveur, certificats, port
+    "Un changement de réglage du serveur est déjà en cours": "A server setting change is already in progress",
+    "Rien à exporter : aucun certificat déposé, ou pas de chaîne": "Nothing to export: no certificate uploaded, or no chain",
+    "Seule la clé d'un certificat déposé peut être exportée, pas celle du certificat interne": (
+        "Only the key of an uploaded certificate can be exported, not the internal one"
+    ),
+    "fournissez soit un fichier PFX, soit le certificat et la clé en PEM": (
+        "provide either a PFX file, or the certificate and key as PEM"
+    ),
+    "le certificat et la clé privée sont nécessaires": "the certificate and private key are required",
+    "Dossier des certificats inaccessible": "Certificate folder not reachable",
+    "Dossier d'échange inaccessible": "Exchange folder not reachable",
+    "L'export a échoué": "The export failed",
+    "fichier PFX mal transmis (base64 attendu)": "PFX file badly sent (base64 expected)",
+    "la clé privée n'est pas chiffrée : laissez le mot de passe vide": (
+        "the private key is not encrypted: leave the password empty"
+    ),
+    "la clé privée est protégée par un mot de passe : indiquez-le": "the private key is password-protected: enter the password",
+    "mot de passe de la clé privée incorrect": "wrong private key password",
+    "la clé privée n'est pas un fichier PEM lisible (BEGIN PRIVATE KEY)": (
+        "the private key is not a readable PEM file (BEGIN PRIVATE KEY)"
+    ),
+    "signature invalide : « {a} » n'est pas signé par la clé de « {b} »": "invalid signature: “{a}” is not signed by the key of “{b}”",
+    "le certificat « {cn} » de la chaîne ne se rattache pas au certificat du serveur": (
+        "certificate “{cn}” in the chain does not link to the server certificate"
+    ),
+    "clé RSA de {n} bits : 2048 bits au minimum": "{n}-bit RSA key: 2048 bits minimum",
+    "type de clé non pris en charge (RSA ou ECDSA attendu)": "unsupported key type (RSA or ECDSA expected)",
+    "la clé privée ne correspond pas au certificat": "the private key does not match the certificate",
+    "certificat expiré depuis le {d}": "certificate expired on {d}",
+    "certificat valable seulement à partir du {d}": "certificate only valid from {d}",
+    "le certificat ne couvre pas {domain} (noms présents : {list})": "the certificate does not cover {domain} (names found: {list})",
+    "aucun nom": "no name",
+    "c'est un certificat d'autorité (CA), pas un certificat de serveur": "this is a CA certificate, not a server certificate",
+    "fichier trop volumineux pour un certificat (64 Ko au plus)": "file too large for a certificate (64 KB at most)",
+    "le certificat n'est pas un fichier PEM lisible (BEGIN CERTIFICATE)": (
+        "the certificate is not a readable PEM file (BEGIN CERTIFICATE)"
+    ),
+    "la chaîne n'est pas un fichier PEM lisible": "the chain is not a readable PEM file",
+    "chaîne trop longue ({n} certificats au plus)": "chain too long ({n} certificates at most)",
+    "fichier PFX illisible ou mot de passe incorrect": "unreadable PFX file or wrong password",
+    "le fichier PFX doit contenir le certificat du serveur et sa clé privée": (
+        "the PFX file must contain the server certificate and its private key"
+    ),
+    "Mind Mapper écoute déjà sur le port {p}": "Mind Mapper already listens on port {p}",
+    "le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS": (
+        "port 80 is used for the HTTP redirect, choose another HTTPS port"
+    ),
+    "le port {p} est celui de l'API locale": "port {p} is the local API port",
+    "choisissez 443 ou un port entre 1024 et 65535": "choose 443 or a port between 1024 and 65535",
+    "mot de passe du fichier exporté : 12 caractères au minimum": "export file password: 12 characters minimum",
+    "mot de passe du fichier exporté : 128 caractères au maximum": "export file password: 128 characters maximum",
+    "mot de passe du fichier exporté : pas de retour à la ligne": "export file password: no line breaks",
+    "certificat du serveur seul": "server certificate only",
+    "chaîne (intermédiaires et racine)": "chain (intermediates and root)",
+    "certificat et chaîne": "certificate and chain",
+    # Messages du service système mind-mapper-tls (install.sh)
+    "Port invalide : {p}": "Invalid port: {p}",
+    "Le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS": (
+        "Port 80 is used for the HTTP redirect, choose another HTTPS port"
+    ),
+    "Le port {p} est celui de l'API locale": "Port {p} is the local API port",
+    "Choisissez 443 ou un port entre 1024 et 65535": "Choose 443 or a port between 1024 and 65535",
+    "Le port {p} est déjà utilisé par {who}": "Port {p} is already used by {who}",
+    "Le port 80 (redirection vers HTTPS) est déjà utilisé par {who}": "Port 80 (redirect to HTTPS) is already used by {who}",
+    "SELinux refuse le port {p}": "SELinux refuses port {p}",
+    "firewalld n'a pas pu ouvrir le port {p}": "firewalld could not open port {p}",
+    "Configuration refusée par {proxy} : le port {p} est conservé": "Configuration refused by {proxy}: port {p} is kept",
+    "{proxy} n'a pas pu recharger : le port {p} est conservé": "{proxy} could not reload: port {p} is kept",
+    "Mind Mapper ne répond pas sur le port {p} : retour au port {old}": (
+        "Mind Mapper does not answer on port {p}: back to port {old}"
+    ),
+    "Mind Mapper répond maintenant sur {url}": "Mind Mapper now answers on {url}",
+    "Aucun certificat déposé : rien à exporter": "No certificate uploaded: nothing to export",
+    "Mot de passe d'export manquant": "Export password missing",
+    "Demande d'export refusée (fichier inattendu)": "Export request refused (unexpected file)",
+    "openssl n'a pas pu fabriquer le fichier PFX": "openssl could not build the PFX file",
+    "Clé privée exportée dans un fichier PFX chiffré, à télécharger dans les 5 minutes": (
+        "Private key exported to an encrypted PFX file, download it within 5 minutes"
+    ),
+    "Certificat illisible": "Unreadable certificate",
+    "Clé privée illisible ou protégée par un mot de passe": "Private key unreadable or password-protected",
+    "La clé privée ne correspond pas au certificat": "The private key does not match the certificate",
+    "Certificat expiré": "Certificate expired",
+    "Le certificat ne couvre pas {domain}": "The certificate does not cover {domain}",
+    "Certificat installé et pris en compte par {proxy}": "Certificate installed and loaded by {proxy}",
+    "Retour au certificat interne": "Back to the internal certificate",
+    "Demande inconnue": "Unknown request",
+    "Configuration refusée par {proxy} : certificat précédent conservé": (
+        "Configuration refused by {proxy}: previous certificate kept"
+    ),
+    "{proxy} n'a pas pu recharger : certificat précédent conservé": "{proxy} could not reload: previous certificate kept",
+    "Erreur inattendue, voir journalctl -u mind-mapper-tls": "Unexpected error, see journalctl -u mind-mapper-tls",
+    # Validation Pydantic : « Value error, <message> »
+    "Value error, {m}": "Value error, {m}",
+}
+
+_MARK = re.compile(r"\{(\w+)\}")
+
+
+def _compile(template: str) -> re.Pattern[str]:
+    out, pos = [], 0
+    for m in _MARK.finditer(template):
+        out.append(re.escape(template[pos : m.start()]))
+        out.append(f"(?P<{m.group(1)}>.+?)")
+        pos = m.end()
+    out.append(re.escape(template[pos:]))
+    return re.compile("^" + "".join(out) + "$", re.DOTALL)
+
+
+_EXACT = {fr: en for fr, en in MESSAGES.items() if not _MARK.search(fr)}
+# Les modèles les plus longs d'abord : le plus précis l'emporte
+_PATTERNS = sorted(
+    ((_compile(fr), en) for fr, en in MESSAGES.items() if _MARK.search(fr)),
+    key=lambda p: -len(_MARK.sub("", p[0].pattern)),
+)
+
+
+def translate(text: str, lang: Lang, depth: int = 0) -> str:
+    """Traduit un message de l'application. Un texte inconnu est rendu tel quel."""
+    if lang == "fr" or not text or depth > 4:
+        return text
+    if text in _EXACT:
+        return _EXACT[text]
+    for pattern, en in _PATTERNS:
+        m = pattern.match(text)
+        if m:
+            values = {k: translate(v, lang, depth + 1) for k, v in m.groupdict().items()}
+            return _MARK.sub(lambda x, values=values: values[x.group(1)], en)
+    # Messages assemblés : « a ; b » (import) ou « a, b » (liste de problèmes)
+    for sep in ("; ", ", "):
+        if sep in text:
+            parts = text.split(sep)
+            done = [translate(p, lang, depth + 1) for p in parts]
+            if done != parts:
+                return sep.join(done)
+    return text
+
+
+def translate_payload(value, lang: Lang, inside: bool = False):
+    """Parcourt une réponse JSON et traduit les seuls champs de message."""
+    if isinstance(value, dict):
+        return {k: translate_payload(v, lang, inside or k in MESSAGE_KEYS) for k, v in value.items()}
+    if isinstance(value, list):
+        return [translate_payload(v, lang, inside) for v in value]
+    if isinstance(value, str) and inside:
+        return translate(value, lang)
+    return value
+
+
+def pick_lang(accept_language: str | None) -> Lang:
+    """Première langue prise en charge dans Accept-Language, sinon le français."""
+    if not accept_language:
+        return "fr"
+    weighted = []
+    for i, part in enumerate(accept_language.split(",")):
+        tag, _, params = part.strip().partition(";")
+        q = 1.0
+        if params.strip().startswith("q="):
+            try:
+                q = float(params.strip()[2:])
+            except ValueError:
+                q = 0.0
+        weighted.append((-q, i, tag.strip().lower()[:2]))
+    for _, _, primary in sorted(weighted):
+        if primary in LANGS:
+            return primary  # type: ignore[return-value]
+    return "fr"
+
+
+def request_lang(request) -> Lang:
+    return pick_lang(request.headers.get("accept-language"))
+
+
+class Translate:
+    """Middleware ASGI : traduit les messages des réponses JSON quand l'anglais est demandé."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+        accept = next((v.decode("latin-1") for k, v in scope["headers"] if k.lower() == b"accept-language"), None)
+        lang = pick_lang(accept)
+        if lang == "fr":
+            return await self.app(scope, receive, send)
+
+        start: dict | None = None
+        chunks: list[bytes] = []
+        passthrough = False
+
+        async def capture(message):
+            nonlocal start, passthrough
+            if message["type"] == "http.response.start":
+                headers = {k.lower(): v for k, v in message.get("headers", [])}
+                is_json = headers.get(b"content-type", b"").startswith(b"application/json")
+                is_file = b"attachment" in headers.get(b"content-disposition", b"")
+                if not is_json or is_file:
+                    passthrough = True
+                    return await send(message)
+                start = message
+                return None
+            if passthrough:
+                return await send(message)
+            chunks.append(message.get("body", b""))
+            if message.get("more_body"):
+                return None
+            body = b"".join(chunks)
+            try:
+                body = json.dumps(translate_payload(json.loads(body), lang), ensure_ascii=False).encode()
+            except ValueError:
+                pass
+            assert start is not None
+            headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
+            headers.append((b"content-length", str(len(body)).encode()))
+            await send({**start, "headers": headers})
+            await send({"type": "http.response.body", "body": body})
+
+        await self.app(scope, receive, capture)

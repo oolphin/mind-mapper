@@ -1,4 +1,4 @@
-"""Préférences personnelles de l'utilisateur connecté (mode clair, sombre ou système)."""
+"""Préférences personnelles de l'utilisateur connecté : mode clair, sombre ou système, et langue."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +15,8 @@ router = APIRouter(prefix="/me", tags=["auth"])
 async def save_preferences(
     body: Preferences, user: User = Depends(current_user_any), db: AsyncSession = Depends(get_db)
 ):
-    """Le mode d'affichage suit l'utilisateur d'un poste à l'autre. Vide : celui choisi par l'administrateur."""
-    user.theme_mode = body.theme_mode
+    """Mode et langue suivent l'utilisateur d'un poste à l'autre. Vide : valeur par défaut de l'installation."""
+    for field in body.model_fields_set:
+        setattr(user, field, getattr(body, field))
     await db.commit()
     return MeOut.model_validate(user)

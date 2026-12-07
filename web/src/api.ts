@@ -67,11 +67,16 @@ export interface ChecklistItem { id: string; label: string; is_done: boolean; is
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
+  /** Planning : début au plus tôt et durée prévue en minutes (vide : une heure pour une tâche, rien pour un jalon). */
+  start_at: string | null; duration_min: number | null;
+  /** Retour arrière : ce qu'on fait pour défaire la tâche, sa durée, et le point de non-retour. */
+  rollback_plan: string | null; rollback_min: number | null; is_no_return: boolean;
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
 }
-export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
+export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "start_at" | "duration_min"
+  | "rollback_plan" | "rollback_min" | "is_no_return">> & {
   user_id?: string | null; team_id?: string | null;
 };
 /** Tâche supprimée de la carte, restaurable jusqu'à purge_at. */
@@ -82,6 +87,26 @@ export interface TrashedProject {
   id: string; code: string; title: string; kind: string; deleted_at: string; deleted_by: string | null; purge_at: string;
   can_restore: boolean;
 }
+/** Une ligne de la chronologie : tâche, jalon ou phase (qui couvre ses sous-tâches). */
+export interface ScheduleItem {
+  id: string; parent_id: string | null; kind: Kind; title: string; status: Status; level: number;
+  start: string; end: string; duration_min: number; estimated: boolean; slack_min: number; critical: boolean;
+  due_at: string | null; is_no_return: boolean; has_rollback: boolean;
+}
+export interface RollbackStep { id: string; title: string; status: Status; rollback_plan: string | null; rollback_min: number | null }
+export type ScheduleWarning = "loop" | "overrun" | "late" | "estimated" | "no_return_after_deadline" | "rollback_too_long" | "rollback_missing";
+export interface Schedule {
+  now: string; from_now: boolean; start: string; end: string; work_end: string;
+  window_start: string | null; window_end: string | null; rollback_deadline: string | null;
+  overrun_min: number; estimated_count: number; items: ScheduleItem[]; critical_path: string[];
+  late: { id: string; title: string; minutes: number }[];
+  no_return: {
+    at: string | null; node_ids: string[]; rollback: RollbackStep[]; rollback_min: number;
+    decision_limit: string | null; missing: number;
+  };
+  warnings: ScheduleWarning[];
+}
+export interface ProjectWindow { window_start: string | null; window_end: string | null; rollback_deadline: string | null }
 /** node_id attend que depends_on_id soit terminée. */
 export interface Dependency { node_id: string; depends_on_id: string }
 export interface Mapping {
@@ -241,7 +266,7 @@ export interface LiveTask {
   blocked_at: string | null; waiting_on: string[]; people: string[];
 }
 export interface LivePerson { user_id: string; display_name: string; current: LiveTask[]; next: LiveTask | null; done: number; total: number }
-export interface LiveWindow { window_start: string | null; window_end: string | null; rollback_deadline: string | null }
+export type LiveWindow = ProjectWindow;
 export interface LiveBoard {
   now: string;
   project: LiveWindow & { id: string; code: string; title: string };
@@ -337,7 +362,6 @@ export const api = {
   live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
   liveAction: (pid: string, nodeId: string, action: LiveAction, reason?: string) =>
     call<LiveTask>("POST", `/projects/${pid}/nodes/${nodeId}/live`, { action, reason: reason || null }),
-  setWindow: (pid: string, body: Partial<LiveWindow>) => call<LiveWindow>("PUT", `/projects/${pid}/window`, body),
   notifications: () => call<{ unread: number; items: AppNotification[] }>("GET", "/me/notifications"),
   markRead: (ids: string[] = []) => call<void>("POST", "/me/notifications/read", { ids }),
   clearNotifications: () => call<void>("DELETE", "/me/notifications"),
@@ -366,6 +390,8 @@ export const api = {
   resetLayout: (pid: string) => call<void>("DELETE", `/projects/${pid}/layout`),
   moveNode: (pid: string, id: string, parent_id: string | null, version: number) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${id}/move`, { parent_id, version }),
+  schedule: (pid: string, fromNow = false) => call<Schedule>("GET", `/projects/${pid}/schedule${fromNow ? "?from_now=true" : ""}`),
+  setWindow: (pid: string, body: ProjectWindow) => call<ProjectWindow>("PUT", `/projects/${pid}/window`, body),
   dependencies: (pid: string) => call<Dependency[]>("GET", `/projects/${pid}/dependencies`),
   addDependency: (pid: string, body: Dependency) => call<Dependency>("POST", `/projects/${pid}/dependencies`, body),
   removeDependency: (pid: string, d: Dependency) =>

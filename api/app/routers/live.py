@@ -3,6 +3,9 @@
 Le tableau est relu toutes les quelques secondes par l'écran (simple requête GET) : pas de
 connexion permanente à faire passer par le proxy, et ça marche avec plusieurs processus d'API.
 
+Les horaires (début, fin de fenêtre, point de non-retour) se règlent par PUT /projects/{id}/window,
+la route de la chronologie (schedule.py).
+
 Les boutons du jour J (démarrer, terminer, bloqué, débloquer) passent par une seule route qui
 ne demande pas la version du nœud : deux techniciens peuvent agir en même temps sans se gêner.
 Un changement d'état fait par la carte (PATCH du nœud) passe par les mêmes règles (on_status).
@@ -428,39 +431,3 @@ async def act(
         blocked_reason=live.blocked_reason if live else None,
         blocked_at=live.blocked_at if live else None,
     )
-
-
-class WindowIn(BaseModel):
-    window_start: datetime | None = None
-    window_end: datetime | None = None
-    rollback_deadline: datetime | None = None
-
-
-@router.put("/{project_id}/window", response_model=LiveProject)
-async def set_window(
-    project_id: uuid.UUID,
-    body: WindowIn,
-    request: Request,
-    user: User = Depends(require(Action.edit_structure)),
-    db: AsyncSession = Depends(get_db),
-):
-    """Horaires de la fenêtre d'intervention et point de non-retour, affichés par le chrono du jour J."""
-    project = await db.get(Project, project_id)
-    if body.window_start and body.window_end and body.window_end <= body.window_start:
-        raise HTTPException(422, "La fin doit être après le début")
-    before = {k: str(getattr(project, k)) for k in body.model_fields_set}
-    for k in body.model_fields_set:
-        setattr(project, k, getattr(body, k))
-    project.version += 1
-    await audit.record(
-        db,
-        user_id=user.id,
-        ip=client_ip(request),
-        action="update_window",
-        object_type="project",
-        object_id=project.id,
-        before=before,
-        after=body.model_dump(mode="json", exclude_unset=True),
-    )
-    await db.commit()
-    return LiveProject.model_validate(project, from_attributes=True)

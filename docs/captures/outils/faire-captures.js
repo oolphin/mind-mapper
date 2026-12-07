@@ -3,13 +3,16 @@
 const path = require('path');
 const os = require('os');
 const { chromium } = require('playwright');
-const OUT = path.join(__dirname, '..') + path.sep;
+// Deuxième argument : clair (par défaut) ou sombre. Le mode « système » de l'application suit le navigateur.
+const MODE = process.argv[3] === 'sombre' ? 'sombre' : 'clair';
+const OUT = path.join(__dirname, '..', MODE) + path.sep;
+require('fs').mkdirSync(OUT, { recursive: true });
 const XLSX = path.join(os.tmpdir(), 'planning-renouvellement-postes.xlsx');
 const PASS = 'Demo-Vitrine-2027!';
 const PROJECT = 'NTE-DC27 · Déménagement du datacenter de Nantes';
 
 async function session(b, email, opts = {}) {
-  const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', ...opts });
+  const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: MODE === 'sombre' ? 'dark' : 'light', ...opts });
   const p = await ctx.newPage();
   await p.goto('http://localhost:5173');
   await p.fill('input >> nth=0', email);
@@ -85,7 +88,7 @@ async function zoomOn(p, t, steps) {
   if (!only || only === 'gif') {
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', {
       viewport: { width: 1440, height: 810 },
-      recordVideo: { dir: path.join(os.tmpdir(), 'mind-mapper-video'), size: { width: 1440, height: 810 } },
+      recordVideo: { dir: path.join(os.tmpdir(), 'mind-mapper-video-' + MODE), size: { width: 1440, height: 810 } },
     });
     await p.click('text=Plein écran'); await p.waitForTimeout(500);
     await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1000);

@@ -1,6 +1,6 @@
 # Refaire les captures du README
 
-Les images de `docs/captures/` viennent toutes du même jeu de démonstration. Quand l'interface change, on les refait en quelques minutes, sans retoucher quoi que ce soit à la main.
+Les images de `docs/captures/clair/` et `docs/captures/sombre/` viennent toutes du même jeu de démonstration. Quand l'interface change, on les refait en quelques minutes, sans retoucher quoi que ce soit à la main.
 
 Toutes les données sont fictives : sociétés, personnes, adresses IP.
 
@@ -36,21 +36,26 @@ Puis, depuis la racine du dépôt :
 
 ```bash
 api/.venv/bin/python docs/captures/outils/planning-exemple.py
-NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js stills
+for mode in clair sombre; do
+  NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js stills $mode
+done
 ```
+
+Le navigateur est réglé en clair ou en sombre, et l'application, laissée en mode « système », suit ce réglage.
 
 `LANG=fr_FR.UTF-8` donne les dates au format français dans les champs de date.
 
 ## 3. Le GIF de la carte
 
-Le script modifie la démo pendant l'enregistrement (il affecte une personne, déplace une tuile, coche un point). Recréez la base avant, comme à l'étape 1, puis :
+Le script modifie la démo pendant l'enregistrement (il affecte une personne, déplace une tuile, coche un point). Recréez la base avant chaque enregistrement, comme à l'étape 1, puis, pour chaque mode (`clair` ou `sombre`) :
 
 ```bash
-NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js gif
-video=$(ls -t /tmp/mind-mapper-video/*.webm | head -1)
+mode=sombre
+NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js gif $mode
+video=$(ls -t /tmp/mind-mapper-video-$mode/*.webm | head -1)
 ffmpeg -y -ss 2.6 -i "$video" \
-  -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
-  docs/captures/carte-animee.gif
+  -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=80:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
+  docs/captures/$mode/carte-animee.gif
 ```
 
 Gardez le GIF sous 5 Mo, sinon GitHub l'affiche mal sur mobile.

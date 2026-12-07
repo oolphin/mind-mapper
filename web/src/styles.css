@@ -44,7 +44,8 @@ a{color:var(--accent-ink)}
 
 /* ---------- Structure générale ---------- */
 .app{display:grid;grid-template-rows:auto 1fr auto;min-height:100%}
-main{padding:var(--s5) max(var(--s4),3vw);animation:enter var(--mid) var(--ease) both}
+/* « backwards » : aucune transformation ne reste une fois l'animation finie. Sinon, le plein écran (position fixe) resterait enfermé dans main, sous le bandeau. */
+main{padding:var(--s5) max(var(--s4),3vw);animation:enter var(--mid) var(--ease) backwards}
 @keyframes enter{from{opacity:0;transform:translateY(4px)}}
 footer{padding:var(--s3);text-align:center;font-size:12.5px;color:var(--muted)}
 

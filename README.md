@@ -30,7 +30,7 @@ Une migration de datacenter, ça se prépare souvent dans un Excel, des mails et
 **Mind Mapper met toute l'intervention sur une seule carte.** Les phases, les tâches, qui fait quoi, ce qui attend quoi, les contrôles à cocher et le plan d'adressage. L'équipe voit la même chose au même moment, et le rapport se fait presque tout seul.
 
 <p align="center">
-  <img src="docs/captures/carte-animee.gif" alt="On glisse une personne sur une tâche, on déplace une tuile, on ouvre la tâche et on coche un point de contrôle" width="100%">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-animee.gif"><img src="docs/captures/clair/carte-animee.gif" alt="On glisse une personne sur une tâche, on déplace une tuile, on ouvre la tâche et on coche un point de contrôle" width="100%"></picture>
 </p>
 
 Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les prestataires qui enchaînent :
@@ -49,54 +49,62 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
-| 🎨 **À vos couleurs** | Nom, logo, couleur, libellé des états, types d'intervention et cartes de départ se changent dans l'interface. |
+| 🌗 **Clair, sombre ou système** | Chacun choisit son mode d'un clic dans le bandeau, et le mode « système » bascule tout seul le soir. Les contrastes restent lisibles quelle que soit la couleur choisie. |
+| 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
 | 📦 **Un seul fichier pour l'installer** | Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. Une version hors ligne existe pour les réseaux isolés. |
 
 ## En images
 
-Toutes les captures viennent du jeu de démonstration fourni avec le code. Les sociétés, les personnes et les adresses sont fictives.
+Toutes les captures viennent du jeu de démonstration fourni avec le code. Les sociétés, les personnes et les adresses sont fictives. Elles suivent le mode de votre GitHub : passez-le en sombre pour voir l'autre version.
+
+<table>
+  <tr>
+    <td width="50%"><b>Mode clair</b><img src="docs/captures/clair/carte-et-checklist.png" alt="La carte en mode clair"></td>
+    <td width="50%"><b>Mode sombre</b><img src="docs/captures/sombre/carte-et-checklist.png" alt="La carte en mode sombre"></td>
+  </tr>
+</table>
 
 **La carte et le détail d'une tâche.** À gauche, le déménagement d'un datacenter, phase par phase. À droite, la tâche sélectionnée, ses personnes et sa check-list.
 
-![Mind map d'un déménagement de datacenter, avec le panneau de détail d'une tâche](docs/captures/carte-et-checklist.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map d'un déménagement de datacenter, avec le panneau de détail d'une tâche" width="100%"></picture>
 
 <table>
   <tr>
     <td width="50%">
       <b>Toute l'intervention d'un coup d'œil</b><br>
       Plein écran : l'avancement de chaque phase, les points clés en rose, les dépendances en pointillés.
-      <img src="docs/captures/carte-plein-ecran.png" alt="La carte entière en plein écran">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-plein-ecran.png"><img src="docs/captures/clair/carte-plein-ecran.png" alt="La carte entière en plein écran"></picture>
     </td>
     <td width="50%">
       <b>Le Go / No go, en grand</b><br>
       Les points bloquants ressortent, le responsable est marqué d'une étoile.
-      <img src="docs/captures/panneau-en-grand.png" alt="Le panneau d'une tâche affiché sur toute la largeur">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/panneau-en-grand.png"><img src="docs/captures/clair/panneau-en-grand.png" alt="Le panneau d'une tâche affiché sur toute la largeur"></picture>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <b>Le plan d'adressage</b><br>
       Quinze équipements, quatre réseaux. Le firewall qui reprend l'adresse de la passerelle est repéré.
-      <img src="docs/captures/plan-adressage.png" alt="Plan d'adressage avec contrôle des adresses">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/plan-adressage.png"><img src="docs/captures/clair/plan-adressage.png" alt="Plan d'adressage avec contrôle des adresses"></picture>
     </td>
     <td width="50%">
       <b>Un planning Excel devient une intervention</b><br>
       Type détecté, responsables et dates repris, tâches habituelles du type ajoutées si on le souhaite.
-      <img src="docs/captures/import-document.png" alt="Aperçu d'une intervention créée à partir d'un fichier Excel">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/import-document.png"><img src="docs/captures/clair/import-document.png" alt="Aperçu d'une intervention créée à partir d'un fichier Excel"></picture>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <b>Les membres et leur rôle</b><br>
       Chef de projet, technicien ou lecteur, intervention par intervention.
-      <img src="docs/captures/membres.png" alt="Gestion des membres d'une intervention">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/membres.png"><img src="docs/captures/clair/membres.png" alt="Gestion des membres d'une intervention"></picture>
     </td>
     <td width="50%">
       <b>Personnalisation</b><br>
       Nom, logo, thème clair et sombre, états des tâches, modèles de check-lists, types d'intervention.
-      <img src="docs/captures/personnalisation.png" alt="Onglet Personnalisation">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/personnalisation.png"><img src="docs/captures/clair/personnalisation.png" alt="Onglet Personnalisation"></picture>
     </td>
   </tr>
 </table>

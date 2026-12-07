@@ -74,7 +74,13 @@ jobs:
         run: pipx run shellcheck-py -S warning install.sh
       - name: Fabrication
         run: ./install.sh --bundle dist/mind-mapper-install.sh
+      # Les jobs suivants reprennent le fichier par le cache GitHub, qui ne compte pas dans le
+      # quota de stockage des artefacts : un quota plein ne bloque plus les tests d'installation.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-install-${{ github.run_id }}" }
+      # Copie téléchargeable depuis la page de l'exécution, quand le quota le permet.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: mind-mapper-install
           path: dist/
@@ -147,8 +153,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: src, persist-credentials: false }
       - if: matrix.source != 'repo'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mind-mapper-install }
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-install-${{ github.run_id }}", fail-on-cache-miss: true }
+      - if: matrix.source != 'repo'
+        run: cp dist/mind-mapper-install.sh dist/mind-mapper-install.sh.sha256 .
       - name: Machine de test vierge avec systemd
         run: |
           docker run --name prep "$IMAGE" sh -c "$PREP"
@@ -275,8 +283,9 @@ jobs:
         with: { path: src, fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mind-mapper-install }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-install-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: cp dist/mind-mapper-install.sh dist/mind-mapper-install.sh.sha256 .
       - name: Fichier de l'ancienne version
         run: |
           git -C src worktree add ../old "$BASE_REF"
@@ -339,12 +348,9 @@ jobs:
           docker run --rm -v "$PWD/src:/src" -v "$PWD/parts:/out" "$IMAGE" bash /src/.github/scripts/offline_part.sh /src /out
           sudo chown -R "$(id -u)" parts
           echo "NAME=$(ls parts)" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: offline-part-${{ env.NAME }}
-          path: parts
-          retention-days: 1
-          compression-level: 0
+      # Une entrée de cache par distribution, repérée par sa place dans la matrice.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-${{ strategy.job-index }}-${{ github.run_id }}" }
 
   offline-bundle:
     name: fichier d'installation hors ligne
@@ -355,19 +361,26 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: offline-part-*, path: parts, merge-multiple: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-0-${{ github.run_id }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-1-${{ github.run_id }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-2-${{ github.run_id }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-3-${{ github.run_id }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-4-${{ github.run_id }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: parts, key: "mm-offline-part-5-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: |
+          ls parts
+          test "$(ls parts | wc -l)" = 6
       - run: ./install.sh --bundle-offline dist/mind-mapper-install-hors-ligne.sh parts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mind-mapper-install-hors-ligne
-          path: |
-            dist/mind-mapper-install-hors-ligne.sh
-            dist/mind-mapper-install-hors-ligne.sh.sha256
-          compression-level: 0
-          # Environ 400 Mo par exécution : au-delà d'une semaine, le quota de stockage des artefacts sature.
-          # Les versions publiées gardent leur fichier dans la page Releases.
-          retention-days: 7
+      # Environ 800 Mo : passé aux jobs suivants par le cache, jamais en artefact (le quota de
+      # stockage des artefacts saturait). Les versions publiées gardent le fichier dans Releases.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-offline-${{ github.run_id }}" }
 
   offline-install:
     name: installation sans réseau (${{ matrix.image }})
@@ -391,8 +404,9 @@ jobs:
       IMAGE: ${{ matrix.image }}
       PREP: ${{ matrix.prep }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mind-mapper-install-hors-ligne }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-offline-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: cp dist/mind-mapper-install-hors-ligne.sh dist/mind-mapper-install-hors-ligne.sh.sha256 .
       - name: Machine de test avec systemd, sans aucun accès réseau
         run: |
           sha256sum -c mind-mapper-install-hors-ligne.sh.sha256
@@ -437,10 +451,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mind-mapper-install }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mind-mapper-install-hors-ligne }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-install-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: mkdir -p out && cp dist/* out/
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: dist, key: "mm-offline-${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: cp out/* dist/ && cp dist/mind-mapper-install*.sh dist/mind-mapper-install*.sha256 .
       - name: Version GitHub avec les fichiers d'installation
         env:
           GH_TOKEN: ${{ github.token }}

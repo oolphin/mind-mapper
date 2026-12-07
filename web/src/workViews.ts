@@ -18,6 +18,8 @@ export interface ViewNode {
   start_at: string | null;
   is_key_point: boolean;
   assignees: { user_id: string; is_lead: boolean }[];
+  /** Priorité (must, should, could, wont), vide tant qu'elle n'est pas choisie. */
+  moscow?: string | null;
 }
 
 /** Vue choisie dans la barre d'outils de l'intervention. */
@@ -287,4 +289,221 @@ export function bucketOf(n: { status: Status; due_at: string | null; start_at: s
   if (k === today) return "aujourdhui";
   const sunday = weekDays(now)[6];
   return k <= dayKey(sunday) ? "semaine" : "plus_tard";
+}
+
+// --- Liste en tableau -----------------------------------------------------------------------
+
+/** Regroupement de la liste : par phase (l'arbre de la carte) ou à plat par un critère. */
+export type ListGroup = "phase" | "personne" | "statut" | "priorite" | "echeance";
+export const LIST_GROUPS: ListGroup[] = ["phase", "personne", "statut", "priorite", "echeance"];
+export const isListGroup = (v: unknown): v is ListGroup => typeof v === "string" && (LIST_GROUPS as string[]).includes(v);
+
+/** Tri des lignes : l'ordre de la carte, ou un critère appliqué entre tâches sœurs. */
+export type ListSort = "carte" | "echeance" | "priorite" | "nom" | "statut";
+export const LIST_SORTS: ListSort[] = ["carte", "echeance", "priorite", "nom", "statut"];
+export const isListSort = (v: unknown): v is ListSort => typeof v === "string" && (LIST_SORTS as string[]).includes(v);
+
+export const PRIORITIES = ["must", "should", "could", "wont"] as const;
+const prioRank = (p: string | null | undefined) => { const i = (PRIORITIES as readonly string[]).indexOf(p ?? ""); return i < 0 ? 9 : i; };
+const dueRank = (n: ViewNode) => (n.due_at ? Date.parse(n.due_at) : Number.POSITIVE_INFINITY);
+
+/** Comparateur d'un tri ; null pour garder l'ordre de la carte. */
+export function sorter(sort: ListSort): ((a: ViewNode, b: ViewNode) => number) | null {
+  switch (sort) {
+    case "echeance": return (a, b) => dueRank(a) - dueRank(b);
+    case "priorite": return (a, b) => prioRank(a.moscow) - prioRank(b.moscow) || dueRank(a) - dueRank(b);
+    case "nom": return (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
+    case "statut": return (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
+    default: return null;
+  }
+}
+
+/** Ordre de lecture de la carte, les tâches sœurs triées par le critère (la position départage). */
+export function sortedTree<N extends ViewNode>(all: N[], sort: ListSort): Row<N>[] {
+  const rows = treeOrder(all);
+  const cmp = sorter(sort);
+  if (!cmp) return rows;
+  // On retrie chaque fratrie en gardant chaque tâche collée à ses descendants.
+  const kids = new Map<string | null, Row<N>[]>();
+  const ids = new Set(all.map((n) => n.id));
+  for (const r of rows) {
+    const p = r.node.parent_id && ids.has(r.node.parent_id) ? r.node.parent_id : null;
+    kids.set(p, [...(kids.get(p) ?? []), r]);
+  }
+  const out: Row<N>[] = [];
+  const walk = (parent: string | null) => {
+    const list = [...(kids.get(parent) ?? [])];
+    // Les phases gardent leur ordre : ce sont les étapes de l'intervention.
+    if (parent !== null || !list.every((r) => r.node.kind === "phase")) list.sort((a, b) => cmp(a.node, b.node));
+    for (const r of list) { out.push(r); walk(r.node.id); }
+  };
+  walk(null);
+  return out;
+}
+
+export interface ListSection<N extends ViewNode = ViewNode> {
+  /** Phase, personne, statut, priorité ou tranche d'échéance ; LOOSE_KEY pour les tâches hors phase. */
+  key: string;
+  /** Nœud de la carte qui fait la section (regroupement par phase), sinon rien. */
+  node: N | null;
+  rows: Row<N>[];
+  /** Tâches dans la section, avant repli. */
+  count: number;
+  done: number;
+}
+export const LOOSE_KEY = "__hors_phase__";
+
+/**
+ * Découpe la liste en sections. Par phase : chaque phase (ou tâche de premier niveau qui a des
+ * enfants, sur une carte sans phase) avec ses descendants en arbre, la profondeur comptée sous
+ * la section. Autrement : les tâches qui se font vraiment (sans sous-tâche), à plat.
+ */
+export function listSections<N extends ViewNode>(all: N[], opts: {
+  group: ListGroup; sort: ListSort; filter: Filter; open: Set<string>; people?: string[]; now?: Date;
+}): ListSection<N>[] {
+  const { group, sort, filter } = opts;
+  if (group === "phase") {
+    const rows = filterRows(sortedTree(all, sort), filter);
+    const byId = new Map(all.map((n) => [n.id, n]));
+    const ancestors = (n: N): N[] => {
+      const out: N[] = [];
+      for (let p = n.parent_id ? byId.get(n.parent_id) : undefined; p && out.length < 50; p = p.parent_id ? byId.get(p.parent_id) : undefined) out.push(p);
+      return out;
+    };
+    // Sections : les phases les plus hautes (une phase dans une phase reste une ligne), ou sur
+    // une carte sans phase, les tâches de premier niveau qui ont des enfants.
+    const hasPhase = all.some((n) => n.kind === "phase");
+    const sectionIds = new Set(all.filter((n) => (hasPhase
+      ? n.kind === "phase" && !ancestors(n).some((a) => a.kind === "phase")
+      : !n.parent_id || !byId.has(n.parent_id)) && (hasPhase || all.some((k) => k.parent_id === n.id))).map((n) => n.id));
+    // Ce qui est au-dessus des sections (le centre de la carte) n'est pas une ligne : c'est l'intervention elle-même.
+    const above = new Set<string>();
+    for (const id of sectionIds) for (const a of ancestors(byId.get(id)!)) if (!sectionIds.has(a.id)) above.add(a.id);
+    const out: ListSection<N>[] = [];
+    let loose: ListSection<N> | null = null;
+    let cur: { sec: ListSection<N>; depth: number } | null = null;
+    for (const r of rows) {
+      if (above.has(r.node.id)) continue;
+      if (sectionIds.has(r.node.id)) {
+        const sec: ListSection<N> = { key: r.node.id, node: r.node, rows: [], count: 0, done: 0 };
+        out.push(sec);
+        cur = { sec, depth: r.depth };
+        continue;
+      }
+      if (!cur || r.depth <= cur.depth || cur.sec === loose) {
+        if (!loose) { loose = { key: LOOSE_KEY, node: null, rows: [], count: 0, done: 0 }; out.unshift(loose); }
+        // Hors phase, la profondeur part du premier niveau qui n'est pas le centre de la carte.
+        const lift = ancestors(r.node).filter((a) => above.has(a.id)).length;
+        loose.rows.push({ ...r, depth: Math.max(0, r.depth - lift) });
+        cur = { sec: loose, depth: -1 };
+        continue;
+      }
+      cur.sec.rows.push({ ...r, depth: r.depth - cur.depth - 1 });
+    }
+    for (const s of out) {
+      s.count = s.rows.length;
+      s.done = s.rows.filter((r) => r.node.status === "termine").length;
+      // Les sous-tâches restent repliées tant qu'on n'ouvre pas leur tâche ; un filtre ouvre tout.
+      if (!isFiltered(filter)) s.rows = showOpen(s.rows, opts.open);
+    }
+    return out;
+  }
+  const byId = new Map(all.map((n) => [n.id, n]));
+  const items = boardItems(all).filter((n) => matches(n, filter));
+  const keyOf = (n: N): string => {
+    switch (group) {
+      case "personne": { const a = n.assignees.find((x) => x.is_lead) ?? n.assignees[0]; return a ? a.user_id : NOBODY_KEY; }
+      case "statut": return n.status;
+      case "priorite": return n.moscow ?? "none";
+      default: return bucketOf(n, opts.now);
+    }
+  };
+  const order: string[] =
+    group === "statut" ? STATUS_ORDER
+      : group === "priorite" ? [...PRIORITIES, "none"]
+        : group === "echeance" ? BUCKETS
+          : [...(opts.people ?? []), NOBODY_KEY];
+  const map = new Map<string, N[]>();
+  for (const n of items) { const k = keyOf(n); map.set(k, [...(map.get(k) ?? []), n]); }
+  const rank = new Map(treeOrder(all).map((r, i) => [r.node.id, i]));
+  const cmp = sorter(sort) ?? ((a: ViewNode, b: ViewNode) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  const pos = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length - 1.5 : i; };
+  return [...map.entries()]
+    .sort((a, b) => pos(a[0]) - pos(b[0]))
+    .map(([key, list]) => {
+      list.sort((a, b) => cmp(a, b) || (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+      return {
+        key, node: null, count: list.length, done: list.filter((n) => n.status === "termine").length,
+        rows: list.map((n) => ({ node: n, depth: 0, rootId: phaseOf(n.id, byId as Map<string, ViewNode>) ?? n.id, kids: 0 })),
+      };
+    });
+}
+
+/** Ne garde que les lignes dont tous les ancêtres (dans la section) sont ouverts. */
+export function showOpen<N extends ViewNode>(rows: Row<N>[], open: Set<string>): Row<N>[] {
+  const out: Row<N>[] = [];
+  let skipBelow: number | null = null;
+  for (const r of rows) {
+    if (skipBelow !== null && r.depth > skipBelow) continue;
+    skipBelow = null;
+    out.push(r);
+    if (r.kids > 0 && !open.has(r.node.id)) skipBelow = r.depth;
+  }
+  return out;
+}
+
+// --- Accueil --------------------------------------------------------------------------------
+
+/** Période de l'accueil : la semaine (du lundi au dimanche) ou le mois en cours. */
+export type HomePeriod = "semaine" | "mois";
+export function periodBounds(period: HomePeriod, now = new Date()): { start: Date; end: Date } {
+  if (period === "mois") return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: new Date(now.getFullYear(), now.getMonth() + 1, 1) };
+  const start = mondayOf(now);
+  return { start, end: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7) };
+}
+
+export type HomeTab = "a_venir" | "en_retard" | "terminees";
+/** Onglet de « Mes tâches » sur l'accueil. Les tâches sans date vont dans « À venir ». */
+export function homeTabOf(n: { status: Status; due_at: string | null }, now = new Date()): HomeTab {
+  if (n.status === "termine") return "terminees";
+  return n.due_at && Date.parse(n.due_at) < now.getTime() ? "en_retard" : "a_venir";
+}
+
+/** Salutation selon l'heure : bonjour jusqu'à midi, bon après-midi jusqu'à 18 h, bonsoir ensuite. */
+export function greetingOf(now = new Date()): "Bonjour" | "Bon après-midi" | "Bonsoir" {
+  const h = now.getHours();
+  return h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir";
+}
+
+/** Widgets de l'accueil, dans l'ordre choisi, avec leur largeur. */
+export type WidgetId = "taches" | "interventions" | "personnes" | "echeances" | "notes";
+export const WIDGETS: WidgetId[] = ["taches", "interventions", "personnes", "echeances", "notes"];
+export interface WidgetSlot { id: WidgetId; wide: boolean }
+export const DEFAULT_WIDGETS: WidgetSlot[] = [
+  { id: "taches", wide: false }, { id: "interventions", wide: false }, { id: "personnes", wide: false },
+];
+export function isWidgetSlots(v: unknown): v is WidgetSlot[] {
+  if (!Array.isArray(v) || v.length > WIDGETS.length) return false;
+  const seen = new Set<string>();
+  return v.every((x) => {
+    if (!x || typeof x !== "object") return false;
+    const { id, wide } = x as Record<string, unknown>;
+    if (typeof id !== "string" || !(WIDGETS as string[]).includes(id) || seen.has(id) || typeof wide !== "boolean") return false;
+    seen.add(id);
+    return true;
+  });
+}
+/** Déplace un widget d'un cran (−1 vers le haut, +1 vers le bas). */
+export function moveWidget(slots: WidgetSlot[], id: WidgetId, by: -1 | 1): WidgetSlot[] {
+  const i = slots.findIndex((s) => s.id === id), j = i + by;
+  if (i < 0 || j < 0 || j >= slots.length) return slots;
+  const out = [...slots];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+/** Interventions récentes : celles ouvertes dernièrement d'abord, puis les autres dans l'ordre reçu. */
+export function recentFirst<P extends { id: string }>(list: P[], recents: string[]): P[] {
+  const rank = new Map(recents.map((id, i) => [id, i]));
+  return [...list].sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6));
 }

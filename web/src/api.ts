@@ -108,6 +108,13 @@ export interface MyTask {
   id: string; project_id: string; project_code: string; project_title: string; title: string; kind: Kind; status: Status;
   due_at: string | null; start_at: string | null; is_key_point: boolean; version: number; path: string[];
   items_done: number; items_total: number; is_lead: boolean; can_status: boolean;
+  /** Passage à « terminé » (absent sur une ancienne API). */
+  finished_at?: string | null;
+}
+/** Chiffres de l'accueil sur une période : mes tâches terminées et l'activité de chaque collaborateur. */
+export interface HomeStats {
+  completed_by_me: number;
+  people: { user_id: string; display_name: string; overdue: number; completed: number; upcoming: number }[];
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
   | "rollback_plan" | "rollback_min" | "is_no_return" | "moscow">> & {
@@ -548,6 +555,8 @@ export const api = {
   board: (pid: string) => call<BoardSettings>("GET", `/projects/${pid}/board`),
   saveBoard: (pid: string, body: BoardSettings) => call<BoardSettings>("PUT", `/projects/${pid}/board`, body),
   myTasks: () => call<MyTask[]>("GET", "/me/tasks"),
+  homeStats: (start: Date, end: Date) =>
+    call<HomeStats>("GET", `/me/home?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`),
   patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>
     call<PlanNode>("PATCH", `/projects/${pid}/nodes/${id}`, body),
   addAssignee: (pid: string, nodeId: string, userId: string, is_lead?: boolean) =>

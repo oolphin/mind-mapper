@@ -78,3 +78,61 @@ async def test_limites_suivent_l_export(ctx):
     data["project"].pop("board")
     new = (await chef.post("/api/projects/import", content=json.dumps(data), headers=h)).json()["id"]
     assert (await chef.get(f"/api/projects/{new}/board")).json() == {"wip": {}}
+
+
+async def test_accueil(ctx):
+    from datetime import UTC, datetime, timedelta
+
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    root, child, sub = await _tree(chef, csrf, pid)
+    tech, csrf_t = await login("tech")
+    me_tech = (await tech.get("/api/auth/me")).json()["user"]["id"]
+    now = datetime.now(UTC)
+    week = {"start": (now - timedelta(days=3)).isoformat(), "end": (now + timedelta(days=4)).isoformat()}
+
+    # Une tâche en retard, une à venir cette semaine, une terminée maintenant
+    for node, due in ((sub, now - timedelta(days=1)), (child, now + timedelta(days=2))):
+        r = await chef.put(f"/api/projects/{pid}/nodes/{node['id']}/assignees/{me_tech}", headers=h)
+        assert r.status_code == 200, r.text
+        body = {"version": r.json()["version"], "due_at": due.isoformat()}
+        r = await chef.patch(f"/api/projects/{pid}/nodes/{node['id']}", json=body, headers=h)
+        assert r.status_code == 200, r.text
+
+    home = (await chef.get("/api/me/home", params=week)).json()
+    tech_row = next(p for p in home["people"] if p["user_id"] == me_tech)
+    assert (tech_row["overdue"], tech_row["upcoming"], tech_row["completed"]) == (1, 1, 0)
+
+    t = next(x for x in (await tech.get("/api/me/tasks")).json() if x["id"] == sub["id"])
+    assert t["finished_at"] is None
+    r = await tech.patch(
+        f"/api/projects/{pid}/nodes/{sub['id']}",
+        json={"version": t["version"], "status": "termine"},
+        headers={"X-CSRF-Token": csrf_t},
+    )
+    assert r.status_code == 200, r.text
+    t = next(x for x in (await tech.get("/api/me/tasks")).json() if x["id"] == sub["id"])
+    assert t["finished_at"] is not None
+
+    home = (await tech.get("/api/me/home", params=week)).json()
+    assert home["completed_by_me"] == 1
+    assert all(p["user_id"] != me_tech for p in home["people"]), "je ne figure pas dans mes collaborateurs"
+    home = (await chef.get("/api/me/home", params=week)).json()
+    tech_row = next(p for p in home["people"] if p["user_id"] == me_tech)
+    assert (tech_row["overdue"], tech_row["upcoming"], tech_row["completed"]) == (0, 1, 1)
+
+    # Période hors de la semaine : la tâche terminée ne compte plus
+    later = {"start": (now + timedelta(days=10)).isoformat(), "end": (now + timedelta(days=17)).isoformat()}
+    people = (await chef.get("/api/me/home", params=later)).json()["people"]
+    tech_row = next(p for p in people if p["user_id"] == me_tech)
+    assert tech_row["completed"] == 0
+
+    # Période invalide ou trop longue
+    bad = [
+        {"start": week["end"], "end": week["start"]},
+        {"start": now.isoformat(), "end": (now + timedelta(days=90)).isoformat()},
+        {"start": "2027-01-01T00:00:00", "end": "2027-01-08T00:00:00"},
+    ]
+    for params in bad:
+        assert (await chef.get("/api/me/home", params=params)).status_code == 422

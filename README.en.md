@@ -100,7 +100,7 @@ All screenshots come from the demo data set that ships with the code. Companies,
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/diagramme-pert.png"><img src="docs/captures/clair/diagramme-pert.png" alt="PERT network of the cut-over night, critical path in red" width="100%"></picture>
 
-**The same plan as a board.** One column per status, one swimlane per person: drag a card from one column to the next to move it forward, and the map follows. The list by phase, the calendar and the “My tasks” tab read the same data.
+**The same plan as a board.** One column per status, one swimlane per person: drag a card from one column to the next to move it forward, and the map follows. The list by phase, editable in place like a spreadsheet (tick, people, due date, priority, subtasks), the calendar, the “My tasks” tab and the widget home page read the same data.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Task board by status, with one swimlane per person" width="100%"></picture>
 

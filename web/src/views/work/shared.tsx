@@ -77,6 +77,15 @@ export function Faces({ who, max = 3 }: { who: { id: string; name: string; lead:
   );
 }
 
+/** Priorité d'une tâche, en mots simples (la valeur stockée reste must/should/could/wont). */
+export const PRIORITY_LABEL: Record<"must" | "should" | "could" | "wont", string> = {
+  must: "Indispensable", should: "Importante", could: "Souhaitable", wont: "Pas cette fois",
+};
+export function PriorityPill({ value }: { value: string | null | undefined }) {
+  if (!value || !(value in PRIORITY_LABEL)) return null;
+  return <span className={`prio p-${value}`}>{t(PRIORITY_LABEL[value as keyof typeof PRIORITY_LABEL])}</span>;
+}
+
 /** Échéance courte, en rouge si elle est dépassée. */
 export function Due({ node, children }: { node: { status: string; due_at: string | null }; children?: ReactNode }) {
   if (!node.due_at) return children ? <>{children}</> : null;

@@ -130,3 +130,83 @@ test("mes tâches rangées par date", () => {
   assert.equal(b(null, at(7)), "aujourdhui"); // commencée sans échéance : à suivre maintenant
   assert.equal(b(at(1), null, "termine"), "termine");
 });
+
+// --- Liste en tableau et accueil -------------------------------------------------------------
+
+import {
+  greetingOf, homeTabOf, isWidgetSlots, listSections, LOOSE_KEY, moveWidget, periodBounds, recentFirst, sortedTree,
+} from "../src/workViews.ts";
+
+test("liste par phase : une section par phase, sous-tâches repliées tant qu'on n'ouvre pas", () => {
+  const secs = listSections(all, { group: "phase", sort: "carte", filter: NO_FILTER, open: new Set() });
+  assert.deepEqual(secs.map((s) => s.key), ["P1", "P2", "P3"]);
+  assert.deepEqual(secs[0].rows.map((r) => `${r.depth}:${r.node.id}`), ["0:Préparer", "0:Basculer"]);
+  assert.equal(secs[0].count, 4);
+  assert.equal(secs[0].done, 1);
+  const open = listSections(all, { group: "phase", sort: "carte", filter: NO_FILTER, open: new Set(["Basculer"]) });
+  assert.deepEqual(open[0].rows.map((r) => `${r.depth}:${r.node.id}`), ["0:Préparer", "0:Basculer", "1:Couper", "1:Rallumer"]);
+});
+
+test("liste par phase : avec un filtre tout est ouvert, et une tâche hors phase a sa section", () => {
+  const f = listSections(all, { group: "phase", sort: "carte", filter: { ...NO_FILTER, text: "couper" }, open: new Set() });
+  assert.deepEqual(f.map((s) => [s.key, s.rows.map((r) => r.node.id)]), [["P1", ["Basculer", "Couper"]]]);
+  const loose = listSections([...all, n("Seule", null, 9, { kind: "tache" })], { group: "phase", sort: "carte", filter: NO_FILTER, open: new Set() });
+  assert.equal(loose[0].key, LOOSE_KEY);
+  assert.deepEqual(loose[0].rows.map((r) => r.node.id), ["Seule"]);
+});
+
+test("tri entre tâches sœurs : les phases gardent leur ordre, les sous-tâches suivent leur tâche", () => {
+  const data = [...all.filter((x) => x.id !== "Couper"), n("Couper", "Basculer", 0, { moscow: "must" }), n("Zéro", "P1", 5, { moscow: "should" })];
+  const rows = sortedTree(data, "priorite").map((r) => r.node.id);
+  assert.deepEqual(rows, ["P1", "Zéro", "Préparer", "Basculer", "Couper", "Rallumer", "P2", "Tester", "P3"]);
+  assert.ok(rows.indexOf("Zéro") < rows.indexOf("Préparer"));
+  assert.ok(rows.indexOf("Couper") < rows.indexOf("Rallumer"), "must avant sans priorité");
+  assert.deepEqual(sortedTree(all, "nom").filter((r) => r.depth === 0).map((r) => r.node.id), ["P1", "P2", "P3"]);
+});
+
+test("liste groupée : à plat, sans les tâches maîtres, dans l'ordre des groupes", () => {
+  const byPerson = listSections(all, { group: "personne", sort: "carte", filter: NO_FILTER, open: new Set(), people: ["bob", "ana"] });
+  assert.deepEqual(byPerson.map((s) => [s.key, s.rows.map((r) => r.node.id)]),
+    [["bob", ["Tester"]], ["ana", ["Préparer", "Rallumer"]], [NOBODY_KEY, ["Couper"]]]);
+  const byStatus = listSections(all, { group: "statut", sort: "nom", filter: NO_FILTER, open: new Set() });
+  assert.deepEqual(byStatus.map((s) => s.key), ["a_faire", "en_cours", "termine"]);
+  assert.deepEqual(byStatus[0].rows.map((r) => r.node.id), ["Rallumer", "Tester"]);
+  const byPrio = listSections([n("A", null, 0, { kind: "tache", moscow: "could" }), n("B", null, 1, { kind: "tache" })],
+    { group: "priorite", sort: "carte", filter: NO_FILTER, open: new Set() });
+  assert.deepEqual(byPrio.map((s) => s.key), ["could", "none"]);
+});
+
+test("accueil : période, onglets, salutation", () => {
+  const now = new Date(2027, 2, 10, 9, 0); // mercredi
+  const w = periodBounds("semaine", now);
+  assert.equal(dayKey(w.start), "2027-03-08");
+  assert.equal(dayKey(w.end), "2027-03-15");
+  const m = periodBounds("mois", now);
+  assert.equal(dayKey(m.start), "2027-03-01");
+  assert.equal(dayKey(m.end), "2027-04-01");
+  assert.equal(homeTabOf({ status: "a_faire", due_at: new Date(2027, 2, 9).toISOString() }, now), "en_retard");
+  assert.equal(homeTabOf({ status: "a_faire", due_at: null }, now), "a_venir");
+  assert.equal(homeTabOf({ status: "termine", due_at: new Date(2027, 2, 9).toISOString() }, now), "terminees");
+  assert.equal(greetingOf(now), "Bonjour");
+  assert.equal(greetingOf(new Date(2027, 2, 10, 14)), "Bon après-midi");
+  assert.equal(greetingOf(new Date(2027, 2, 10, 20)), "Bonsoir");
+});
+
+test("accueil : widgets gardés par le navigateur, contrôlés et déplaçables", () => {
+  assert.ok(isWidgetSlots([{ id: "taches", wide: true }]));
+  assert.ok(!isWidgetSlots([{ id: "taches", wide: true }, { id: "taches", wide: false }]));
+  assert.ok(!isWidgetSlots([{ id: "pirate", wide: true }]));
+  const s = moveWidget([{ id: "taches", wide: false }, { id: "notes", wide: false }], "notes", -1);
+  assert.deepEqual(s.map((x) => x.id), ["notes", "taches"]);
+  assert.deepEqual(recentFirst([{ id: "a" }, { id: "b" }, { id: "c" }], ["c", "a"]).map((x) => x.id), ["c", "a", "b"]);
+});
+
+test("liste par phase : le centre de la carte n'est pas une ligne, ses phases font les sections", () => {
+  const data = [
+    n("Centre", null, 0, { kind: "tache" }), n("A", "Centre", 0), n("B", "Centre", 1),
+    n("a1", "A", 0), n("a2", "a1", 0), n("Libre", "Centre", 2, { kind: "tache" }),
+  ].map((x) => (x.id === "A" || x.id === "B" ? { ...x, kind: "phase" as const } : x));
+  const secs = listSections(data, { group: "phase", sort: "carte", filter: NO_FILTER, open: new Set(["a1"]) });
+  assert.deepEqual(secs.map((s) => [s.key, s.rows.map((r) => `${r.depth}:${r.node.id}`)]),
+    [[LOOSE_KEY, ["0:Libre"]], ["A", ["0:a1", "1:a2"]], ["B", []]]);
+});

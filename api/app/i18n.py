@@ -419,6 +419,8 @@ MESSAGES: dict[str, str] = {
     "un réseau qui couvre tout Internet (/0) n'est pas accepté": "a network covering the whole Internet (/0) is not accepted",
     # Validation Pydantic : « Value error, <message> »
     "Value error, {m}": "Value error, {m}",
+    "dates attendues avec leur fuseau": "dates must include their time zone",
+    "période de 62 jours au plus": "period of 62 days at most",
 }
 
 _MARK = re.compile(r"\{(\w+)\}")

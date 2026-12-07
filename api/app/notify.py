@@ -1,0 +1,398 @@
+"""Notifications : dans l'application d'abord, puis par mail, Teams ou webhook si c'est réglé.
+
+Tout fonctionne sans Internet. La cloche de l'application reçoit toujours la notification ;
+les canaux externes sont désactivés tant qu'un administrateur ne les a pas ouverts dans
+l'onglet Notifications, et chaque personne choisit ensuite ce qu'elle veut recevoir.
+
+Trois événements :
+
+- assigned : on vous ajoute à une tâche ;
+- dependency_done : une tâche dont la vôtre dépend vient d'être terminée ;
+- blocked : une tâche est signalée bloquée (prévient les chefs de projet).
+
+L'envoi externe part après la réponse HTTP (tâche de fond) : un serveur mail lent ou un
+webhook injoignable ne ralentit jamais l'écran. Un échec est écrit dans le journal du service.
+
+Webhooks et Teams : l'adresse est vérifiée avant chaque envoi. Les adresses locales
+(127.0.0.1, ::1, link-local, métadonnées cloud…) sont toujours refusées, et celles du réseau
+privé seulement si l'administrateur l'a permis : sans ça, n'importe quel compte pourrait faire
+appeler par le serveur une adresse interne. Les redirections ne sont pas suivies.
+"""
+
+import asyncio
+import ipaddress
+import json
+import logging
+import smtplib
+import socket
+import ssl
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+from typing import Literal
+from urllib import request as urlrequest
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .models import AppSetting, Notification, NotifyPref, ProjectMember, ProjectRole, User
+
+log = logging.getLogger("mind_mapper.notify")
+
+EVENTS = ("assigned", "dependency_done", "blocked")
+Event = Literal["assigned", "dependency_done", "blocked"]
+SETTING_KEY = "notifications"
+TIMEOUT = 10
+
+
+# --- Réglages de l'administrateur -----------------------------------------------------------
+
+
+class Smtp(BaseModel):
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=587, ge=1, le=65535)
+    security: Literal["starttls", "ssl", "none"] = "starttls"
+    username: str = Field(default="", max_length=255)
+    password: str = Field(default="", max_length=255)
+    sender: str = Field(default="", max_length=254)
+
+
+class Config(BaseModel):
+    email: bool = False
+    teams: bool = False
+    webhook: bool = False
+    # Webhooks vers le réseau privé (10.x, 192.168.x, 172.16-31.x, fc00::/7) : n8n, Node-RED…
+    allow_private: bool = False
+    # Adresse de l'application, pour mettre un lien dans les messages (vide : pas de lien)
+    public_url: str = Field(default="", max_length=300)
+    smtp: Smtp = Smtp()
+
+
+async def load_config(db: AsyncSession) -> Config:
+    row = await db.get(AppSetting, SETTING_KEY)
+    return Config.model_validate(row.value) if row else Config()
+
+
+async def save_config(db: AsyncSession, value: Config) -> None:
+    row = await db.get(AppSetting, SETTING_KEY)
+    data = value.model_dump(mode="json")
+    if row is None:
+        db.add(AppSetting(key=SETTING_KEY, value=data, updated_at=datetime.now(UTC)))
+    else:
+        row.value, row.updated_at = data, datetime.now(UTC)
+
+
+# --- Vérification des adresses de webhook ---------------------------------------------------
+
+
+class UnsafeTarget(ValueError):
+    pass
+
+
+def _ip_problem(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private: bool) -> str | None:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+        return "adresse locale refusée"
+    if ip.is_private and not allow_private:
+        return "adresse du réseau privé refusée (à autoriser par l'administrateur)"
+    return None
+
+
+def check_url(url: str, *, allow_private: bool, https_only: bool, resolve: bool = True) -> None:
+    """Lève UnsafeTarget si l'adresse ne peut pas recevoir de webhook."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        raise UnsafeTarget("adresse invalide")
+    if parts.scheme == "http" and (https_only or not allow_private):
+        raise UnsafeTarget("HTTPS obligatoire")
+    if parts.username or parts.password:
+        raise UnsafeTarget("identifiants dans l'adresse refusés")
+    host = parts.hostname
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        problem = _ip_problem(literal, allow_private)
+        if problem:
+            raise UnsafeTarget(problem)
+        return
+    if host == "localhost" or host.endswith(".localhost"):
+        raise UnsafeTarget("adresse locale refusée")
+    if not resolve:
+        return
+    try:
+        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
+    except OSError as e:
+        raise UnsafeTarget("nom introuvable") from e
+    for info in infos:
+        problem = _ip_problem(ipaddress.ip_address(info[4][0]), allow_private)
+        if problem:
+            raise UnsafeTarget(problem)
+
+
+# --- Messages ---------------------------------------------------------------------------------
+
+
+@dataclass
+class Message:
+    event: str
+    title: str
+    body: str
+    project_code: str = ""
+    project_title: str = ""
+    project_id: str = ""
+    node_id: str = ""
+    node_title: str = ""
+    link: str = ""
+    lang: str = "fr"
+    at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+@dataclass
+class Delivery:
+    channel: Literal["email", "teams", "webhook"]
+    target: str
+    message: Message
+    display_name: str = ""
+
+
+LABELS = {
+    "fr": {
+        "project": "Intervention",
+        "task": "Tâche",
+        "open": "Ouvrir Mind Mapper",
+        "footer": "Mind Mapper. Vous pouvez régler vos notifications depuis votre compte.",
+    },
+    "en": {
+        "project": "Intervention",
+        "task": "Task",
+        "open": "Open Mind Mapper",
+        "footer": "Mind Mapper. You can change your notifications from your account.",
+    },
+}
+
+
+def _l(m: "Message", key: str) -> str:
+    return LABELS.get(m.lang, LABELS["fr"])[key]
+
+
+def teams_payload(m: Message) -> dict:
+    """Carte adaptative, acceptée par les flux de travail Teams (« Publier dans un canal
+    à la réception d'une requête webhook ») comme par les anciens connecteurs."""
+    facts = [{"title": _l(m, "project"), "value": f"{m.project_code} · {m.project_title}"}] if m.project_code else []
+    if m.node_title:
+        facts.append({"title": _l(m, "task"), "value": m.node_title})
+    body: list[dict] = [
+        {"type": "TextBlock", "size": "Medium", "weight": "Bolder", "text": m.title, "wrap": True},
+        {"type": "TextBlock", "text": m.body, "wrap": True},
+    ]
+    if facts:
+        body.append({"type": "FactSet", "facts": facts})
+    card: dict = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
+    if m.link:
+        card["actions"] = [{"type": "Action.OpenUrl", "title": _l(m, "open"), "url": m.link}]
+    return {
+        "type": "message",
+        "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}],
+    }
+
+
+def webhook_payload(m: Message) -> dict:
+    return {
+        "source": "mind-mapper",
+        "event": m.event,
+        "title": m.title,
+        "text": m.body,
+        "at": m.at,
+        "project": {"id": m.project_id, "code": m.project_code, "title": m.project_title} if m.project_id else None,
+        "task": {"id": m.node_id, "title": m.node_title} if m.node_id else None,
+        "url": m.link or None,
+    }
+
+
+class _NoRedirect(urlrequest.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urlrequest.build_opener(_NoRedirect)
+
+
+def _post_json(url: str, payload: dict) -> None:
+    data = json.dumps(payload, ensure_ascii=False).encode()
+    req = urlrequest.Request(  # noqa: S310 - schéma vérifié par check_url juste avant
+        url, data=data, method="POST", headers={"Content-Type": "application/json", "User-Agent": "mind-mapper"}
+    )
+    with _opener.open(req, timeout=TIMEOUT) as res:
+        if res.status >= 300:
+            raise OSError(f"HTTP {res.status}")
+
+
+def _send_mail(cfg: Smtp, to: str, name: str, m: Message) -> None:
+    msg = EmailMessage()
+    msg["Subject"] = f"[Mind Mapper] {m.title}"
+    msg["From"] = cfg.sender
+    msg["To"] = formataddr((name, to)) if name else to
+    msg["Message-ID"] = make_msgid(domain=cfg.sender.rpartition("@")[2] or None)
+    lines = [m.body, ""]
+    if m.project_code:
+        lines.append(f"{_l(m, 'project')} : {m.project_code} · {m.project_title}")
+    if m.node_title:
+        lines.append(f"{_l(m, 'task')} : {m.node_title}")
+    if m.link:
+        lines += ["", m.link]
+    lines += ["", "--", _l(m, "footer")]
+    msg.set_content("\n".join(lines))
+    context = ssl.create_default_context()
+    if cfg.security == "ssl":
+        server: smtplib.SMTP = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=TIMEOUT, context=context)
+    else:
+        server = smtplib.SMTP(cfg.host, cfg.port, timeout=TIMEOUT)
+    with server:
+        if cfg.security == "starttls":
+            server.starttls(context=context)
+        if cfg.username:
+            server.login(cfg.username, cfg.password)
+        server.send_message(msg)
+
+
+def send_one(cfg: Config, d: Delivery) -> None:
+    """Envoi bloquant d'un message. Lève une exception en cas d'échec."""
+    if d.channel == "email":
+        if not cfg.smtp.host or not cfg.smtp.sender:
+            raise OSError("serveur mail non configuré")
+        _send_mail(cfg.smtp, d.target, d.display_name, d.message)
+        return
+    check_url(d.target, allow_private=cfg.allow_private, https_only=d.channel == "teams")
+    _post_json(d.target, teams_payload(d.message) if d.channel == "teams" else webhook_payload(d.message))
+
+
+async def deliver(cfg: Config, deliveries: list[Delivery]) -> list[tuple[Delivery, str | None]]:
+    """Envoie chaque message (en parallèle, hors de la boucle) et renvoie l'erreur éventuelle de chacun."""
+
+    async def one(d: Delivery) -> tuple[Delivery, str | None]:
+        try:
+            await asyncio.to_thread(send_one, cfg, d)
+            return d, None
+        except Exception as e:  # noqa: BLE001 - un canal en panne ne doit pas arrêter les autres
+            log.warning("notification %s vers %s non envoyée : %s", d.channel, _redact(d.target), e)
+            return d, str(e) or e.__class__.__name__
+
+    return list(await asyncio.gather(*(one(d) for d in deliveries)))
+
+
+def _redact(target: str) -> str:
+    """Les adresses de webhook Teams contiennent un secret : on n'en garde que l'hôte dans le journal."""
+    if "@" in target and "/" not in target:
+        return target
+    return urlsplit(target).hostname or "?"
+
+
+# --- Préférences ------------------------------------------------------------------------------
+
+
+def wants(pref: NotifyPref | None, event: str) -> bool:
+    if pref is None or not pref.events:
+        return True
+    return bool(pref.events.get(event, True))
+
+
+# --- Émission ---------------------------------------------------------------------------------
+
+
+@dataclass
+class Outbox:
+    """Messages à envoyer après validation de la transaction."""
+
+    cfg: Config | None = None
+    items: list[Delivery] = field(default_factory=list)
+
+    async def config(self, db: AsyncSession) -> Config:
+        if self.cfg is None:
+            self.cfg = await load_config(db)
+        return self.cfg
+
+    async def flush(self) -> None:
+        if self.cfg and self.items:
+            await deliver(self.cfg, self.items)
+
+
+async def emit(
+    db: AsyncSession,
+    outbox: Outbox,
+    *,
+    recipients: set[uuid.UUID],
+    actor_id: uuid.UUID | None,
+    build: Callable[[str], Message],
+) -> int:
+    """Crée la notification dans l'application pour chaque destinataire et prépare les envois externes.
+
+    build(langue) rédige le message dans la langue de chaque destinataire.
+    L'auteur de l'action n'est jamais prévenu de ce qu'il vient de faire lui-même.
+    Renvoie le nombre de personnes prévenues.
+    """
+    targets = recipients - ({actor_id} if actor_id else set())
+    if not targets:
+        return 0
+    cfg = await outbox.config(db)
+    users = (
+        (await db.execute(select(User).where(User.id.in_(targets), User.is_active, User.deleted_at.is_(None))))
+        .scalars()
+        .all()
+    )
+    prefs = {
+        p.user_id: p for p in (await db.execute(select(NotifyPref).where(NotifyPref.user_id.in_(targets)))).scalars()
+    }
+    count = 0
+    for u in users:
+        pref = prefs.get(u.id)
+        message = build(u.lang or "fr")
+        message.lang = u.lang or "fr"
+        if not wants(pref, message.event):
+            continue
+        count += 1
+        if u.has_login:
+            db.add(
+                Notification(
+                    user_id=u.id,
+                    project_id=uuid.UUID(message.project_id) if message.project_id else None,
+                    node_id=uuid.UUID(message.node_id) if message.node_id else None,
+                    event=message.event,
+                    title=message.title[:300],
+                    body=message.body,
+                    created_at=datetime.now(UTC),
+                )
+            )
+        if cfg.email and u.email and (pref is None or pref.email):
+            outbox.items.append(Delivery("email", u.email, message, u.display_name))
+        if cfg.teams and pref and pref.teams_url:
+            outbox.items.append(Delivery("teams", pref.teams_url, message, u.display_name))
+        if cfg.webhook and pref and pref.webhook_url:
+            outbox.items.append(Delivery("webhook", pref.webhook_url, message, u.display_name))
+    return count
+
+
+async def project_leads(db: AsyncSession, project_id: uuid.UUID) -> set[uuid.UUID]:
+    q = select(ProjectMember.user_id).where(
+        ProjectMember.project_id == project_id, ProjectMember.role == ProjectRole.chef_projet
+    )
+    return set((await db.execute(q)).scalars().all())
+
+
+def link(cfg: Config | None, project_id: uuid.UUID | str | None = None) -> str:
+    if not cfg or not cfg.public_url:
+        return ""
+    base = cfg.public_url.rstrip("/")
+    return f"{base}/?projet={project_id}" if project_id else base

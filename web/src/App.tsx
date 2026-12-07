@@ -1,11 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } from "./api";
+import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
+import { Bell } from "./components/Bell";
 import { UndoToast } from "./components/UndoToast";
-import { setLang, t } from "./i18n";
-import { setModePref } from "./theme";
+import { LANGS, setLang, t, useLang } from "./i18n";
+import { MODE_LABEL, type ModePref, setModePref } from "./theme";
 import { Customize } from "./views/Customize";
+import { DayJ } from "./views/DayJ";
+import { NotifyAdmin } from "./views/NotifyAdmin";
+import { NotifySettings } from "./views/NotifySettings";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
@@ -23,7 +28,15 @@ import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
+type Tab = "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "motdepasse";
+
+/** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
+function linkedProject(): Project | null {
+  const id = new URLSearchParams(location.search).get("projet");
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  history.replaceState(null, "", location.pathname);
+  return { id } as Project;
+}
 
 export function App() {
   const qc = useQueryClient();
@@ -37,8 +50,10 @@ export function App() {
   // Même chose pour la langue enregistrée sur le compte.
   useEffect(() => { if (me.data?.lang) setLang(me.data.lang); }, [me.data?.lang]);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
-  const [current, setCurrent] = useState<Project | null>(null);
+  const [current, setCurrent] = useState<Project | null>(linkedProject);
   const [tab, setTab] = useState<Tab>("carte");
+  const [dayj, setDayj] = useState(false);
+  const closeDayj = useCallback(() => setDayj(false), []);
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
   // Intervention qu'on vient de mettre à la corbeille : un bandeau propose de revenir en arrière.
   const [trashed, setTrashed] = useState<Project | null>(null);
@@ -76,13 +91,54 @@ export function App() {
     mutationFn: (pid: string) => api.exportProject(pid),
     onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
+  const uiLang = useLang();
+  const list = projects.data ?? [];
+  const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
+  const isAdmin = !!me.data?.is_admin;
+
+  // Commandes de la palette Ctrl+K (les tâches de la carte y sont ajoutées par la palette elle-même)
+  const commands = useMemo<Command[]>(() => {
+    const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
+    const tabs: [Tab, string, boolean][] = [
+      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
+      ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
+      ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
+      ["notifs", "Notifications", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
+    ];
+    const out: Command[] = tabs.filter(([, , ok]) => ok).map(([id, label]) => ({
+      id: `tab:${id}`, label: t(label), group: go, run: () => setTab(id),
+    }));
+    if (project) {
+      out.push({ id: "dayj", label: t("Ouvrir le mode jour J"), group: work, hint: project.code, keywords: "jour j d-day nuit chrono bloqué", run: () => setDayj(true) });
+    }
+    if (project?.can_edit) {
+      out.push({ id: "export", label: t("Exporter l'intervention"), group: work, hint: project.code, run: () => exporter.mutate(project.id) });
+    }
+    for (const p of list) {
+      if (p.id === project?.id) continue;
+      out.push({ id: `p:${p.id}`, label: p.title, group: others, hint: p.code, keywords: p.code, run: () => { setCurrent(p); setTab("carte"); } });
+    }
+    for (const m of ["light", "dark", "system"] as ModePref[]) {
+      out.push({
+        id: `mode:${m}`, label: t("Mode : {mode}", { mode: t(MODE_LABEL[m]) }), group: view, keywords: "theme thème clair sombre",
+        run: () => { setModePref(m); api.savePreferences({ theme_mode: m }).catch(() => undefined); },
+      });
+    }
+    for (const l of LANGS) {
+      if (l.code === uiLang) continue;
+      out.push({
+        id: `lang:${l.code}`, label: t("Langue : {lang}", { lang: l.label }), group: view, keywords: "language langue",
+        run: () => { api.savePreferences({ lang: l.code }).catch(() => undefined); setLang(l.code); },
+      });
+    }
+    out.push({ id: "logout", label: t("Déconnexion"), group: account, run: async () => { await api.logout(); qc.clear(); location.reload(); } });
+    return out;
+  }, [list, project, isAdmin, uiLang, exporter, qc]);
 
   if (me.isPending || settings.isPending) return <p className="pad">{t("Chargement…")}</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
   if (me.data.must_change_password || me.data.mfa_required) return <FirstSteps me={me.data} onDone={reloadMe} />;
 
-  const list = projects.data ?? [];
-  const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
   );
@@ -96,6 +152,11 @@ export function App() {
             {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
             <span>{BRAND.name}</span>
           </div>
+          <Bell onOpenProject={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />
+          <button className="btn ghost sm kbd-hint" onClick={openPalette} title={t("Palette de commandes (Ctrl+K)")}
+            aria-label={t("Palette de commandes (Ctrl+K)")}>
+            <kbd>Ctrl</kbd><kbd>K</kbd>
+          </button>
           <LangSwitch signedIn />
           <ModeSwitch signedIn />
           <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
@@ -116,6 +177,12 @@ export function App() {
               onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
               {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
             </select>
+          )}
+          {project && (
+            <button className="btn sm" title={t("Vue plein écran pour la nuit d'intervention : chrono, qui fait quoi, blocages")}
+              onClick={() => setDayj(true)}>
+              {t("Jour J")}
+            </button>
           )}
           {project?.can_edit && (
             <button className="btn ghost sm" title={t("Télécharger toute l'intervention pour la reprendre sur une autre installation")}
@@ -142,6 +209,7 @@ export function App() {
           {me.data.is_admin && tabBtn("comptes", "Comptes")}
           {me.data.is_admin && tabBtn("perso", "Personnalisation")}
           {me.data.is_admin && tabBtn("serveur", "Serveur")}
+          {me.data.is_admin && tabBtn("notifs", "Notifications")}
         </nav>
       </header>
       <main key={tab}>
@@ -154,9 +222,9 @@ export function App() {
             <ImportProject onImported={imported} />
           </div>
         )}
-        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
-        {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "rapport" && <Report projectId={project.id} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => projectDeleted(project)} />
@@ -174,17 +242,21 @@ export function App() {
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
+        {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
             {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
+            <NotifySettings />
           </div>
         )}
       </main>
+      {dayj && project && <DayJ projectId={project.id} onClose={closeDayj} />}
       {trashed && (
         <UndoToast message={t("« {title} » est dans la corbeille.", { title: trashed.title })}
           onUndo={() => undelete.mutate(trashed)} onClose={closeTrashed} seconds={15} />
       )}
+      <CommandPalette commands={commands} project={project} />
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>
   );

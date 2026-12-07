@@ -216,6 +216,7 @@ uninstall() {
 
   log "Reverse proxy"
   rm -f /etc/nginx/conf.d/mind-mapper.conf /etc/nginx/mind-mapper-tls.conf /etc/caddy/mind-mapper-tls.caddy
+  rm -f /etc/sysctl.d/60-mind-mapper-ping.conf
   if [[ -f /etc/nginx/.mind-mapper-site-defaut-retire ]]; then
     [[ -f /etc/nginx/sites-available/default ]] && ln -sf ../sites-available/default /etc/nginx/sites-enabled/default
     rm -f /etc/nginx/.mind-mapper-site-defaut-retire
@@ -666,6 +667,20 @@ fi
 step 4 "Base de données"
 
 id mindmapper >/dev/null 2>&1 || useradd --system --home-dir "$PREFIX" --no-create-home --shell /usr/sbin/nologin mindmapper
+
+# Vérifications automatiques : le ping part d'une socket ICMP sans privilège. Le noyau ne l'autorise
+# qu'aux groupes compris dans net.ipv4.ping_group_range : on y fait entrer celui du service si besoin.
+mm_gid="$(id -g mindmapper)"
+if read -r ping_lo ping_hi < /proc/sys/net/ipv4/ping_group_range 2>/dev/null \
+   && ! (( ping_lo <= mm_gid && mm_gid <= ping_hi )); then
+  if (( ping_lo > ping_hi )); then ping_lo=$mm_gid; ping_hi=$mm_gid
+  else (( mm_gid < ping_lo )) && ping_lo=$mm_gid; (( mm_gid > ping_hi )) && ping_hi=$mm_gid
+  fi
+  printf '# Mind Mapper : ping des vérifications automatiques (socket ICMP sans privilège)\nnet.ipv4.ping_group_range = %s %s\n' \
+    "$ping_lo" "$ping_hi" > /etc/sysctl.d/60-mind-mapper-ping.conf
+  sysctl -q -w "net.ipv4.ping_group_range=$ping_lo $ping_hi" 2>/dev/null \
+    || warn "ping_group_range non modifiable ici : les vérifications par ping seront refusées, les autres marchent"
+fi
 install -d -m 755 "$PREFIX"
 install -d -o mindmapper -g mindmapper -m 750 /var/lib/mind-mapper
 install -d -o postgres -g postgres -m 700 /var/backups/mind-mapper

@@ -297,6 +297,29 @@ class ChecklistItem(Timestamped, Base):
     is_blocking: Mapped[bool] = mapped_column(Boolean, default=False)
     done_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Vérification automatique facultative (voir checks.py) : coche l'élément quand elle passe.
+    check_kind: Mapped[str | None] = mapped_column(String(8))  # ping, tcp, http, dns
+    check_target: Mapped[str | None] = mapped_column(String(300))
+    check_port: Mapped[int | None] = mapped_column(Integer)
+    check_expect: Mapped[str | None] = mapped_column(String(120))
+    # Dernier résultat
+    check_ok: Mapped[bool | None] = mapped_column(Boolean)
+    check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_detail: Mapped[str | None] = mapped_column(String(300))
+
+    @property
+    def check(self) -> dict | None:
+        if not self.check_kind:
+            return None
+        return {
+            "kind": self.check_kind,
+            "target": self.check_target,
+            "port": self.check_port,
+            "expect": self.check_expect,
+            "ok": self.check_ok,
+            "at": self.check_at,
+            "detail": self.check_detail,
+        }
 
 
 class NodeDependency(Base):
@@ -447,6 +470,50 @@ class Report(Timestamped, Base):
     signed_by_client: Mapped[str | None] = mapped_column(String(160))
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class NodeLive(Base):
+    """Suivi du jour J d'une tâche : début et fin réels, blocage signalé et sa raison.
+
+    Gardé à part de plan_node : la carte reste la même, et ces horodatages ne servent qu'au
+    suivi en direct, aux notifications et, plus tard, au rapport.
+    """
+
+    __tablename__ = "node_live"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blocked_reason: Mapped[str | None] = mapped_column(Text)
+    blocked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Notification(Base):
+    """Notification affichée dans l'application (la cloche). Toujours créée, même sans canal externe."""
+
+    __tablename__ = "notification"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    node_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # assigned, dependency_done, blocked, test
+    event: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotifyPref(Base):
+    """Réglages de notification d'une personne : canaux voulus et événements suivis."""
+
+    __tablename__ = "notify_pref"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[bool] = mapped_column(Boolean, default=True)
+    teams_url: Mapped[str | None] = mapped_column(String(1000))
+    webhook_url: Mapped[str | None] = mapped_column(String(1000))
+    # {"assigned": true, "dependency_done": true, "blocked": true}
+    events: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class AppSetting(Base):

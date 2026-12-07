@@ -26,6 +26,22 @@ Chaque écran de Mind Mapper, dans l'ordre où on le découvre. L'installation e
 
 **Check-lists.** Dans le panneau d'une tâche, on ajoute des éléments, on les coche, on les renomme (double-clic ou crayon), on les monte ou descend, on les marque bloquants (« ! ») et on les supprime. Le menu « Partir d'un modèle » ajoute d'un coup les éléments d'un modèle, sans doublon. Cinq modèles sont fournis (switch, serveur, re-IP, bascule d'une zone, recette) et se modifient dans Personnalisation. L'avancement (par exemple 3/7) s'affiche sur la tuile et remonte vers la phase. Les techniciens cochent ; ajouter ou modifier des éléments est réservé aux chefs de projet.
 
+<img src="captures/clair/verification-auto.png" alt="Vérification automatique d'une page web rattachée à un point de check-list, au vert">
+
+**Vérifications automatiques.** Un point de check-list peut se vérifier tout seul. L'éclair (⚡) à côté d'un élément ouvre son réglage : un ping, un port TCP (22 pour SSH, 443, 3389…), une page web (avec le ou les codes attendus, 200-399 par défaut) ou un enregistrement DNS (avec, si on veut, l'adresse qu'il doit donner après un re-IP). La cible se tape à la main ou se choisit parmi les équipements du plan d'adressage. « Tester » lance la vérification une fois sans rien enregistrer, pratique pour régler la cible avant la nuit d'intervention.
+
+Une fois enregistrée, une pastille apparaît devant l'élément : grise tant que rien n'a tourné, verte ou rouge ensuite, avec le détail du dernier résultat au survol (« 10.69.20.5 répond au ping en 2 ms », « port 22 refusé »…). Un clic sur la pastille relance. Le bouton « Vérifier » de la check-list lance d'un coup tout ce qui n'est pas encore au vert, et « Surveiller » relance toutes les 30 secondes jusqu'à ce que tout passe au vert : on coche la case, on bascule l'équipement, et on regarde les points se cocher seuls. Une vérification au vert coche l'élément au nom de la personne qui l'a lancée ; une vérification rouge ne décoche jamais rien.
+
+Régler une vérification est réservé aux chefs de projet ; les techniciens les lancent ; un lecteur voit les résultats. Dans le plan d'adressage, le petit lien « ping » à côté de chaque nouvelle adresse fait le même test sans passer par une check-list.
+
+Tout part du serveur Mind Mapper, pas du poste de la personne. Par défaut, seules les adresses des réseaux du plan d'adressage de l'intervention (ancien et nouveau) sont joignables. L'administrateur ajoute d'autres réseaux, règle le débit et le délai d'attente, ou coupe la fonction dans **Personnalisation > Vérifications automatiques**. Les garde-fous sont détaillés dans [SECURITE.md](SECURITE.md#vérifications-automatiques).
+
+<img src="captures/clair/palette-commandes.png" alt="Palette de commandes ouverte avec Ctrl+K, recherche d'une tâche">
+
+**Palette de commandes.** Ctrl+K (Cmd+K sur Mac), ou le bouton « Ctrl K » du bandeau, ouvre une barre de recherche qui mène partout sans la souris : une tâche de la carte (elle est sélectionnée et la carte se centre dessus), un onglet, une autre intervention, l'export, le mode clair ou sombre, la langue, la déconnexion. On tape quelques lettres, sans se soucier des accents, les flèches choisissent, Entrée lance, Échap ferme. Une tâche se retrouve aussi par le texte de sa check-list.
+
+**Phase terminée.** Quand la dernière case d'une phase est cochée et qu'elle passe à 100 %, sa tuile se soulève, un reflet la traverse et un message « Bravo » s'affiche un instant en bas de la carte. Rien ne bouge pour qui a demandé moins d'animations dans son système ou si l'administrateur les a coupées dans le thème.
+
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/plan-adressage.png"><img src="captures/clair/plan-adressage.png" alt="Plan d'adressage d'un déménagement de datacenter, avec le contrôle des adresses"></picture>
 
 **Plan d'adressage.** On crée d'abord les plans : un nom, l'ancien réseau s'il existe (laissez-le vide pour un VLAN créé de toutes pièces, en segmentation par exemple), le nouveau réseau, les VLAN et la passerelle. Une saisie fausse est expliquée (« 10.20.10.5/24 n'est pas l'adresse du réseau, vouliez-vous dire 10.20.10.0/24 ? »), et les plans qui se chevauchent sont signalés. On ajoute ensuite les équipements un par un, ou par import CSV (`equipement;type;plan;ancienne_ip;nouvelle_ip`, un modèle est téléchargeable). L'import est tout ou rien : si une ligne pose problème, rien n'est enregistré et chaque erreur est indiquée avec son numéro de ligne. Plans et équipements se modifient et se suppriment depuis le même écran.
@@ -83,6 +99,38 @@ L'historique dure le temps de la page. Si plusieurs personnes travaillent sur la
 <img src="captures/clair/corbeille.png" alt="Onglet Corbeille avec une intervention supprimée, restaurable">
 
 **Délai de conservation.** Interventions et tâches supprimées restent dans la corbeille 30 jours, puis sont effacées automatiquement. L'administrateur change ce délai (de 1 à 365 jours) dans **Personnalisation > Corbeille**. Suppressions, restaurations et effacements sont inscrits au journal d'audit.
+
+## Le jour J
+
+<img src="captures/clair/jour-j.png" alt="Écran jour J : heure, temps écoulé, fin de fenêtre, point de non-retour, avancement, tâche bloquée en rouge et carte de chaque personne">
+
+Le bouton **Jour J**, en haut à droite, ouvre l'écran de la nuit d'intervention. Il occupe toute la fenêtre, reste sombre quel que soit le thème (on le regarde souvent dans une salle peu éclairée ou sur un écran projeté), et se relit tout seul toutes les cinq secondes. « Plein écran » le passe en vrai plein écran, Échap ou « Fermer » le referme.
+
+En haut, quatre compteurs : l'heure, le temps écoulé depuis le début de la fenêtre, le temps qui reste avant la fin, et le temps qui reste avant le point de non-retour. Ils passent à l'orange 30 minutes avant l'échéance et au rouge une fois qu'elle est dépassée. Les horaires se règlent avec le bouton « Horaires » (chef de projet ou administrateur) ; « Maintenant » met l'heure de début à l'heure actuelle quand on lance l'intervention. Tous les écrans affichent le même chrono, calé sur l'horloge du serveur.
+
+Dessous, la barre d'avancement (terminées, en cours, bloquées), puis une carte par personne : ses tâches en cours avec le temps passé dessus, et la prochaine tâche à démarrer. La prochaine tâche est celle qui ne dépend plus de rien, en commençant par l'échéance la plus proche ; si elle attend encore une étape, l'écran dit laquelle et le bouton « Démarrer » reste grisé. À droite, les dernières tâches terminées, avec l'heure.
+
+Les boutons agissent directement, sans passer par la carte : **Démarrer**, **Terminé**, **Bloqué** et **Débloquer**. « Bloqué » demande ce qui bloque, puis prévient les chefs de projet de l'intervention (et le responsable de la tâche) tout de suite. Les blocages s'affichent en haut de l'écran, en rouge, avec la raison, qui l'a signalé et depuis combien de temps. Un technicien peut agir sur toutes les tâches de l'intervention ; un lecteur voit l'écran sans les boutons. Changer l'état d'une tâche depuis la carte a le même effet : passer une tâche à « Bloqué » dans le panneau prévient aussi les chefs de projet.
+
+## Notifications
+
+<img src="captures/clair/notifications.png" alt="Cloche ouverte avec deux notifications : une tâche terminée et une tâche bloquée">
+
+Trois événements donnent lieu à une notification :
+
+- on vous affecte à une tâche (ou on vous en nomme responsable) ;
+- une tâche dont la vôtre dépend vient d'être terminée, avec ce qui reste à attendre ou « vous pouvez démarrer » ;
+- une tâche est signalée bloquée, pour les chefs de projet et le responsable de la tâche.
+
+Personne n'est prévenu de ce qu'il vient de faire lui-même. La **cloche**, en haut de l'écran, reçoit toujours les notifications, sans rien configurer et sans accès à Internet. Le chiffre rouge compte celles qui ne sont pas lues ; cliquer sur une notification ouvre l'intervention concernée. Les notifications de plus de 60 jours sont effacées.
+
+**Vos réglages.** Dans votre compte (clic sur votre nom), la rubrique **Notifications** permet de couper un événement et de choisir les canaux que l'administrateur a ouverts : le mail, à l'adresse de votre compte ; Teams, en collant l'adresse d'un webhook de canal (dans Teams : Flux de travail, « Publier dans un canal lorsqu'une requête webhook est reçue ») ; ou un webhook qui reçoit un JSON en POST, pour n8n, Node-RED, Mattermost ou tout autre outil. « Envoyer un essai » passe par chaque canal réglé et dit lequel a marché. Les intervenants sans accès à l'application reçoivent seulement le mail, si une adresse est connue.
+
+**Côté administrateur.** L'onglet **Notifications** ouvre les canaux. Tout est fermé à l'installation : l'application marche hors ligne avec la seule cloche. Pour le mail, indiquez le serveur SMTP, le port, le chiffrement (STARTTLS sur 587, TLS direct sur 465, ou aucun pour un relais interne), l'adresse d'expédition et, si besoin, un identifiant et un mot de passe. Le mot de passe n'est jamais réaffiché ; laisser le champ vide garde celui enregistré. « Envoyer un mail d'essai » teste la configuration avant de l'ouvrir à tout le monde. « Adresse de l'application » sert au lien des mails et des cartes Teams.
+
+Les webhooks et Teams ne peuvent pas viser le serveur lui-même (127.0.0.1, localhost, adresses link-local) : sinon n'importe quel compte pourrait faire appeler une adresse interne par le serveur. Les adresses du réseau privé (10.x, 172.16-31.x, 192.168.x) sont refusées aussi, sauf si l'administrateur coche « Autoriser les webhooks vers le réseau local », utile pour un n8n ou un Node-RED interne. Sans cette case, seules les adresses publiques en HTTPS passent. Les envois partent après la réponse à l'écran : un serveur mail lent ne fait jamais attendre un technicien. Un échec est écrit dans le journal du service (`journalctl -u mind-mapper`), sans le secret de l'adresse Teams.
+
+Pour que le mail et Teams partent, le serveur doit pouvoir joindre le serveur SMTP et Internet en sortie (ou un proxy, lu dans les variables `https_proxy` du service).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/personnalisation.png"><img src="captures/clair/personnalisation.png" alt="Onglet Personnalisation"></picture>
 

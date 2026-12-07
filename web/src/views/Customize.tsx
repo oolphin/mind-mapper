@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
-import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type MapMove, type Status, type Statuses } from "../api";
+import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type Status, type Statuses } from "../api";
 import { t } from "../i18n";
 
 const MAX_LOGO = 300 * 1024;
@@ -258,6 +258,42 @@ function TrashForm({ value, busy, save }: { value: number; busy: boolean; save: 
   );
 }
 
+/** Vérifications automatiques : activation, réseaux joignables, débit et délai. */
+function ChecksForm({ value, busy, save }: { value: ChecksSettings; busy: boolean; save: (c: ChecksSettings) => void }) {
+  const [c, setC] = useState(value);
+  const [nets, setNets] = useState(value.extra_networks.join("\n"));
+  useEffect(() => { setC(value); setNets(value.extra_networks.join("\n")); }, [value]);
+  const perMinute = Number(c.per_minute), timeout = Number(c.timeout);
+  const valid = Number.isInteger(perMinute) && perMinute >= 1 && perMinute <= 600 && timeout >= 0.5 && timeout <= 15;
+  return (
+    <form className="stackv" onSubmit={(e) => {
+      e.preventDefault();
+      if (valid) save({ ...c, per_minute: perMinute, timeout, extra_networks: nets.split(/[\s,;]+/).filter(Boolean) });
+    }}>
+      <label className="inline">
+        <input type="checkbox" checked={c.enabled} onChange={(e) => setC({ ...c, enabled: e.target.checked })} />
+        {t("Vérifications automatiques activées")}
+      </label>
+      <label className="inline">
+        <input type="checkbox" checked={c.project_networks} onChange={(e) => setC({ ...c, project_networks: e.target.checked })} />
+        {t("Autoriser les réseaux du plan d'adressage de chaque intervention (ancien et nouveau)")}
+      </label>
+      <label>{t("Réseaux autorisés en plus, pour toutes les interventions (un CIDR par ligne)")}
+        <textarea rows={4} value={nets} onChange={(e) => setNets(e.target.value)} placeholder={"10.0.0.0/8\n192.168.50.0/24\n2001:db8:10::/48"} />
+      </label>
+      <div className="row">
+        <label>{t("Vérifications par personne et par minute")}
+          <input type="number" min={1} max={600} step={1} value={c.per_minute} onChange={(e) => setC({ ...c, per_minute: Number(e.target.value) })} />
+        </label>
+        <label>{t("Délai d'attente (secondes)")}
+          <input type="number" min={0.5} max={15} step={0.5} value={c.timeout} onChange={(e) => setC({ ...c, timeout: Number(e.target.value) })} />
+        </label>
+      </div>
+      <div><button className="btn sm" disabled={!valid || busy}>{t("Enregistrer")}</button></div>
+    </form>
+  );
+}
+
 /** Déplacement sur la carte : comportement par défaut et animation de la grappe. */
 function MapMoveForm({ value, busy, save }: { value: MapMove; busy: boolean; save: (v: MapMove) => void }) {
   const [v, setV] = useState(value);
@@ -316,6 +352,10 @@ export function Customize() {
       <Section title={t("Corbeille")} custom={custom("trash")} onReset={() => reset.mutate("trash")}>
         <p className="note">{t("Une intervention ou une tâche supprimée reste restaurable pendant ce délai, puis elle est effacée pour de bon. Pendant la session, Ctrl+Z annule aussi les suppressions sur la carte.")}</p>
         <TrashForm value={s.trash.days} busy={save.isPending} save={(days) => save.mutate({ trash: { days } })} />
+      </Section>
+      <Section title={t("Vérifications automatiques")} custom={custom("checks")} onReset={() => reset.mutate("checks")}>
+        <p className="note">{t("Ping, port TCP, page web ou DNS lancés depuis les check-lists, depuis ce serveur. Boucle locale, lien local (dont 169.254.169.254), multicast et adresses réservées sont toujours refusés. Chaque lancement est inscrit au journal d'audit.")}</p>
+        <ChecksForm value={s.checks} busy={save.isPending} save={(checks) => save.mutate({ checks })} />
       </Section>
       <Section title={t("Déplacement sur la carte")} custom={custom("map")} onReset={() => reset.mutate("map")}>
         <p className="note">{t("Réglage par défaut pour tout le monde. Chacun peut choisir autrement pour lui-même depuis la carte, et la touche Alt inverse le choix le temps d'un glisser.")}</p>

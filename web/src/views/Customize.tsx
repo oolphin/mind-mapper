@@ -242,6 +242,22 @@ function ChecklistsForm({ value, save }: { value: ChecklistTemplate[]; save: (c:
   );
 }
 
+/** Délai de conservation de la corbeille, en jours. */
+function TrashForm({ value, busy, save }: { value: number; busy: boolean; save: (days: number) => void }) {
+  const [days, setDays] = useState(String(value));
+  useEffect(() => setDays(String(value)), [value]);
+  const n = Number(days);
+  const valid = Number.isInteger(n) && n >= 1 && n <= 365;
+  return (
+    <form className="row" onSubmit={(e) => { e.preventDefault(); if (valid) save(n); }}>
+      <label>{t("Jours de conservation (1 à 365)")}
+        <input type="number" min={1} max={365} step={1} value={days} onChange={(e) => setDays(e.target.value)} />
+      </label>
+      <button className="btn sm" disabled={!valid || busy || n === value}>{t("Enregistrer")}</button>
+    </form>
+  );
+}
+
 export function Customize() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-settings"], queryFn: api.settings });
@@ -275,6 +291,10 @@ export function Customize() {
       </Section>
       <Section title={t("Modèles de check-lists")} custom={custom("checklists")} onReset={() => reset.mutate("checklists")}>
         <ChecklistsForm value={s.checklists.items} save={(items) => save.mutate({ checklists: { items } })} />
+      </Section>
+      <Section title={t("Corbeille")} custom={custom("trash")} onReset={() => reset.mutate("trash")}>
+        <p className="note">{t("Une intervention ou une tâche supprimée reste restaurable pendant ce délai, puis elle est effacée pour de bon. Pendant la session, Ctrl+Z annule aussi les suppressions sur la carte.")}</p>
+        <TrashForm value={s.trash.days} busy={save.isPending} save={(days) => save.mutate({ trash: { days } })} />
       </Section>
       <Section title={t("Types d'intervention et cartes de départ")} custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
         <KindsForm value={s.kinds.items} save={(items) => save.mutate({ kinds: { items } })} />

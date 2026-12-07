@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
 from .db import get_db
-from .models import ProjectMember, ProjectRole, User, UserSession
+from .models import Project, ProjectMember, ProjectRole, User, UserSession
 from .security import Action, is_allowed, token_digest
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -96,6 +96,10 @@ def require(action: Action):
     async def checker(
         project_id: uuid.UUID, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
     ) -> User:
+        deleted = (await db.execute(select(Project.deleted_at).where(Project.id == project_id))).first()
+        if deleted is None or deleted[0] is not None:
+            # Intervention inconnue ou à la corbeille : plus aucune route n'y touche.
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable")
         role = await project_role(db, project_id, user)
         bypass = admin_bypass(user)
         if role is None and not bypass:

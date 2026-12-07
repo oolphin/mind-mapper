@@ -34,7 +34,7 @@ async def test_suppression_tache_et_sous_taches(ctx):
     ).status_code == 403
 
     r = await chef.delete(f"/api/projects/{pid}/nodes/{child['id']}", headers={"X-CSRF-Token": csrf})
-    assert r.status_code == 200 and r.json() == {"deleted": 2}
+    assert r.status_code == 200 and r.json()["deleted"] == 2 and r.json()["trash_id"]
     ids = {n["id"] for n in (await chef.get(f"/api/projects/{pid}/nodes")).json()}
     assert root["id"] in ids and child["id"] not in ids and sub["id"] not in ids
 

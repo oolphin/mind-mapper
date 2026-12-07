@@ -69,6 +69,14 @@ export interface PlanNode {
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
   user_id?: string | null; team_id?: string | null;
 };
+/** Tâche supprimée de la carte, restaurable jusqu'à purge_at. */
+export interface TrashedNode {
+  id: string; root_id: string; title: string; count: number; deleted_at: string; deleted_by: string | null; purge_at: string;
+}
+export interface TrashedProject {
+  id: string; code: string; title: string; kind: string; deleted_at: string; deleted_by: string | null; purge_at: string;
+  can_restore: boolean;
+}
 /** node_id attend que depends_on_id soit terminée. */
 export interface Dependency { node_id: string; depends_on_id: string }
 export interface Mapping {
@@ -245,7 +253,16 @@ export const api = {
     call<Project>("POST", "/projects", body),
   deleteProject: (pid: string, code: string) =>
     call<void>("DELETE", `/projects/${pid}?confirm=${encodeURIComponent(code)}`),
-  deleteNode: (pid: string, id: string) => call<{ deleted: number }>("DELETE", `/projects/${pid}/nodes/${id}`),
+  deleteNode: (pid: string, id: string) =>
+    call<{ deleted: number; trash_id: string }>("DELETE", `/projects/${pid}/nodes/${id}`),
+  trashedNodes: (pid: string) => call<TrashedNode[]>("GET", `/projects/${pid}/trash`),
+  restoreNode: (pid: string, trashId: string) =>
+    call<{ restored: number; notes: string[] }>("POST", `/projects/${pid}/trash/${trashId}/restore`),
+  purgeNode: (pid: string, trashId: string) => call<void>("DELETE", `/projects/${pid}/trash/${trashId}`),
+  trashedProjects: () => call<TrashedProject[]>("GET", "/projects/trash"),
+  restoreProject: (pid: string) => call<void>("POST", `/projects/${pid}/restore`),
+  purgeProject: (pid: string, code: string) =>
+    call<void>("DELETE", `/projects/${pid}/purge?confirm=${encodeURIComponent(code)}`),
   createPerson: (pid: string, body: { display_name: string; email: string | null }) =>
     call<Person>("POST", `/projects/${pid}/people`, body),
   deleteAccount: (id: string) => call<void>("DELETE", `/admin/users/${id}`),
@@ -301,8 +318,8 @@ export const api = {
   addDependency: (pid: string, body: Dependency) => call<Dependency>("POST", `/projects/${pid}/dependencies`, body),
   removeDependency: (pid: string, d: Dependency) =>
     call<void>("DELETE", `/projects/${pid}/dependencies/${d.node_id}/${d.depends_on_id}`),
-  addItem: (pid: string, nodeId: string, label: string) =>
-    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist`, { label }),
+  addItem: (pid: string, nodeId: string, label: string, extra?: Partial<Omit<ChecklistItem, "label">> & { position?: number }) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist`, { label, ...extra }),
   applyTemplate: (pid: string, nodeId: string, template: string) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/template`, { template }),
   reorderItems: (pid: string, nodeId: string, ids: string[]) =>
@@ -328,10 +345,11 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash";
 export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
+  trash_days: number;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -342,12 +360,14 @@ export type KindTree = { title: string; tasks: { title: string; key_point: boole
 export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  theme: Theme; customized: string[];
+  theme: Theme; trash: { days: number }; customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
 
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
+/** Jours pendant lesquels un élément supprimé reste dans la corbeille (réglé par l'administrateur). */
+export const TRASH = { days: 30 };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -356,6 +376,7 @@ export function applySettings(s: PublicSettings) {
   CHECKLIST_TEMPLATES.splice(0, CHECKLIST_TEMPLATES.length, ...s.checklists);
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
+  TRASH.days = s.trash_days ?? 30;
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

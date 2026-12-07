@@ -182,6 +182,10 @@ class ChecklistToggle(BaseModel):
 class ChecklistItemIn(BaseModel):
     label: str = Field(min_length=1, max_length=300)
     is_blocking: bool = False
+    # Remise d'un élément supprimé (annuler) : même identifiant, même état, même place.
+    id: uuid.UUID | None = None
+    is_done: bool = False
+    position: int | None = Field(default=None, ge=0, le=10_000)
 
 
 class ChecklistItemPatch(BaseModel):
@@ -305,3 +309,29 @@ class MemberOut(BaseModel):
     email: str | None
     display_name: str
     role: ProjectRole
+
+
+class TrashedNode(BaseModel):
+    id: uuid.UUID
+    root_id: uuid.UUID
+    title: str
+    count: int
+    deleted_at: datetime
+    deleted_by: str | None
+    purge_at: datetime
+
+
+class TrashedProject(BaseModel):
+    id: uuid.UUID
+    code: str
+    title: str
+    kind: str
+    deleted_at: datetime
+    deleted_by: str | None
+    purge_at: datetime
+    can_restore: bool
+
+
+class RestoreResult(BaseModel):
+    restored: int
+    notes: list[str] = []

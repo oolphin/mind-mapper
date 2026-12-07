@@ -226,7 +226,9 @@ class Project(Timestamped, Base):
     window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rollback_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Intervention mise à la corbeille : masquée partout, restaurable jusqu'à la purge.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
 
 
 class ProjectMember(Base):
@@ -291,6 +293,25 @@ class NodeDependency(Base):
     __tablename__ = "node_dependency"
     node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
     depends_on_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+
+
+class NodeTrash(Base):
+    """Tâche supprimée de la carte, avec tout son sous-arbre, gardée pour pouvoir la restaurer.
+
+    payload contient les lignes telles qu'elles étaient (tâches, check-lists, personnes,
+    dépendances, incidents liés), avec leurs identifiants d'origine : une restauration remet
+    exactement la même tâche, et l'historique annuler/rétablir de la carte reste valable.
+    """
+
+    __tablename__ = "node_trash"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    root_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    payload: Mapped[dict] = mapped_column(Json)
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class Template(Timestamped, Base):

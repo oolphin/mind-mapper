@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } from "./api";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
+import { UndoToast } from "./components/UndoToast";
 import { setLang, t } from "./i18n";
 import { setModePref } from "./theme";
 import { Customize } from "./views/Customize";
@@ -17,8 +18,9 @@ import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
 import { Mfa } from "./views/Mfa";
 import { Server } from "./views/Server";
+import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "perso" | "serveur" | "motdepasse";
+type Tab = "carte" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
@@ -35,16 +37,31 @@ export function App() {
   const [current, setCurrent] = useState<Project | null>(null);
   const [tab, setTab] = useState<Tab>("carte");
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
+  // Intervention qu'on vient de mettre à la corbeille : un bandeau propose de revenir en arrière.
+  const [trashed, setTrashed] = useState<Project | null>(null);
+  const closeTrashed = useCallback(() => setTrashed(null), []);
+  const projectDeleted = (p: Project) => {
+    setCurrent(null);
+    setTab("carte");
+    qc.invalidateQueries({ queryKey: ["projects"] });
+    qc.invalidateQueries({ queryKey: ["projects-trash"] });
+    setTrashed(p);
+  };
+  const undelete = useMutation({
+    mutationFn: (p: Project) => api.restoreProject(p.id),
+    onSuccess: async (_, p) => { await qc.invalidateQueries({ queryKey: ["projects"] }); qc.invalidateQueries({ queryKey: ["projects-trash"] }); setCurrent(p); },
+    onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
+  });
   const drop = useMutation({
-    mutationFn: (p: { id: string; code: string }) => api.deleteProject(p.id, p.code),
-    onSuccess: () => { setCurrent(null); setTab("carte"); qc.invalidateQueries({ queryKey: ["projects"] }); },
+    mutationFn: (p: Project & { confirm: string }) => api.deleteProject(p.id, p.confirm),
+    onSuccess: (_, p) => projectDeleted(p),
     onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
   function confirmDrop(p: Project) {
     const code = window.prompt(
-      t("Supprimer définitivement « {title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code {code} pour confirmer :", { title: p.title, code: p.code }),
+      t("Mettre « {title} » à la corbeille avec sa carte, ses membres, son adressage et ses livrables ? Elle reste restaurable {days} jours.\n\nSaisissez le code {code} pour confirmer :", { title: p.title, code: p.code, days: TRASH.days }),
     );
-    if (code !== null) drop.mutate({ id: p.id, code: code.trim() });
+    if (code !== null) drop.mutate({ ...p, confirm: code.trim() });
   }
 
   async function imported(id: string) {
@@ -115,6 +132,7 @@ export function App() {
           {tabBtn("reip", "Plan d'adressage")}
           {tabBtn("membres", "Membres")}
           {tabBtn("nouveau", "Nouvelle intervention")}
+          {tabBtn("corbeille", "Corbeille")}
           {me.data.is_admin && tabBtn("comptes", "Comptes")}
           {me.data.is_admin && tabBtn("perso", "Personnalisation")}
           {me.data.is_admin && tabBtn("serveur", "Serveur")}
@@ -132,7 +150,7 @@ export function App() {
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "membres" && (
-          <Members project={project} onDeleted={() => { setCurrent(null); setTab("carte"); }} />
+          <Members project={project} onDeleted={() => projectDeleted(project)} />
         )}
         {tab === "nouveau" && (
           <div className="stackv">
@@ -141,6 +159,7 @@ export function App() {
             <ImportProject onImported={imported} />
           </div>
         )}
+        {tab === "corbeille" && <Trash onRestored={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
@@ -151,6 +170,10 @@ export function App() {
           </div>
         )}
       </main>
+      {trashed && (
+        <UndoToast message={t("« {title} » est dans la corbeille.", { title: trashed.title })}
+          onUndo={() => undelete.mutate(trashed)} onClose={closeTrashed} seconds={15} />
+      )}
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>
   );

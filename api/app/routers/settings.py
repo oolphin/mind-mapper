@@ -31,6 +31,7 @@ class PublicSettings(BaseModel):
     theme: custom.Theme
     kinds: list[KindLabel]
     checklists: list[ChecklistLabel]
+    trash_days: int
 
 
 class AllSettings(BaseModel):
@@ -39,6 +40,7 @@ class AllSettings(BaseModel):
     kinds: custom.Kinds
     checklists: custom.Checklists
     theme: custom.Theme
+    trash: custom.Trash
     customized: list[str]
 
 
@@ -48,6 +50,7 @@ class SettingsIn(BaseModel):
     kinds: custom.Kinds | None = None
     checklists: custom.Checklists | None = None
     theme: custom.Theme | None = None
+    trash: custom.Trash | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -71,6 +74,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
             ChecklistLabel(key=c.key, label=c.label_for(lang), count=len(c.items_for(lang)))
             for c in (await custom.load(db, "checklists")).items
         ],
+        trash_days=(await custom.load(db, "trash")).days,
     )
 
 
@@ -81,6 +85,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         kinds=await custom.load(db, "kinds"),
         checklists=await custom.load(db, "checklists"),
         theme=await custom.load(db, "theme"),
+        trash=await custom.load(db, "trash"),
         customized=sorted(await custom.customized(db)),
     )
 

@@ -47,6 +47,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | | |
 |---|---|
 | 🗺️ **Une carte qui se manipule** | Phases, jalons et tâches en mind map. On glisse une tuile sur une autre pour la rattacher, on tire un trait pour dire « celle-ci d'abord ». Une tâche qui attend une étape pas finie le signale toute seule. |
+| ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |

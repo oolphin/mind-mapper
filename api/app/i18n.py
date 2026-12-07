@@ -71,6 +71,20 @@ MESSAGES: dict[str, str] = {
     # Interventions, carte, membres
     "Type d'intervention inconnu : {kind}": "Unknown intervention type: {kind}",
     "Intervention introuvable": "Intervention not found",
+    # Corbeille
+    "Intervention introuvable dans la corbeille": "Intervention not found in the bin",
+    "Élément introuvable dans la corbeille": "Item not found in the bin",
+    "Cette tâche est déjà sur la carte": "This task is already on the map",
+    "Cet élément existe déjà": "This item already exists",
+    "Ce code est déjà pris par une autre intervention": "This code is already used by another intervention",
+    "Ce code est déjà pris par une intervention de la corbeille : restaurez-la ou choisissez un autre code": (
+        "This code is used by an intervention in the bin: restore it or pick another code"
+    ),
+    "La tâche parente n'existe plus : la tâche revient à la racine de la carte": (
+        "The parent task no longer exists: the task comes back at the root of the map"
+    ),
+    "Personnes supprimées depuis, non réaffectées : {n}": "People deleted since then, not reassigned: {n}",
+    "Dépendances non remises (tâche effacée ou boucle) : {n}": "Dependencies not restored (task gone or loop): {n}",
     "saisissez le code « {code} » pour confirmer": "type the code “{code}” to confirm",
     "Personne introuvable": "Person not found",
     "Nœud introuvable": "Node not found",

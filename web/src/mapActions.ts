@@ -1,0 +1,348 @@
+// Actions de la carte, chacune enregistrée dans l'historique avec son retour arrière.
+//
+// Les vues appellent ces fonctions au lieu de l'API : l'action est faite, puis l'étape
+// d'annulation est enregistrée seulement si le serveur l'a acceptée.
+import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { api, type ChecklistItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
+import { historyFor, type Step, UndoConflict } from "./history";
+import { t } from "./i18n";
+
+type Pos = { id: string; x: number | null; y: number | null };
+type Kind = PlanNode["kind"];
+
+const q = (title: string) => t("« {title} »", { title });
+
+function sameValue(key: string, a: unknown, b: unknown): boolean {
+  if (key === "due_at") {
+    const ta = a ? new Date(String(a)).getTime() : null, tb = b ? new Date(String(b)).getTime() : null;
+    return ta === tb;
+  }
+  return (a ?? null) === (b ?? null);
+}
+
+function patchLabel(node: PlanNode, changes: NodeChanges): string {
+  const keys = Object.keys(changes);
+  if (keys.length === 1 && changes.title !== undefined) return t("renommer {a} en {b}", { a: q(node.title), b: q(changes.title) });
+  if (keys.length === 1 && changes.status !== undefined) {
+    return t("passer {title} à « {status} »", { title: q(node.title), status: STATUS_LABEL[changes.status] });
+  }
+  if (keys.length === 1 && changes.is_key_point !== undefined) return t("point clé de {title}", { title: q(node.title) });
+  if (keys.length === 1 && "due_at" in changes) return t("échéance de {title}", { title: q(node.title) });
+  return t("modifier {title}", { title: q(node.title) });
+}
+
+export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClient>) {
+  const history = historyFor(projectId);
+  const pid = projectId;
+  const reload = () => {
+    qc.invalidateQueries({ queryKey: ["nodes", pid] });
+    qc.invalidateQueries({ queryKey: ["deps", pid] });
+    qc.invalidateQueries({ queryKey: ["trash", pid] });
+  };
+  /** Carte relue sur le serveur, pour travailler sur l'état réel et pas sur l'affichage. */
+  const fresh = () => qc.fetchQuery({ queryKey: ["nodes", pid], queryFn: () => api.nodes(pid), staleTime: 0 });
+  const changed = (title: string) => new UndoConflict(t("{title} a été modifiée depuis, par vous ou par quelqu'un d'autre. Rien n'a été changé.", { title: q(title) }));
+  async function current(id: string, title: string): Promise<PlanNode> {
+    const n = (await fresh()).find((k) => k.id === id);
+    if (!n) throw new UndoConflict(t("{title} n'est plus sur la carte.", { title: q(title) }));
+    return n;
+  }
+  /** Enregistre l'étape ; chaque sens recharge la carte une fois fini. */
+  const record = (step: Step, notice?: string) => history.record({
+    label: step.label,
+    undo: async () => { try { await step.undo(); } finally { reload(); } },
+    redo: async () => { try { await step.redo(); } finally { reload(); } },
+  }, notice);
+  const positions = (all: PlanNode[], ids?: Set<string>): Pos[] =>
+    all.filter((n) => !ids || ids.has(n.id)).map((n) => ({ id: n.id, x: n.x, y: n.y }));
+  async function putPositions(list: Pos[]) {
+    const there = new Set((await fresh()).map((n) => n.id));
+    const keep = list.filter((p) => there.has(p.id));
+    if (keep.length) await api.saveLayout(pid, keep);
+  }
+  function subtree(id: string, all: PlanNode[]): Set<string> {
+    const out = new Set([id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const n of all) if (n.parent_id && out.has(n.parent_id) && !out.has(n.id)) { out.add(n.id); grew = true; }
+    }
+    return out;
+  }
+
+  /** Supprime une tâche (et ses sous-tâches) ; la corbeille garde de quoi la remettre. */
+  async function trashNode(id: string): Promise<string> {
+    return (await api.deleteNode(pid, id)).trash_id;
+  }
+
+  return {
+    history,
+
+    async create(body: { parent_id: string | null; kind: Kind; title: string }): Promise<PlanNode> {
+      const n = await api.addNode(pid, body);
+      let trashId = "";
+      record({
+        label: t("ajouter {title}", { title: q(n.title) }),
+        undo: async () => {
+          const all = await fresh();
+          const cur = all.find((k) => k.id === n.id);
+          if (!cur) throw new UndoConflict(t("{title} n'est plus sur la carte.", { title: q(n.title) }));
+          // Quelqu'un y a rattaché des tâches entre-temps : on ne les emporte pas.
+          if (all.some((k) => k.parent_id === n.id)) throw changed(cur.title);
+          trashId = await trashNode(n.id);
+        },
+        redo: async () => { await api.restoreNode(pid, trashId); },
+      });
+      reload();
+      return n;
+    },
+
+    async remove(node: PlanNode, all: PlanNode[]) {
+      let trashId = await trashNode(node.id);
+      const sub = subtree(node.id, all).size - 1;
+      const label = sub ? t("supprimer {title} et {n} sous-tâche(s)", { title: q(node.title), n: sub })
+        : t("supprimer {title}", { title: q(node.title) });
+      record({
+        label,
+        undo: async () => { await api.restoreNode(pid, trashId); },
+        redo: async () => { await current(node.id, node.title); trashId = await trashNode(node.id); },
+      }, t("{title} supprimée.", { title: q(node.title) }));
+      reload();
+    },
+
+    /** Remet une tâche depuis la corbeille de la carte. */
+    async restore(entry: TrashedNode): Promise<string[]> {
+      const r = await api.restoreNode(pid, entry.id);
+      let trashId = entry.id;
+      record({
+        label: t("restaurer {title}", { title: q(entry.title) }),
+        undo: async () => { await current(entry.root_id, entry.title); trashId = await trashNode(entry.root_id); },
+        redo: async () => { await api.restoreNode(pid, trashId); },
+      });
+      reload();
+      return r.notes;
+    },
+
+    async patch(node: PlanNode, changes: NodeChanges): Promise<PlanNode> {
+      const before: Record<string, unknown> = {};
+      for (const k of Object.keys(changes)) before[k] = (node as unknown as Record<string, unknown>)[k];
+      const out = await api.patchNode(pid, node.id, { ...changes, version: node.version });
+      const swap = async (from: Record<string, unknown>, to: Record<string, unknown>) => {
+        const cur = await current(node.id, node.title);
+        for (const [k, v] of Object.entries(from)) {
+          if (!sameValue(k, (cur as unknown as Record<string, unknown>)[k], v)) throw changed(cur.title);
+        }
+        await api.patchNode(pid, node.id, { ...(to as NodeChanges), version: cur.version });
+      };
+      record({
+        label: patchLabel(node, changes),
+        undo: () => swap(changes, before),
+        redo: () => swap(before, changes),
+      });
+      reload();
+      return out;
+    },
+
+    /** Rattache une tâche à un autre parent (null : à la racine). */
+    async move(node: PlanNode, parent: string | null, all: PlanNode[]) {
+      const from = node.parent_id;
+      const was = positions(all, subtree(node.id, all));
+      await api.moveNode(pid, node.id, parent, node.version);
+      const go = async (expected: string | null, target: string | null) => {
+        const cur = await current(node.id, node.title);
+        if (cur.parent_id !== expected) throw changed(cur.title);
+        await api.moveNode(pid, node.id, target, cur.version);
+      };
+      const target = parent ? all.find((n) => n.id === parent) : undefined;
+      record({
+        label: target ? t("rattacher {a} à {b}", { a: q(node.title), b: q(target.title) }) : t("détacher {title}", { title: q(node.title) }),
+        undo: async () => { await go(parent, from); await putPositions(was); },
+        redo: () => go(from, parent),
+      });
+      reload();
+    },
+
+    /** Tuiles déplacées à la main (purement visuel). */
+    async place(moved: Pos[], all: PlanNode[]) {
+      const ids = new Set(moved.map((m) => m.id));
+      const was = positions(all, ids);
+      await api.saveLayout(pid, moved);
+      const one = moved.length === 1 ? all.find((n) => n.id === moved[0].id) : undefined;
+      record({
+        label: one ? t("déplacer {title}", { title: q(one.title) }) : t("déplacer {n} tuiles", { n: moved.length }),
+        undo: () => putPositions(was),
+        redo: () => putPositions(moved),
+      });
+    },
+
+    async resetLayout(all: PlanNode[]) {
+      const was = positions(all);
+      await api.resetLayout(pid);
+      record({
+        label: t("réorganiser la carte"),
+        undo: () => putPositions(was),
+        redo: () => api.resetLayout(pid),
+      });
+      reload();
+    },
+
+    async addDependency(d: Dependency, all: PlanNode[]) {
+      await api.addDependency(pid, d);
+      const a = all.find((n) => n.id === d.depends_on_id)?.title ?? "?", b = all.find((n) => n.id === d.node_id)?.title ?? "?";
+      record({
+        label: t("relier {a} avant {b}", { a: q(a), b: q(b) }),
+        undo: () => api.removeDependency(pid, d),
+        redo: async () => { await api.addDependency(pid, d); },
+      });
+      reload();
+    },
+
+    async removeDependency(d: Dependency, all: PlanNode[]) {
+      await api.removeDependency(pid, d);
+      const a = all.find((n) => n.id === d.depends_on_id)?.title ?? "?", b = all.find((n) => n.id === d.node_id)?.title ?? "?";
+      record({
+        label: t("retirer le lien {a} avant {b}", { a: q(a), b: q(b) }),
+        undo: async () => { await api.addDependency(pid, d); },
+        redo: () => api.removeDependency(pid, d),
+      });
+      reload();
+    },
+
+    /** Affecte une personne, ou change son rôle de responsable (lead défini). */
+    async assign(node: PlanNode, personId: string, name: string, lead?: boolean) {
+      const prev = node.assignees.find((a) => a.user_id === personId);
+      const prevLead = node.assignees.find((a) => a.is_lead);
+      await api.addAssignee(pid, node.id, personId, lead);
+      const label = prev ? (lead ? t("désigner {name} responsable de {title}", { name, title: q(node.title) })
+        : t("retirer le rôle de responsable à {name}", { name }))
+        : t("affecter {name} à {title}", { name, title: q(node.title) });
+      record({
+        label,
+        undo: async () => {
+          await current(node.id, node.title);
+          if (!prev) await api.removeAssignee(pid, node.id, personId);
+          else await api.addAssignee(pid, node.id, personId, prev.is_lead);
+          if (lead && prevLead && prevLead.user_id !== personId) await api.addAssignee(pid, node.id, prevLead.user_id, true);
+        },
+        redo: async () => { await current(node.id, node.title); await api.addAssignee(pid, node.id, personId, lead); },
+      });
+      reload();
+    },
+
+    async unassign(node: PlanNode, personId: string, name: string) {
+      const prev = node.assignees.find((a) => a.user_id === personId);
+      await api.removeAssignee(pid, node.id, personId);
+      record({
+        label: t("retirer {name} de {title}", { name, title: q(node.title) }),
+        undo: async () => { await api.addAssignee(pid, node.id, personId, prev?.is_lead ?? false); },
+        redo: () => api.removeAssignee(pid, node.id, personId).then(() => undefined),
+      });
+      reload();
+    },
+
+    // --- Check-lists --------------------------------------------------------------------------
+
+    async toggleItem(node: PlanNode, item: ChecklistItem, done: boolean) {
+      await api.toggle(pid, item.id, done);
+      const flip = async (expected: boolean) => {
+        const cur = (await current(node.id, node.title)).checklist.find((c) => c.id === item.id);
+        if (!cur) throw new UndoConflict(t("{title} n'est plus dans la check-list.", { title: q(item.label) }));
+        if (cur.is_done !== expected) throw changed(item.label);
+        await api.toggle(pid, item.id, !expected);
+      };
+      record({
+        label: done ? t("cocher {title}", { title: q(item.label) }) : t("décocher {title}", { title: q(item.label) }),
+        undo: () => flip(done),
+        redo: () => flip(!done),
+      });
+      reload();
+    },
+
+    async addItem(node: PlanNode, label: string) {
+      const known = new Set(node.checklist.map((c) => c.id));
+      const out = await api.addItem(pid, node.id, label);
+      const added = out.checklist.find((c) => !known.has(c.id));
+      if (added) {
+        const position = out.checklist.indexOf(added);
+        record({
+          label: t("ajouter {title} à la check-list", { title: q(added.label) }),
+          undo: () => api.deleteItem(pid, added.id).then(() => undefined),
+          redo: () => api.addItem(pid, node.id, added.label, { id: added.id, is_blocking: added.is_blocking, position }).then(() => undefined),
+        });
+      }
+      reload();
+    },
+
+    async editItem(node: PlanNode, item: ChecklistItem, body: { label?: string; is_blocking?: boolean }) {
+      const before = { label: item.label, is_blocking: item.is_blocking };
+      const after = { ...before, ...body };
+      await api.editItem(pid, item.id, body);
+      const swap = async (expected: typeof before, target: typeof before) => {
+        const cur = (await current(node.id, node.title)).checklist.find((c) => c.id === item.id);
+        if (!cur) throw new UndoConflict(t("{title} n'est plus dans la check-list.", { title: q(item.label) }));
+        if (cur.label !== expected.label || cur.is_blocking !== expected.is_blocking) throw changed(cur.label);
+        await api.editItem(pid, item.id, target);
+      };
+      record({
+        label: body.label !== undefined ? t("renommer {a} en {b}", { a: q(item.label), b: q(body.label) })
+          : t("rendre {title} bloquant ou non", { title: q(item.label) }),
+        undo: () => swap(after, before),
+        redo: () => swap(before, after),
+      });
+      reload();
+    },
+
+    async deleteItem(node: PlanNode, item: ChecklistItem) {
+      const position = node.checklist.findIndex((c) => c.id === item.id);
+      await api.deleteItem(pid, item.id);
+      record({
+        label: t("supprimer {title} de la check-list", { title: q(item.label) }),
+        undo: () => api.addItem(pid, node.id, item.label, {
+          id: item.id, is_blocking: item.is_blocking, is_done: item.is_done, position,
+        }).then(() => undefined),
+        redo: () => api.deleteItem(pid, item.id).then(() => undefined),
+      });
+      reload();
+    },
+
+    async reorderItems(node: PlanNode, ids: string[]) {
+      const was = node.checklist.map((c) => c.id);
+      await api.reorderItems(pid, node.id, ids);
+      const go = async (expected: string[], target: string[]) => {
+        const cur = (await current(node.id, node.title)).checklist.map((c) => c.id);
+        if (cur.join() !== expected.join()) throw changed(node.title);
+        await api.reorderItems(pid, node.id, target);
+      };
+      record({
+        label: t("changer l'ordre de la check-list de {title}", { title: q(node.title) }),
+        undo: () => go(ids, was),
+        redo: () => go(was, ids),
+      });
+      reload();
+    },
+
+    async applyTemplate(node: PlanNode, key: string, name: string) {
+      const known = new Set(node.checklist.map((c) => c.id));
+      const out = await api.applyTemplate(pid, node.id, key);
+      const added = out.checklist.map((c, position) => ({ c, position })).filter(({ c }) => !known.has(c.id));
+      if (added.length) {
+        record({
+          label: t("appliquer le modèle {name} à {title}", { name: q(name), title: q(node.title) }),
+          undo: async () => { for (const { c } of added) await api.deleteItem(pid, c.id); },
+          redo: async () => {
+            for (const { c, position } of added) await api.addItem(pid, node.id, c.label, { id: c.id, is_blocking: c.is_blocking, position });
+          },
+        });
+      }
+      reload();
+    },
+  };
+}
+
+export type MapActions = ReturnType<typeof mapActions>;
+
+export function useMapActions(projectId: string): MapActions {
+  const qc = useQueryClient();
+  return useMemo(() => mapActions(projectId, qc), [projectId, qc]);
+}

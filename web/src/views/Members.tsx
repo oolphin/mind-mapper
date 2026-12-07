@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { api, ApiError, type Project, type ProjectRole, ROLE_LABEL } from "../api";
+import { api, ApiError, type Project, type ProjectRole, ROLE_LABEL, TRASH } from "../api";
 import { t } from "../i18n";
 
 export function Members({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
@@ -30,7 +30,7 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
   });
   function confirmDrop() {
     const code = window.prompt(
-      t("Supprimer définitivement « {title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code {code} pour confirmer :", { title: project.title, code: project.code }),
+      t("Mettre « {title} » à la corbeille avec sa carte, ses membres, son adressage et ses livrables ? Elle reste restaurable {days} jours.\n\nSaisissez le code {code} pour confirmer :", { title: project.title, code: project.code, days: TRASH.days }),
     );
     if (code !== null) drop.mutate(code.trim());
   }
@@ -87,7 +87,7 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
       </form>
       <div className="card stackv danger-zone">
         <strong>{t("Supprimer l'intervention")}</strong>
-        <p className="note">{t("Pour une intervention créée par erreur. Tout son contenu est supprimé définitivement ; la suppression reste tracée dans le journal d'audit.")}</p>
+        <p className="note">{t("Pour une intervention créée par erreur. Elle part dans la corbeille avec tout son contenu : l'administrateur ou un chef de projet peut la restaurer pendant {days} jours. La suppression reste tracée dans le journal d'audit.", { days: TRASH.days })}</p>
         <div className="row"><button className="btn danger" onClick={confirmDrop} disabled={drop.isPending}>{t("Supprimer l'intervention")}</button></div>
       </div>
     </section>

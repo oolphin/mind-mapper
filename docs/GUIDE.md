@@ -42,7 +42,19 @@ La carte de départ du type peut compléter le document : les phases et tâches 
 
 L'aperçu montre la carte proposée : décochez ce qui ne doit pas être créé (une phase décochée emporte ses tâches), corrigez un intitulé, marquez ou retirez un point clé, changez l'intitulé et le code. Changer de type ou la case de complément relit le document, les corrections déjà faites sont alors perdues. Le bouton « Créer l'intervention » passe ensuite par le même import que les fichiers d'export : vous devenez chef de projet, les personnes citées sont retrouvées par leur adresse ou leur nom, sinon créées comme intervenants sans accès. Tout reste modifiable dans la mind map. La limite est de 20 Mo par fichier.
 
-**Supprimer une intervention.** Le bouton « Supprimer l'intervention », en haut à droite, est visible des chefs de projet et de l'administrateur. Il demande de retaper le code de l'intervention.
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/annuler-corbeille.png"><img src="captures/clair/annuler-corbeille.png" alt="Boutons Annuler et Rétablir au-dessus de la carte, corbeille de la carte ouverte et bandeau Annuler après une suppression"></picture>
+
+**Annuler et rétablir sur la carte.** Une tuile supprimée par erreur, un intitulé écrasé, un rattachement raté : les boutons « Annuler » et « Rétablir » au-dessus de la carte, ou Ctrl+Z et Ctrl+Y (Ctrl+Maj+Z marche aussi, et Cmd sur Mac), reviennent en arrière puis en avant. Tout ce qu'on fait sur la carte y passe : ajout et suppression de tuiles, renommage, état, point clé, échéance, déplacements, rattachements, dépendances, personnes affectées et responsable, éléments de check-list (ajout, coche, renommage, ordre, suppression, modèle appliqué) et « Réorganiser ». En passant la souris sur « Annuler », une info-bulle dit ce qui sera défait. Quand on est en train d'écrire dans un champ, Ctrl+Z annule la frappe, comme d'habitude.
+
+Une tâche supprimée revient avec tout ce qu'elle contenait : ses sous-tâches, leurs check-lists (cochées ou non), les personnes affectées, les dépendances et sa place sur la carte. Juste après une suppression, un bandeau « Annuler » s'affiche aussi en bas de l'écran pendant quelques secondes.
+
+L'historique dure le temps de la page. Si plusieurs personnes travaillent sur la même carte, l'annulation ne reprend jamais le travail d'un autre : si la tâche a été modifiée entre-temps, rien n'est changé et un message l'explique. Pour récupérer une tâche plus tard, même après avoir fermé le navigateur, le bouton « Corbeille » de la carte liste les tâches supprimées, avec qui les a supprimées et quand ; « Restaurer » les remet en place. Si la tâche parente a disparu entre-temps, la tâche revient à la racine de la carte.
+
+**Supprimer une intervention.** Le bouton « Supprimer l'intervention », en haut à droite, est visible des chefs de projet et de l'administrateur. Il demande de retaper le code de l'intervention, puis la met à la corbeille : elle disparaît pour tout le monde, mais rien n'est effacé. Un bandeau « Annuler » permet de revenir dessus tout de suite. Ensuite, l'onglet **Corbeille** liste les interventions supprimées ; l'administrateur et les chefs de projet de l'intervention peuvent la restaurer telle qu'elle était (carte, membres, adressage, livrables), ou l'effacer pour de bon en retapant le code. Tant qu'une intervention est dans la corbeille, son code reste réservé.
+
+<img src="captures/clair/corbeille.png" alt="Onglet Corbeille avec une intervention supprimée, restaurable">
+
+**Délai de conservation.** Interventions et tâches supprimées restent dans la corbeille 30 jours, puis sont effacées automatiquement. L'administrateur change ce délai (de 1 à 365 jours) dans **Personnalisation > Corbeille**. Suppressions, restaurations et effacements sont inscrits au journal d'audit.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/personnalisation.png"><img src="captures/clair/personnalisation.png" alt="Onglet Personnalisation"></picture>
 

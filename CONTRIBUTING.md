@@ -4,7 +4,12 @@ Merci de votre intérêt. Mind Mapper sert à des équipes qui préparent des nu
 
 ## Avant de commencer
 
-Le code est publié sous une licence propriétaire (voir [LICENSE](LICENSE)). En proposant une contribution, vous acceptez qu'elle soit intégrée au projet et diffusée par Guy SOW / LAB-INF0 sous la licence du projet, présente ou future. Si ce point vous pose question, écrivez à contact@thetekitpro.fr avant d'y passer du temps.
+Mind Mapper est publié sous licence [GNU AGPL-3.0](LICENSE). En proposant une contribution, vous acceptez :
+
+- qu'elle soit diffusée sous cette même licence ;
+- que Guy SOW / LAB-INF0 puisse aussi la proposer sous une licence commerciale, à côté de l'AGPL. C'est ce qui permet de financer le projet sans le fermer.
+
+Vous gardez la paternité de votre travail, et votre nom reste dans l'historique du dépôt. Si ces conditions vous posent question, écrivez à contact@thetekitpro.fr avant d'y passer du temps.
 
 ## Signaler un bug ou proposer une idée
 

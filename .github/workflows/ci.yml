@@ -310,7 +310,7 @@ jobs:
         with:
           name: offline-part-${{ env.NAME }}
           path: parts
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
 
   offline-bundle:
@@ -332,6 +332,9 @@ jobs:
             dist/mind-mapper-install-hors-ligne.sh
             dist/mind-mapper-install-hors-ligne.sh.sha256
           compression-level: 0
+          # Environ 400 Mo par exécution : au-delà d'une semaine, le quota de stockage des artefacts sature.
+          # Les versions publiées gardent leur fichier dans la page Releases.
+          retention-days: 7
 
   offline-install:
     name: installation sans réseau (${{ matrix.image }})

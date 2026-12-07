@@ -3,13 +3,14 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
 import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type Status, type Statuses } from "../api";
+import { t } from "../i18n";
 
 const MAX_LOGO = 300 * 1024;
 const STATUS_ORDER: Status[] = ["a_faire", "en_cours", "termine", "bloque"];
 
 /** Carte de départ en texte : une phase par ligne, ses tâches dessous précédées de « - », « * » à la fin = point clé. */
 export function treeToText(tree: KindDef["tree"]): string {
-  return tree.map((p) => [p.title, ...p.tasks.map((t) => `- ${t.title}${t.key_point ? " *" : ""}`)].join("\n")).join("\n");
+  return tree.map((p) => [p.title, ...p.tasks.map((k) => `- ${k.title}${k.key_point ? " *" : ""}`)].join("\n")).join("\n");
 }
 
 export function textToTree(text: string): KindDef["tree"] {
@@ -22,7 +23,7 @@ export function textToTree(text: string): KindDef["tree"] {
       const key = title.endsWith("*");
       if (key) title = title.slice(0, -1).trim();
       if (!title) continue;
-      if (!tree.length) tree.push({ title: "Phase", tasks: [] });
+      if (!tree.length) tree.push({ title: t("Phase"), tasks: [] });
       tree[tree.length - 1].tasks.push({ title, key_point: key });
     } else tree.push({ title: line, tasks: [] });
   }
@@ -43,8 +44,8 @@ function Section({ title, custom, onReset, children }: {
       <div className="row between">
         <h2>{title}</h2>
         {custom && (
-          <button className="btn ghost small" onClick={() => { if (confirm(`Revenir aux réglages d'origine pour « ${title} » ?`)) onReset(); }}>
-            Revenir à l'origine
+          <button className="btn ghost small" onClick={() => { if (confirm(t("Revenir aux réglages d'origine pour « {title} » ?", { title }))) onReset(); }}>
+            {t("Revenir à l'origine")}
           </button>
         )}
       </div>
@@ -60,25 +61,25 @@ function BrandingForm({ value, save }: { value: Branding; save: (b: Branding) =>
   function readLogo(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (f.size > MAX_LOGO) { setErr("Logo trop lourd : 300 Ko au plus."); return; }
+    if (f.size > MAX_LOGO) { setErr(t("Logo trop lourd : 300 Ko au plus.")); return; }
     const r = new FileReader();
     r.onload = () => { setErr(""); setB({ ...b, logo: String(r.result) }); };
     r.readAsDataURL(f);
   }
   return (
     <>
-      <label>Nom de l'application<input value={b.app_name} maxLength={60} onChange={(e) => setB({ ...b, app_name: e.target.value })} /></label>
-      <label>Logo (PNG, JPEG, WebP ou SVG, 300 Ko au plus)
+      <label>{t("Nom de l'application")}<input value={b.app_name} maxLength={60} onChange={(e) => setB({ ...b, app_name: e.target.value })} /></label>
+      <label>{t("Logo (PNG, JPEG, WebP ou SVG, 300 Ko au plus)")}
         <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={readLogo} />
       </label>
       {b.logo && (
         <div className="row">
-          <img className="logo big" src={b.logo} alt="Aperçu du logo" />
-          <button className="linkish" onClick={() => setB({ ...b, logo: null })}>Retirer le logo</button>
+          <img className="logo big" src={b.logo} alt={t("Aperçu du logo")} />
+          <button className="linkish" onClick={() => setB({ ...b, logo: null })}>{t("Retirer le logo")}</button>
         </div>
       )}
       {err && <p className="err">{err}</p>}
-      <div className="row"><button className="btn" disabled={!b.app_name.trim()} onClick={() => save({ ...b, app_name: b.app_name.trim() })}>Enregistrer</button></div>
+      <div className="row"><button className="btn" disabled={!b.app_name.trim()} onClick={() => save({ ...b, app_name: b.app_name.trim() })}>{t("Enregistrer")}</button></div>
     </>
   );
 }
@@ -88,16 +89,20 @@ function StatusForm({ value, save }: { value: Statuses; save: (s: Statuses) => v
   useEffect(() => setS(value), [value]);
   return (
     <>
-      <p className="note">Les quatre états restent les mêmes pour le suivi ; vous choisissez leur nom et leur couleur.</p>
+      <p className="note">{t("Les quatre états restent les mêmes pour le suivi ; vous choisissez leur nom et leur couleur.")}</p>
+      <p className="note">{t("Le nom anglais est facultatif : laissé vide, le nom français s'affiche aussi en anglais.")}</p>
       {STATUS_ORDER.map((k) => (
         <div key={k} className="row">
-          <input type="color" aria-label={`Couleur de ${s[k].label}`} value={s[k].color}
+          <input type="color" aria-label={t("Couleur de {name}", { name: s[k].label })} value={s[k].color}
             onChange={(e) => setS({ ...s, [k]: { ...s[k], color: e.target.value } })} />
-          <input aria-label={`Nom de l'état ${k}`} value={s[k].label} maxLength={40}
+          <input aria-label={t("Nom de l'état {key}", { key: k })} value={s[k].label} maxLength={40}
             onChange={(e) => setS({ ...s, [k]: { ...s[k], label: e.target.value } })} />
+          <input aria-label={t("Nom anglais de l'état {key}", { key: k })} placeholder={t("En anglais (facultatif)")} lang="en"
+            value={s[k].label_en ?? ""} maxLength={40}
+            onChange={(e) => setS({ ...s, [k]: { ...s[k], label_en: e.target.value || null } })} />
         </div>
       ))}
-      <div className="row"><button className="btn" disabled={STATUS_ORDER.some((k) => !s[k].label.trim())} onClick={() => save(s)}>Enregistrer</button></div>
+      <div className="row"><button className="btn" disabled={STATUS_ORDER.some((k) => !s[k].label.trim())} onClick={() => save(s)}>{t("Enregistrer")}</button></div>
     </>
   );
 }
@@ -106,21 +111,24 @@ function KindsForm({ value, save }: { value: KindDef[]; save: (k: KindDef[]) => 
   const [items, setItems] = useState(value);
   const [sel, setSel] = useState(0);
   const [text, setText] = useState("");
+  const [textEn, setTextEn] = useState("");
   useEffect(() => { setItems(value); setSel((i) => Math.min(i, value.length - 1)); }, [value]);
   const cur = items[sel];
-  useEffect(() => { if (cur) setText(treeToText(cur.tree)); }, [sel, cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (cur) { setText(treeToText(cur.tree)); setTextEn(treeToText(cur.tree_en ?? [])); }
+  }, [sel, cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (patch: Partial<KindDef>) => setItems(items.map((k, i) => (i === sel ? { ...k, ...patch } : k)));
   function addKind() {
     let n = 1;
     while (items.some((k) => k.key === `type-${n}`)) n++;
-    const next = [...items, { key: `type-${n}`, label: "Nouveau type", tree: [{ title: "Cadrage", tasks: [] }] }];
+    const next = [...items, { key: `type-${n}`, label: t("Nouveau type"), tree: [{ title: t("Cadrage"), tasks: [] }] }];
     setItems(next);
     setSel(next.length - 1);
   }
   function removeKind() {
     if (items.length <= 1) return;
-    if (!confirm(`Supprimer le type « ${cur.label} » ? Les interventions déjà créées avec ce type sont gardées.`)) return;
+    if (!confirm(t("Supprimer le type « {label} » ? Les interventions déjà créées avec ce type sont gardées.", { label: cur.label }))) return;
     setItems(items.filter((_, i) => i !== sel));
     setSel(0);
   }
@@ -131,24 +139,32 @@ function KindsForm({ value, save }: { value: KindDef[]; save: (k: KindDef[]) => 
         {items.map((k, i) => (
           <li key={k.key + i}><button className={i === sel ? "on" : ""} onClick={() => setSel(i)}>{k.label}</button></li>
         ))}
-        <li><button className="linkish" onClick={addKind}>+ Ajouter un type</button></li>
+        <li><button className="linkish" onClick={addKind}>{t("+ Ajouter un type")}</button></li>
       </ul>
       {cur && (
         <div className="stackv">
-          <label>Nom<input value={cur.label} maxLength={80} onChange={(e) => update({ label: e.target.value })} /></label>
+          <label>{t("Nom")}<input value={cur.label} maxLength={80} onChange={(e) => update({ label: e.target.value })} /></label>
+          <label>{t("Nom en anglais (facultatif)")}
+            <input lang="en" value={cur.label_en ?? ""} maxLength={80} onChange={(e) => update({ label_en: e.target.value || null })} />
+          </label>
           {isNew && (
-            <label>Code (lettres minuscules, chiffres, tirets)
+            <label>{t("Code (lettres minuscules, chiffres, tirets)")}
               <input value={cur.key} maxLength={32} pattern="[a-z0-9_\-]{2,32}" onChange={(e) => update({ key: e.target.value.toLowerCase() })} />
             </label>
           )}
-          <label>Carte de départ
+          <label>{t("Carte de départ")}
             <textarea rows={14} spellCheck={false} value={text}
               onChange={(e) => { setText(e.target.value); update({ tree: textToTree(e.target.value) }); }} />
           </label>
-          <p className="note">Une phase par ligne, ses tâches en dessous précédées de « - ». Ajoutez « * » en fin de ligne pour un point clé.</p>
+          <p className="note">{t("Une phase par ligne, ses tâches en dessous précédées de « - ». Ajoutez « * » en fin de ligne pour un point clé.")}</p>
+          <label>{t("Carte de départ en anglais (facultatif)")}
+            <textarea rows={8} spellCheck={false} lang="en" value={textEn}
+              onChange={(e) => { setTextEn(e.target.value); update({ tree_en: textToTree(e.target.value) }); }} />
+          </label>
+          <p className="note">{t("Proposée à qui utilise l'application en anglais. Laissée vide, la carte française sert dans les deux langues.")}</p>
           <div className="row">
-            <button className="btn" onClick={() => save(items)}>Enregistrer les types</button>
-            <button className="btn danger" disabled={items.length <= 1} onClick={removeKind}>Supprimer ce type</button>
+            <button className="btn" onClick={() => save(items)}>{t("Enregistrer les types")}</button>
+            <button className="btn danger" disabled={items.length <= 1} onClick={removeKind}>{t("Supprimer ce type")}</button>
           </div>
         </div>
       )}
@@ -164,23 +180,27 @@ const textToItems = (text: string): ChecklistTemplate["items"] =>
     return { label: blocking ? l.slice(0, -1).trim() : l, is_blocking: blocking };
   }).filter((i) => i.label);
 
-function ChecklistsForm({ value, save }: { value: ChecklistTemplate[]; save: (t: ChecklistTemplate[]) => void }) {
+function ChecklistsForm({ value, save }: { value: ChecklistTemplate[]; save: (c: ChecklistTemplate[]) => void }) {
   const [items, setItems] = useState(value);
   const [sel, setSel] = useState(0);
   const [text, setText] = useState("");
+  const [textEn, setTextEn] = useState("");
   useEffect(() => { setItems(value); setSel((i) => Math.max(0, Math.min(i, value.length - 1))); }, [value]);
   const cur = items[sel];
-  useEffect(() => { setText(cur ? itemsToText(cur.items) : ""); }, [sel, cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setText(cur ? itemsToText(cur.items) : "");
+    setTextEn(cur ? itemsToText(cur.items_en ?? []) : "");
+  }, [sel, cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = (patch: Partial<ChecklistTemplate>) => setItems(items.map((k, i) => (i === sel ? { ...k, ...patch } : k)));
   function addOne() {
     let n = 1;
     while (items.some((k) => k.key === `modele-${n}`)) n++;
-    const next = [...items, { key: `modele-${n}`, label: "Nouveau modèle", items: [] }];
+    const next = [...items, { key: `modele-${n}`, label: t("Nouveau modèle"), items: [] }];
     setItems(next);
     setSel(next.length - 1);
   }
   function removeOne() {
-    if (!confirm(`Supprimer le modèle « ${cur.label} » ? Les check-lists déjà créées à partir de lui sont gardées.`)) return;
+    if (!confirm(t("Supprimer le modèle « {label} » ? Les check-lists déjà créées à partir de lui sont gardées.", { label: cur.label }))) return;
     setItems(items.filter((_, i) => i !== sel));
     setSel(0);
   }
@@ -190,25 +210,32 @@ function ChecklistsForm({ value, save }: { value: ChecklistTemplate[]; save: (t:
         {items.map((k, i) => (
           <li key={k.key + i}><button className={i === sel ? "on" : ""} onClick={() => setSel(i)}>{k.label} <span className="note">({k.items.length})</span></button></li>
         ))}
-        <li><button className="linkish" onClick={addOne}>+ Ajouter un modèle</button></li>
+        <li><button className="linkish" onClick={addOne}>{t("+ Ajouter un modèle")}</button></li>
       </ul>
       {cur ? (
         <div className="stackv">
-          <label>Nom du modèle<input value={cur.label} maxLength={80} onChange={(e) => update({ label: e.target.value })} /></label>
-          <label>Éléments
+          <label>{t("Nom du modèle")}<input value={cur.label} maxLength={80} onChange={(e) => update({ label: e.target.value })} /></label>
+          <label>{t("Nom en anglais (facultatif)")}
+            <input lang="en" value={cur.label_en ?? ""} maxLength={80} onChange={(e) => update({ label_en: e.target.value || null })} />
+          </label>
+          <label>{t("Éléments")}
             <textarea rows={10} spellCheck={false} value={text}
               onChange={(e) => { setText(e.target.value); update({ items: textToItems(e.target.value) }); }} />
           </label>
-          <p className="note">Un élément par ligne. Ajoutez « ! » en fin de ligne pour un élément bloquant.</p>
+          <p className="note">{t("Un élément par ligne. Ajoutez « ! » en fin de ligne pour un élément bloquant.")}</p>
+          <label>{t("Éléments en anglais (facultatif)")}
+            <textarea rows={6} spellCheck={false} lang="en" value={textEn}
+              onChange={(e) => { setTextEn(e.target.value); update({ items_en: textToItems(e.target.value) }); }} />
+          </label>
           <div className="row">
-            <button className="btn" onClick={() => save(items)}>Enregistrer les modèles</button>
-            <button className="btn danger" onClick={removeOne}>Supprimer ce modèle</button>
+            <button className="btn" onClick={() => save(items)}>{t("Enregistrer les modèles")}</button>
+            <button className="btn danger" onClick={removeOne}>{t("Supprimer ce modèle")}</button>
           </div>
         </div>
       ) : (
         <div className="stackv">
-          <p className="note">Aucun modèle.</p>
-          <div className="row"><button className="btn" onClick={() => save(items)}>Enregistrer</button></div>
+          <p className="note">{t("Aucun modèle.")}</p>
+          <div className="row"><button className="btn" onClick={() => save(items)}>{t("Enregistrer")}</button></div>
         </div>
       )}
     </div>
@@ -223,33 +250,33 @@ export function Customize() {
     qc.setQueryData(["admin-settings"], s);
     setSiteTheme(s.theme, s.statuses);
     qc.invalidateQueries({ queryKey: ["settings"] });
-    setMsg({ ok: true, text: "Enregistré. La personnalisation s'applique à tous les utilisateurs." });
+    setMsg({ ok: true, text: t("Enregistré. La personnalisation s'applique à tous les utilisateurs.") });
   };
   const onError = (e: Error) => setMsg({ ok: false, text: problemsOf(e) });
   const save = useMutation({ mutationFn: api.saveSettings, onSuccess: done, onError });
   const reset = useMutation({ mutationFn: api.resetSettings, onSuccess: done, onError });
 
-  if (q.isPending) return <p>Chargement…</p>;
+  if (q.isPending) return <p>{t("Chargement…")}</p>;
   if (q.error) return <p className="err">{q.error.message}</p>;
   const s = q.data;
   const custom = (k: string) => s.customized.includes(k);
   return (
     <div className="stackv narrow wide">
       {msg && <p role="status" className={msg.ok ? "ok" : "err"}>{msg.text}</p>}
-      <Section title="Identité" custom={custom("branding")} onReset={() => reset.mutate("branding")}>
+      <Section title={t("Identité")} custom={custom("branding")} onReset={() => reset.mutate("branding")}>
         <BrandingForm value={s.branding} save={(branding) => save.mutate({ branding })} />
       </Section>
-      <Section title="Thème et apparence" custom={custom("theme")} onReset={() => reset.mutate("theme")}>
-        <p className="note">Palette, couleur principale, arrondis, densité et polices, pour les modes clair et sombre. L'aperçu se met à jour à chaque réglage.</p>
+      <Section title={t("Thème et apparence")} custom={custom("theme")} onReset={() => reset.mutate("theme")}>
+        <p className="note">{t("Palette, couleur principale, arrondis, densité et polices, pour les modes clair et sombre. L'aperçu se met à jour à chaque réglage.")}</p>
         <ThemeEditor value={s.theme} statuses={s.statuses} busy={save.isPending} save={(theme) => save.mutate({ theme })} />
       </Section>
-      <Section title="États des tâches" custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
+      <Section title={t("États des tâches")} custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />
       </Section>
-      <Section title="Modèles de check-lists" custom={custom("checklists")} onReset={() => reset.mutate("checklists")}>
+      <Section title={t("Modèles de check-lists")} custom={custom("checklists")} onReset={() => reset.mutate("checklists")}>
         <ChecklistsForm value={s.checklists.items} save={(items) => save.mutate({ checklists: { items } })} />
       </Section>
-      <Section title="Types d'intervention et cartes de départ" custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
+      <Section title={t("Types d'intervention et cartes de départ")} custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
         <KindsForm value={s.kinds.items} save={(items) => save.mutate({ kinds: { items } })} />
       </Section>
     </div>

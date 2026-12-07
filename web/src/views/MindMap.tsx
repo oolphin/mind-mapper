@@ -8,6 +8,7 @@ import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABE
 import { initials } from "../components/ModeSwitch";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
+import { t } from "../i18n";
 
 const W = 220, H = 56, GX = 60, GY = 18;
 const PERSON = "application/x-mind-mapper-person";
@@ -96,16 +97,16 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
       <Handle type="target" position={Position.Left} isConnectable={canEdit} />
       <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />{node.title}</div>
       <div className="m">
-        {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${pct} %` : STATUS_LABEL[node.status]}
-        {waiting.length > 0 && <span className="wait-tag" title={`Attend : ${waiting.join(", ")}`}> · ⏳ attend {waiting.length}</span>}
+        {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${t("{pct} %", { pct })}` : STATUS_LABEL[node.status]}
+        {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
       </div>
       {who.length > 0 && (
         <div className="whos">
           {who.map((p) => (
-            <span key={p.id} className={`who${p.lead ? " lead" : ""}`} title={p.lead ? `${p.name} (responsable)` : p.name}>
+            <span key={p.id} className={`who${p.lead ? " lead" : ""}`} title={p.lead ? t("{name} (responsable)", { name: p.name }) : p.name}>
               {p.lead && "★ "}{p.name}
               {canEdit && (
-                <button className="nodrag x" aria-label={`Retirer ${p.name}`}
+                <button className="nodrag x" aria-label={t("Retirer {name}", { name: p.name })}
                   onClick={(e) => { e.stopPropagation(); onUnassign(node.id, p.id); }}>×</button>
               )}
             </span>
@@ -131,8 +132,8 @@ function descendantsOf(id: string, all: PlanNode[]): Set<string> {
 }
 
 const errorText = (e: Error) =>
-  e instanceof ApiError && e.status === 403 ? "Votre rôle ne permet pas de modifier la carte."
-    : e instanceof ApiError && e.status === 409 ? "La carte a été modifiée entre-temps, elle est rechargée." : e.message;
+  e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas de modifier la carte.")
+    : e instanceof ApiError && e.status === 409 ? t("La carte a été modifiée entre-temps, elle est rechargée.") : e.message;
 
 function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const qc = useQueryClient();
@@ -183,7 +184,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   });
   const removeDep = useMutation({ mutationFn: (d: Dependency) => api.removeDependency(projectId, d), onSuccess: reload, onError: fail });
   const addPhase = useMutation({
-    mutationFn: () => api.addNode(projectId, { parent_id: null, kind: "phase", title: "Nouvelle phase" }),
+    mutationFn: () => api.addNode(projectId, { parent_id: null, kind: "phase", title: t("Nouvelle phase") }),
     onSuccess: (n) => { reload(); setSelected(n.id); },
   });
 
@@ -211,7 +212,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       ...depList.map((d) => ({
         id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id,
         className: "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
-        label: "avant", labelBgPadding: [4, 2] as [number, number],
+        label: t("avant"), labelBgPadding: [4, 2] as [number, number],
       })),
     ];
     return { nodes, edges };
@@ -245,8 +246,8 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
     setHoverTarget(null);
     const target = moved.length <= 1 ? targetUnder(dragged) : null;
     if (target) {
-      const t = byId.get(target), n = byId.get(dragged.id);
-      if (n && t && n.parent_id !== target) {
+      const tg = byId.get(target), n = byId.get(dragged.id);
+      if (n && tg && n.parent_id !== target) {
         move.mutate({ id: n.id, parent: target });
         return;
       }
@@ -263,21 +264,21 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
 
   function onEdgeClick(_: unknown, edge: Edge) {
     if (!canEdit) return;
-    const s = byId.get(edge.source), t = byId.get(edge.target);
-    if (!s || !t) return;
+    const s = byId.get(edge.source), tg = byId.get(edge.target);
+    if (!s || !tg) return;
     if (edge.id.startsWith("d:")) {
-      if (confirm(`Supprimer la dépendance « ${s.title} » avant « ${t.title} » ?`)) {
-        removeDep.mutate({ node_id: t.id, depends_on_id: s.id });
+      if (confirm(t("Supprimer la dépendance « {a} » avant « {b} » ?", { a: s.title, b: tg.title }))) {
+        removeDep.mutate({ node_id: tg.id, depends_on_id: s.id });
       }
-    } else if (confirm(`Détacher « ${t.title} » de « ${s.title} » ? Elle passe à la racine de la carte, avec ses sous-tâches.`)) {
-      move.mutate({ id: t.id, parent: null });
+    } else if (confirm(t("Détacher « {a} » de « {b} » ? Elle passe à la racine de la carte, avec ses sous-tâches.", { a: tg.title, b: s.title }))) {
+      move.mutate({ id: tg.id, parent: null });
     }
   }
 
   const people = (directory.data ?? []).filter((p) => p.display_name !== "Compte supprimé");
 
-  if (isPending) return <p>Chargement de la carte…</p>;
-  if (error) return <p className="err">Impossible de charger la carte : {error.message}</p>;
+  if (isPending) return <p>{t("Chargement de la carte…")}</p>;
+  if (error) return <p className="err">{t("Impossible de charger la carte : {error}", { error: error.message })}</p>;
 
   const current = data.find((n) => n.id === selected) ?? null;
   const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
@@ -286,26 +287,26 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       <div className="card map">
         {canEdit && data.length > 0 && (
           <div className="maptools">
-            <span className="note">Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.</span>
-            <div className="pills" aria-label="Personnes à glisser sur une tâche">
+            <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>
+            <div className="pills" aria-label={t("Personnes à glisser sur une tâche")}>
               {people.map((p) => (
-                <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={`Glisser sur une tâche pour l'affecter à ${p.display_name}`}
+                <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={t("Glisser sur une tâche pour l'affecter à {name}", { name: p.display_name })}
                   onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
                   {p.display_name}
                 </span>
               ))}
             </div>
             <button className="btn ghost small" disabled={resetPos.isPending}
-              onClick={() => { if (confirm("Replacer toutes les tuiles automatiquement ?")) resetPos.mutate(); }}>
-              Réorganiser
+              onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
+              {t("Réorganiser")}
             </button>
           </div>
         )}
-        {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>OK</button></p>}
+        {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {data.length === 0 ? (
           <div className="empty">
-            <p>La carte est vide. Commencez par une première phase.</p>
-            {canEdit && <button className="btn" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}
+            <p>{t("La carte est vide. Commencez par une première phase.")}</p>
+            {canEdit && <button className="btn" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}
           </div>
         ) : (
           <ReactFlow<Card>
@@ -320,22 +321,22 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
           </ReactFlow>
         )}
         {link?.s && link.t && (
-          <div className="linkdlg card stackv" role="dialog" aria-label="Type de lien">
-            <strong>Relier « {link.s.title} » à « {link.t.title} »</strong>
+          <div className="linkdlg card stackv" role="dialog" aria-label={t("Type de lien")}>
+            <strong>{t("Relier « {a} » à « {b} »", { a: link.s.title, b: link.t.title })}</strong>
             <button className="btn" onClick={() => { move.mutate({ id: link.t!.id, parent: link.s!.id }); setPendingLink(null); }}>
-              Rattacher : « {link.t.title} » devient une sous-tâche
+              {t("Rattacher : « {title} » devient une sous-tâche", { title: link.t.title })}
             </button>
             <button className="btn ghost" onClick={() => { addDep.mutate({ node_id: link.t!.id, depends_on_id: link.s!.id }); setPendingLink(null); }}>
-              Dépendance : « {link.s.title} » doit être finie avant
+              {t("Dépendance : « {title} » doit être finie avant", { title: link.s.title })}
             </button>
-            <button className="link" onClick={() => setPendingLink(null)}>Annuler</button>
+            <button className="link" onClick={() => setPendingLink(null)}>{t("Annuler")}</button>
           </div>
         )}
       </div>
     } panel={
       current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} />
-        : <aside className="card panel"><p>Sélectionnez un nœud pour voir son détail et sa check-list.</p>
-          {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>Ajouter une phase</button>}</aside>
+        : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
+          {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
     } />
   );
 }

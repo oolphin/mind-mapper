@@ -11,7 +11,7 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
   const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [message, setMessage] = useState("");
   const onError = (e: Error) =>
-    setMessage(e instanceof ApiError && e.status === 403 ? "Seul un chef de projet peut gérer les membres." : e.message);
+    setMessage(e instanceof ApiError && e.status === 403 ? t("Seul un chef de projet peut gérer les membres.") : e.message);
   const set = useMutation({
     mutationFn: ({ id, role }: { id: string; role: ProjectRole }) => api.setMember(projectId, id, role),
     onSuccess: (rows) => { qc.setQueryData(key, rows); setMessage(""); }, onError,
@@ -25,12 +25,12 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
     mutationFn: (code: string) => api.deleteProject(projectId, code),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["projects"] }); onDeleted(); },
     onError: (e: Error) =>
-      setMessage(e instanceof ApiError && e.status === 403 ? "Seul un chef de projet peut supprimer l'intervention."
+      setMessage(e instanceof ApiError && e.status === 403 ? t("Seul un chef de projet peut supprimer l'intervention.")
         : e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
   function confirmDrop() {
     const code = window.prompt(
-      `Supprimer définitivement « ${project.title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code ${project.code} pour confirmer :`,
+      t("Supprimer définitivement « {title} » avec sa carte, ses membres, son adressage et ses livrables ?\n\nSaisissez le code {code} pour confirmer :", { title: project.title, code: project.code }),
     );
     if (code !== null) drop.mutate(code.trim());
   }
@@ -59,7 +59,7 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
               <tr key={m.user_id}>
                 <td>{m.display_name}</td><td className="mono">{m.email ?? "—"}</td>
                 <td>
-                  <select aria-label={`Rôle de ${m.display_name}`} value={m.role}
+                  <select aria-label={t("Rôle de {name}", { name: m.display_name })} value={m.role}
                     onChange={(e) => set.mutate({ id: m.user_id, role: e.target.value as ProjectRole })}>
                     {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </select>
@@ -72,13 +72,13 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
       </div>
       <form className="card addform" onSubmit={add}>
         <strong>{t("Ajouter un membre")}</strong>
-        <label>Compte
+        <label>{t("Compte")}
           <select name="user" defaultValue="">
             <option value="" disabled>{t("Choisir…")}</option>
             {candidates.map((p) => <option key={p.id} value={p.id}>{p.display_name} · {p.email}</option>)}
           </select>
         </label>
-        <label>Rôle
+        <label>{t("Rôle")}
           <select name="role" defaultValue="technicien">
             {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>

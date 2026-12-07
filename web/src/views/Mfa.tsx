@@ -11,7 +11,7 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Échec"); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : t("Échec")); } finally { setBusy(false); }
   }
 
   function start(e: FormEvent<HTMLFormElement>) {
@@ -56,8 +56,7 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
       <form className="login card" onSubmit={confirm}>
         <h2>{t("Double authentification")}</h2>
         <p className="note">
-          Scannez ce code avec votre application (FreeOTP, Aegis, Google Authenticator, KeePassXC…),
-          puis saisissez le code à six chiffres qu'elle affiche.
+          {t("Scannez ce code avec votre application (FreeOTP, Aegis, Google Authenticator, KeePassXC…), puis saisissez le code à six chiffres qu'elle affiche.")}
         </p>
         <img src={setup.qr} alt={t("QR code à scanner avec l'application d'authentification")} width={220} height={220} />
         <details>
@@ -79,8 +78,8 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
       <h2>{t("Double authentification")}</h2>
       <p className={me.is_admin ? "err" : "note"}>
         {me.is_admin
-          ? "Votre compte administrateur n'est protégé que par un mot de passe. Activez la double authentification."
-          : "Ajoutez un code à usage unique à votre mot de passe : un mot de passe volé ne suffira plus."}
+          ? t("Votre compte administrateur n'est protégé que par un mot de passe. Activez la double authentification.")
+          : t("Ajoutez un code à usage unique à votre mot de passe : un mot de passe volé ne suffira plus.")}
       </p>
       <label>{t("Mot de passe actuel")}<input name="password" type="password" autoComplete="current-password" required /></label>
       {error && <p className="err" role="alert">{error}</p>}

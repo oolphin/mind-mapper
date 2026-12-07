@@ -41,6 +41,8 @@ export interface Me {
   theme_mode: ModePref | null; lang: Lang | null;
   /** Déplacement sur la carte choisi par l'utilisateur ; null : réglage de l'installation. */
   drag_mode?: DragMode | null;
+  /** local, ou radius pour un compte du domaine (mot de passe géré dans l'annuaire). */
+  auth_source?: "local" | "radius";
 }
 /** bloc : la tâche emporte ses sous-tâches ; tuile : seule la tuile saisie bouge. */
 export type DragMode = "bloc" | "tuile";
@@ -131,6 +133,7 @@ export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
 export interface Account {
   id: string; email: string | null; display_name: string; has_login: boolean; is_admin: boolean; is_active: boolean;
   must_change_password: boolean; locked_until: string | null; last_login_at: string | null; mfa_enabled: boolean;
+  auth_source?: "local" | "radius";
 }
 export interface Member { user_id: string; email: string | null; display_name: string; role: ProjectRole }
 export interface Person { id: string; email: string | null; display_name: string; has_login: boolean }
@@ -294,6 +297,32 @@ export interface NotifySettings {
   available?: { email: boolean; teams: boolean; webhook: boolean; allow_private: boolean };
 }
 export interface NotifyTestResult { channel: "app" | "email" | "teams" | "webhook"; ok: boolean; error: string | null }
+export type RadiusMethod = "pap" | "chap" | "mschap" | "mschapv2" | "eap-md5" | "eap-mschapv2";
+export interface RadiusGroupRule { value: string; admin: boolean }
+interface RadiusCommon {
+  enabled: boolean; method: RadiusMethod; timeout: number; retries: number; nas_identifier: string; nas_ip: string;
+  require_message_authenticator: boolean; domains: string[]; user_format: "as_typed" | "strip" | "netbios"; netbios: string;
+  auto_create: boolean; default_admin: boolean; group_attribute: "class" | "filter_id"; group_rules: RadiusGroupRule[];
+  required_groups: string[]; require_app_totp: boolean;
+}
+export interface RadiusConfig extends RadiusCommon {
+  servers: { host: string; port: number; label: string; has_secret: boolean }[];
+  radius_accounts: number; can_store_secret: boolean; local_admins: number;
+}
+export interface RadiusConfigIn extends RadiusCommon {
+  /** secret absent : celui déjà enregistré pour ce serveur est gardé. */
+  servers: { host: string; port: number; label: string; secret?: string }[];
+}
+export interface RadiusTestIn {
+  host?: string | null; port?: number; secret?: string | null; method?: RadiusMethod | null; timeout?: number | null;
+  username: string; password: string; state?: string | null; server_index?: number;
+}
+export interface RadiusTestResult {
+  outcome: "accept" | "reject" | "challenge" | "timeout" | "error"; server: string; message: string; reply_messages: string[];
+  attributes: { name: string; value: string }[]; message_authenticator: "valid" | "absent" | "invalid";
+  server_proof: boolean | null; elapsed_ms: number; tried: string[]; state: string | null; server_index: number;
+  groups: string[]; would_be_allowed: boolean; would_be_admin: boolean | null; sent_username: string;
+}
 export interface NotifyAdmin {
   email: boolean; teams: boolean; webhook: boolean; allow_private: boolean; public_url: string;
   smtp: { host: string; port: number; security: "starttls" | "ssl" | "none"; username: string; sender: string; has_password?: boolean; password?: string | null };
@@ -379,8 +408,10 @@ export const api = {
   exportProject: downloadExport,
   importProject,
   analyseDocument,
-  async login(email: string, password: string, otp?: string) {
-    const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/login", { email, password, otp: otp || null });
+  async login(email: string, password: string, otp?: string, challenge?: string) {
+    const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/login", {
+      email, password, otp: otp || null, challenge: challenge || null,
+    });
     csrf = r.csrf_token;
     return r.user;
   },
@@ -416,7 +447,7 @@ export const api = {
   grantAccess: (id: string, email: string | null) =>
     call<{ user: Account; temporary_password: string }>("POST", `/admin/users/${id}/grant-access`, { email }),
   accounts: () => call<Account[]>("GET", "/admin/users"),
-  createAccount: (body: { email: string; display_name: string; is_admin: boolean }) =>
+  createAccount: (body: { email: string; display_name: string; is_admin: boolean; auth_source?: "local" | "radius" }) =>
     call<{ user: Account; temporary_password: string }>("POST", "/admin/users", body),
   updateAccount: (id: string, body: Partial<Pick<Account, "display_name" | "is_admin" | "is_active">>) =>
     call<Account>("PATCH", `/admin/users/${id}`, body),
@@ -453,6 +484,9 @@ export const api = {
   testNotify: () => call<NotifyTestResult[]>("POST", "/me/notification-settings/test"),
   notifyAdmin: () => call<NotifyAdmin>("GET", "/admin/notifications"),
   saveNotifyAdmin: (body: NotifyAdmin) => call<NotifyAdmin>("PUT", "/admin/notifications", body),
+  radiusAdmin: () => call<RadiusConfig>("GET", "/admin/radius"),
+  saveRadius: (body: RadiusConfigIn) => call<RadiusConfig>("PUT", "/admin/radius", body),
+  testRadius: (body: RadiusTestIn) => call<RadiusTestResult>("POST", "/admin/radius/test", body),
   testMail: (to: string) => call<NotifyTestResult>("POST", "/admin/notifications/test", { to }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
@@ -521,6 +555,8 @@ export interface PublicSettings {
   checklists: { key: string; label: string; count: number }[];
   trash_days: number; checks_enabled?: boolean;
   map?: MapMove;
+  /** Domaines dont les comptes se connectent par RADIUS ; null si RADIUS est coupé. */
+  radius_domains?: string[] | null;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -543,6 +579,8 @@ export const TRASH = { days: 30 };
 export const CHECKS = { enabled: true };
 /** Déplacement par défaut sur la carte, réglé par l'administrateur (mis à jour par applySettings). */
 export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
+/** Comptes du domaine : null si RADIUS est coupé, sinon les domaines routés (vide : tous). */
+export const RADIUS: { domains: string[] | null } = { domains: null };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -554,6 +592,7 @@ export function applySettings(s: PublicSettings) {
   TRASH.days = s.trash_days ?? 30;
   CHECKS.enabled = s.checks_enabled ?? true;
   Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
+  RADIUS.domains = s.radius_domains ?? null;
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

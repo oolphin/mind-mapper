@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { api, ApiError, BRAND } from "../api";
+import { api, ApiError, BRAND, RADIUS } from "../api";
 import { BrandMark, LangSwitch, ModeSwitch } from "../components/ModeSwitch";
 import { t } from "../i18n";
 
@@ -21,26 +21,67 @@ function PlanSketch() {
   );
 }
 
+/** Second facteur demandé par le serveur RADIUS (Access-Challenge) : code SMS, jeton OTP… */
+interface Challenge { token: string; prompt: string; email: string; otp: string }
+
+function loginError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429) return t("Trop de tentatives. Réessayez dans quelques minutes.");
+  if (err instanceof ApiError && err.status === 503) {
+    return t("Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.");
+  }
+  return t("Identifiants invalides.");
+}
+
+function challengeOf(err: unknown): { token: string; prompt: string } | null {
+  if (!(err instanceof ApiError) || err.status !== 401) return null;
+  const d = err.detail as { radius_challenge?: string; prompt?: string } | null;
+  return d && typeof d.radius_challenge === "string" ? { token: d.radius_challenge, prompt: d.prompt ?? "" } : null;
+}
+
 export function Login({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const email = String(f.get("email"));
+    const otp = String(f.get("otp") || "");
     setBusy(true);
     setError("");
     try {
-      await api.login(String(f.get("email")), String(f.get("password")), String(f.get("otp") || ""));
+      await api.login(email, String(f.get("password")), otp);
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 429
-        ? t("Trop de tentatives. Réessayez dans quelques minutes.")
-        : t("Identifiants invalides."));
+      const c = challengeOf(err);
+      if (c) setChallenge({ ...c, email, otp });
+      else setError(loginError(err));
     } finally {
       setBusy(false);
     }
   }
+
+  async function answer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!challenge) return;
+    const code = String(new FormData(e.currentTarget).get("code") ?? "");
+    setBusy(true);
+    setError("");
+    try {
+      await api.login(challenge.email, code, challenge.otp, challenge.token);
+      onDone();
+    } catch (err) {
+      // Le serveur peut enchaîner un nouveau défi (deux facteurs successifs)
+      const c = challengeOf(err);
+      if (c) setChallenge({ ...challenge, ...c });
+      else { setChallenge(null); setError(loginError(err)); }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const domains = RADIUS.domains;
 
   return (
     <div className="login-page">
@@ -53,11 +94,30 @@ export function Login({ onDone }: { onDone: () => void }) {
         <PlanSketch />
       </section>
       <section className="login-side">
+        {challenge ? (
+          <form className="login" onSubmit={answer}>
+            <h2>{t("Vérification demandée par votre domaine")}</h2>
+            <p className="lead">{challenge.prompt || t("Saisissez le code que le serveur d'authentification vous demande.")}</p>
+            <label>{t("Code")}
+              <input name="code" type="password" autoComplete="one-time-code" inputMode="numeric" required autoFocus maxLength={128} />
+            </label>
+            {error && <p className="err" role="alert">{error}</p>}
+            <button className="btn" disabled={busy}>{busy ? t("Vérification…") : t("Valider")}</button>
+            <button type="button" className="btn ghost" onClick={() => { setChallenge(null); setError(""); }}>{t("Recommencer")}</button>
+          </form>
+        ) : (
         <form className="login" onSubmit={submit}>
           {BRAND.logo && <img className="logo big" src={BRAND.logo} alt="" />}
           <h2>{t("Connexion")}</h2>
           <p className="lead">{t("Accédez aux interventions dont vous êtes membre.")}</p>
           <label>{t("Adresse e-mail")}<input name="email" type="email" autoComplete="username" required autoFocus /></label>
+          {domains && (
+            <p className="note small">
+              {domains.length
+                ? t("Compte du domaine ({domains}) : utilisez votre identifiant et votre mot de passe habituels.", { domains: domains.map((d) => `@${d}`).join(", ") })
+                : t("Les comptes du domaine se connectent avec leur identifiant et leur mot de passe habituels.")}
+            </p>
+          )}
           <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
           <label>{t("Code de vérification (si la double authentification est activée)")}
             <input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" placeholder={t("6 chiffres")} />
@@ -72,6 +132,7 @@ export function Login({ onDone }: { onDone: () => void }) {
             </span>
           </div>
         </form>
+        )}
       </section>
     </div>
   );

@@ -24,6 +24,15 @@ export function ChangePassword({ me, onDone }: { me: Me; onDone: () => void }) {
     }
   }
 
+  if (me.auth_source === "radius") {
+    return (
+      <section className="login card">
+        <h1>{t("Compte du domaine")}</h1>
+        <p className="note">{t("Vous vous connectez avec votre compte du domaine ({email}). Le mot de passe se change dans l'annuaire de l'entreprise, pas dans Mind Mapper.", { email: me.email })}</p>
+      </section>
+    );
+  }
+
   return (
     <form className="login card" onSubmit={submit}>
       <h1>{t("Nouveau mot de passe")}</h1>

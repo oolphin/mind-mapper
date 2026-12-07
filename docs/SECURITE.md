@@ -26,6 +26,10 @@ Le premier administrateur, celui que crée l'installation, n'a pas le choix : ju
 
 La carte Sécurité affiche en rouge la liste des administrateurs qui ne l'ont pas encore activée. Si quelqu'un perd son téléphone, un administrateur peut retirer la double authentification de son compte depuis l'onglet Comptes ; ses sessions sont fermées au passage.
 
+## Comptes du domaine (RADIUS)
+
+Les comptes du domaine passent par les mêmes protections que les comptes locaux : blocage après cinq échecs, blocage de l'adresse IP, journal. Un identifiant bloqué n'est pas transmis au serveur RADIUS, ce qui protège aussi les comptes AD contre un verrouillage provoqué depuis Mind Mapper. Chaque demande porte un Message-Authenticator et les réponses sans lui sont refusées par défaut (BlastRADIUS, CVE-2024-3596). Le secret partagé est chiffré dans la base avec `MM_SECRET_KEY`, rangée dans `/etc/mind-mapper/api.env`. Tout est expliqué dans [RADIUS.md](RADIUS.md).
+
 ## Sessions
 
 - Une session se ferme après 60 minutes sans activité, et au bout de 10 heures dans tous les cas.

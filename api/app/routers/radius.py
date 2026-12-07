@@ -120,7 +120,7 @@ async def put_config(
 ):
     current = await rs.load(db)
     servers: list[rs.ServerCfg] = []
-    for i, s in enumerate(body.servers):
+    for s in body.servers:
         if s.secret is not None:
             if not secretbox.available():
                 raise HTTPException(
@@ -128,8 +128,9 @@ async def put_config(
                 )
             enc = rs.encrypt_secret(s.secret)
         else:
-            old = current.servers[i] if i < len(current.servers) else None
-            enc = old.secret_enc if old and old.host == s.host else ""
+            # Retrouvé par adresse et port : déplacer un serveur dans la liste garde son secret
+            old = next((o for o in current.servers if o.host == s.host and o.port == s.port), None)
+            enc = old.secret_enc if old else ""
         servers.append(rs.ServerCfg(host=s.host, port=s.port, label=s.label, secret_enc=enc))
     if body.enabled and not any(s.secret_enc for s in servers):
         raise HTTPException(422, "Pour activer RADIUS, indiquez au moins un serveur avec son secret partagé")

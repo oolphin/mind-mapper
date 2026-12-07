@@ -252,6 +252,14 @@ class PlanNode(Timestamped, Base):
     status: Mapped[NodeStatus] = mapped_column(E(NodeStatus), default=NodeStatus.a_faire)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_key_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Planning : début au plus tôt (facultatif) et durée prévue en minutes (vide = valeur par défaut).
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_min: Mapped[int | None] = mapped_column(Integer)
+    # Retour arrière : ce qu'on fait pour revenir à l'état d'avant, et combien de temps ça prend.
+    rollback_plan: Mapped[str | None] = mapped_column(Text)
+    rollback_min: Mapped[int | None] = mapped_column(Integer)
+    # Une fois cette tâche commencée, on ne peut plus revenir en arrière.
+    is_no_return: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )

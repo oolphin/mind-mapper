@@ -123,12 +123,21 @@ class NodeIn(BaseModel):
     is_key_point: bool = False
 
 
+# Durées en minutes : jusqu'à 60 jours, largement assez pour une intervention.
+Minutes = Annotated[int, Field(ge=0, le=60 * 24 * 60)]
+
+
 class NodePatch(BaseModel):
     version: int
     title: str | None = Field(default=None, min_length=1, max_length=200)
     status: NodeStatus | None = None
     due_at: datetime | None = None
     is_key_point: bool | None = None
+    start_at: datetime | None = None
+    duration_min: Minutes | None = None
+    rollback_plan: str | None = Field(default=None, max_length=4000)
+    rollback_min: Minutes | None = None
+    is_no_return: bool | None = None
     team_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
 
@@ -143,6 +152,11 @@ class NodeOut(BaseModel):
     status: NodeStatus
     due_at: datetime | None
     is_key_point: bool
+    start_at: datetime | None = None
+    duration_min: int | None = None
+    rollback_plan: str | None = None
+    rollback_min: int | None = None
+    is_no_return: bool = False
     version: int
     x: float | None = None
     y: float | None = None

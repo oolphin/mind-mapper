@@ -25,6 +25,9 @@ class LoginIn(BaseModel):
     email: Email
     password: str = Field(min_length=1, max_length=256)
     otp: str | None = Field(default=None, pattern=r"^\d{6}$")
+    # Réponse à un second facteur demandé par le serveur RADIUS : le mot de passe contient
+    # alors le code saisi, et ce jeton reprend l'échange là où il s'était arrêté.
+    challenge: str | None = Field(default=None, max_length=2000)
 
 
 class Reauth(BaseModel):
@@ -58,6 +61,8 @@ class MeOut(BaseModel):
     lang: Literal["fr", "en"] | None = None
     # Déplacement d'une tâche sur la carte : avec ses sous-tâches (bloc) ou seule (tuile)
     drag_mode: Literal["bloc", "tuile"] | None = None
+    # local ou radius (compte du domaine : le mot de passe se gère dans l'annuaire)
+    auth_source: str = "local"
 
 
 class Preferences(BaseModel):
@@ -286,6 +291,8 @@ class UserCreate(BaseModel):
     email: Email
     display_name: str = Field(min_length=2, max_length=120)
     is_admin: bool = False
+    # radius : compte du domaine créé à l'avance (pas de mot de passe local)
+    auth_source: Literal["local", "radius"] = "local"
 
 
 class UserPatch(BaseModel):
@@ -306,6 +313,7 @@ class UserOut(BaseModel):
     locked_until: datetime | None
     last_login_at: datetime | None
     mfa_enabled: bool = False
+    auth_source: str = "local"
 
 
 class UserWithPassword(BaseModel):

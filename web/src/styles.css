@@ -721,6 +721,11 @@ ul.journal{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14p
 .tpl{border:1px solid var(--line);border-radius:var(--radius);padding:var(--s3);background:var(--raised)}
 .tpl-use{margin-top:var(--s3);padding-top:var(--s3);border-top:1px dashed var(--line)}
 
+/* Onglet RADIUS : un cadre par serveur, valeurs d'attributs longues coupées */
+.radius-server{border:1px solid var(--line);border-radius:var(--radius);padding:var(--s3);gap:var(--s2)}
+.radius-result{gap:var(--s2)}
+.radius-result th{text-align:left;font-weight:600;width:38%}
+td.wrap{white-space:normal;word-break:break-all}
 /* Statut changé depuis la tuile : la pastille et le libellé ouvrent un petit menu. */
 .node .stdot{border:0;padding:0;cursor:pointer;width:11px;height:11px;outline-offset:2px;transition:transform var(--fast) var(--ease),box-shadow var(--fast)}
 .node .stdot:hover,.node .stdot[aria-expanded=true]{transform:scale(1.35);box-shadow:0 0 0 3px color-mix(in srgb,var(--st) 30%,transparent)}

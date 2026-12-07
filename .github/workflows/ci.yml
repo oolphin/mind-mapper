@@ -22,8 +22,18 @@ jobs:
       - run: pip install -e ".[dev]"
       - name: Lint
         run: ruff check . && ruff format --check .
+      # Vrai FreeRADIUS : chaque méthode (PAP, CHAP, MS-CHAP, EAP…) est aussi essayée contre lui,
+      # pas seulement contre le faux serveur des tests.
+      - name: Serveur FreeRADIUS pour les tests d'interopérabilité
+        run: |
+          sudo apt-get install -y -q freeradius
+          printf 'jdupont Cleartext-Password := "Domaine-Passe-2026"\n\tReply-Message := "Bienvenue", Class := "mm-admins"\n' \
+            | sudo tee -a /etc/freeradius/3.0/mods-config/files/authorize
+          sudo systemctl restart freeradius
       - name: Tests
         run: pytest -q
+        env:
+          MM_TEST_FREERADIUS: "127.0.0.1:1812:testing123"
       - name: Analyse de sécurité du code (Bandit)
         run: bandit -q -r app
       - name: Vulnérabilités des dépendances

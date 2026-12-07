@@ -20,6 +20,7 @@ from ..deps import (
     session_cookie_name,
 )
 from ..models import User, UserSession
+from ..radius import settings as rsettings
 from ..schemas import LoginIn, LoginOut, MeOut, MfaCode, MfaSetupOut, PasswordChange, Reauth
 from ..security import expiry, hash_password, new_token, password_problems, totp_step, verify_password
 
@@ -65,6 +66,106 @@ async def _failed(db: AsyncSession, request: Request, email: str, user: User | N
         await audit.record(db, user_id=None, ip=ip, action="ip_blocked", object_type="login", after={"ip": ip})
 
 
+class RadiusUnavailable(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.",
+        )
+
+
+async def _radius_check(
+    db: AsyncSession, request: Request, body: LoginIn, email: str, user: User | None
+) -> tuple[User | None, bool, str]:
+    """Connexion d'un compte du domaine. Renvoie (compte, accepté, raison du refus pour le journal).
+
+    Un Access-Challenge (second facteur demandé par le serveur) part tout de suite au navigateur
+    sous forme de réponse 401 avec un jeton : ce n'est pas un échec. Un serveur muet donne une
+    503, sans compter d'échec : la personne n'y est pour rien.
+    """
+    cfg = await rsettings.load(db)
+    ip = client_ip(request)
+    if not cfg.enabled or not cfg.servers:
+        return user, False, "radius_disabled"
+    if user is not None and (not user.is_active or not user.has_login):
+        return user, False, "inactive"
+    state, idx = b"", 0
+    if body.challenge:
+        found = rsettings.read_challenge(body.challenge, email)
+        if found is None:
+            return user, False, "challenge_expired"
+        state, idx = found
+    result = await rsettings.authenticate(cfg, email, body.password, ip, state=state, server_index=idx)
+    if result.outcome == "challenge":
+        await audit.record(
+            db,
+            user_id=user.id if user else None,
+            ip=ip,
+            action="radius_challenge",
+            object_type="login",
+            after={"email": email, "server": result.server},
+        )
+        await db.commit()
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            {"radius_challenge": rsettings.challenge_token(email, result), "prompt": result.message[:300]},
+        )
+    if result.outcome in ("timeout", "error"):
+        await audit.record(
+            db,
+            user_id=user.id if user else None,
+            ip=ip,
+            action="radius_unreachable",
+            object_type="login",
+            after={"email": email, "error": result.message, "servers": result.tried},
+        )
+        await db.commit()
+        raise RadiusUnavailable()
+    if not result.ok:
+        return user, False, "radius_reject"
+    found_groups = rsettings.groups(cfg, result)
+    if not rsettings.allowed(cfg, found_groups):
+        return user, False, "radius_group"
+    if user is None:
+        if not cfg.auto_create:
+            return None, False, "radius_unknown"
+        user = User(
+            email=email,
+            display_name=email.split("@")[0][:120] or email,
+            auth_source="radius",
+            password_hash=None,
+            is_admin=cfg.default_admin,
+            must_enroll_mfa=cfg.require_app_totp,
+        )
+        db.add(user)
+        await db.flush()
+        await audit.record(
+            db,
+            user_id=user.id,
+            ip=ip,
+            action="user_create",
+            object_type="user",
+            object_id=user.id,
+            after={"email": email, "source": "radius", "is_admin": user.is_admin},
+        )
+    elif cfg.require_app_totp and not user.mfa_secret:
+        user.must_enroll_mfa = True
+    as_admin = rsettings.admin_from_groups(cfg, found_groups)
+    if as_admin is not None and as_admin != user.is_admin:
+        await audit.record(
+            db,
+            user_id=user.id,
+            ip=ip,
+            action="radius_role",
+            object_type="user",
+            object_id=user.id,
+            before={"is_admin": user.is_admin},
+            after={"is_admin": as_admin, "groups": found_groups[:10]},
+        )
+        user.is_admin = as_admin
+    return user, True, ""
+
+
 @router.post("/login", response_model=LoginOut)
 async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     cfg = get_settings()
@@ -73,7 +174,8 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     await bruteforce.prune(db)
 
     # Bloqué : on refuse sans même vérifier le mot de passe, avec la même réponse
-    # que le compte existe ou non.
+    # que le compte existe ou non. Pour un compte du domaine, la demande ne part donc pas
+    # vers RADIUS : un attaquant ne peut pas verrouiller le compte AD depuis l'application.
     wait = await bruteforce.wait(db, email, ip)
     if wait:
         await bruteforce.record(db, email, ip, "blocked")
@@ -82,7 +184,11 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
 
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     now = datetime.now(UTC)
-    ok = verify_password(body.password, user.password_hash if user else None)
+    radius = rsettings.routes_to_radius(await rsettings.load(db), email, user)
+    if radius:
+        user, ok, _reason = await _radius_check(db, request, body, email, user)
+    else:
+        ok = verify_password(body.password, user.password_hash if user else None)
     step = None
     if ok and user and user.mfa_secret:
         step = totp_step(user.mfa_secret, body.otp, user.mfa_last_step)
@@ -128,7 +234,15 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
             ip=ip,
         )
     )
-    await audit.record(db, user_id=user.id, ip=ip, action="login", object_type="user", object_id=user.id)
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=ip,
+        action="login",
+        object_type="user",
+        object_id=user.id,
+        after={"source": "radius"} if radius else None,
+    )
     await db.commit()
 
     response.set_cookie(
@@ -155,6 +269,22 @@ async def me(sess: UserSession = Depends(current_session), user: User = Depends(
     return LoginOut(user=MeOut.model_validate(user), csrf_token=sess.csrf_token)
 
 
+async def _radius_reauth(db: AsyncSession, request: Request, user: User, password: str) -> bool:
+    """Ressaisie du mot de passe d'un compte du domaine : vérifiée auprès du serveur RADIUS."""
+    cfg = await rsettings.load(db)
+    if not cfg.enabled:
+        return False
+    result = await rsettings.authenticate(cfg, user.email or "", password, client_ip(request))
+    if result.outcome in ("timeout", "error"):
+        raise RadiusUnavailable()
+    if result.outcome == "challenge":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Le serveur du domaine demande un second facteur : cette vérification n'est pas possible ici",
+        )
+    return result.ok and rsettings.allowed(cfg, rsettings.groups(cfg, result))
+
+
 async def reauthenticate(db: AsyncSession, request: Request, user: User, password: str, otp: str | None) -> None:
     """Vérifie de nouveau l'identité avant une action sensible (changement de mot de passe,
     TOTP, export de clé privée). Les échecs comptent comme des échecs de connexion : trop
@@ -164,7 +294,10 @@ async def reauthenticate(db: AsyncSession, request: Request, user: User, passwor
     wait = await bruteforce.wait(db, email, ip)
     if wait:
         raise too_many(wait)
-    ok = verify_password(password, user.password_hash)
+    if user.auth_source == "radius":
+        ok = await _radius_reauth(db, request, user, password)
+    else:
+        ok = verify_password(password, user.password_hash)
     step = None
     if ok and user.mfa_secret:
         step = totp_step(user.mfa_secret, otp, user.mfa_last_step)
@@ -189,6 +322,10 @@ async def change_password(
 ):
     """Changement par l'utilisateur lui-même. Obligatoire après un mot de passe provisoire."""
     user = await db.get(User, sess.user_id)
+    if user.auth_source == "radius":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Le mot de passe d'un compte du domaine se change dans l'annuaire, pas ici"
+        )
     email = bruteforce.normalize(user.email or "")
     wait = await bruteforce.wait(db, email, client_ip(request))
     if wait:

@@ -840,6 +840,9 @@ setenv MM_PUBLIC_PORT "$PORT"
 setenv MM_API_PORT "$API_PORT"
 setenv MM_PROXY "$PROXY"
 setenv MM_ALLOWED_ORIGINS "'[\"$PUBLIC_URL\"]'"
+# Clé qui chiffre les secrets gardés en base (secret partagé RADIUS). Créée une seule fois :
+# la changer rendrait illisibles les secrets déjà enregistrés.
+[[ -n $(saved MM_SECRET_KEY) ]] || setenv MM_SECRET_KEY "$(openssl rand -hex 32)"
 chown root:mindmapper "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 

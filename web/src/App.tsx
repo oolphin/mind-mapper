@@ -10,6 +10,7 @@ import { MODE_LABEL, type ModePref, setModePref } from "./theme";
 import { Customize } from "./views/Customize";
 import { DayJ } from "./views/DayJ";
 import { NotifyAdmin } from "./views/NotifyAdmin";
+import { RadiusAdmin } from "./views/RadiusAdmin";
 import { NotifySettings } from "./views/NotifySettings";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
@@ -28,7 +29,7 @@ import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "motdepasse";
+type Tab = "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -103,7 +104,7 @@ export function App() {
       ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
       ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
-      ["notifs", "Notifications", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
+      ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
     ];
     const out: Command[] = tabs.filter(([, , ok]) => ok).map(([id, label]) => ({
       id: `tab:${id}`, label: t(label), group: go, run: () => setTab(id),
@@ -210,6 +211,7 @@ export function App() {
           {me.data.is_admin && tabBtn("perso", "Personnalisation")}
           {me.data.is_admin && tabBtn("serveur", "Serveur")}
           {me.data.is_admin && tabBtn("notifs", "Notifications")}
+          {me.data.is_admin && tabBtn("radius", "RADIUS")}
         </nav>
       </header>
       <main key={tab}>
@@ -243,6 +245,7 @@ export function App() {
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
         {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
+        {tab === "radius" && me.data.is_admin && <RadiusAdmin />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />

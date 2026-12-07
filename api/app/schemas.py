@@ -52,6 +52,8 @@ class MeOut(BaseModel):
     is_admin: bool
     must_change_password: bool
     mfa_enabled: bool = False
+    # Double authentification obligatoire pas encore configurée (premier administrateur)
+    mfa_required: bool = False
     theme_mode: Literal["light", "dark", "system"] | None = None
     lang: Literal["fr", "en"] | None = None
 

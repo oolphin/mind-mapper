@@ -515,4 +515,12 @@ export const EN: Record<string, string> = {
   "En cours": "In progress",
   "Terminé": "Done",
   "Bloqué": "Blocked",
+  "Bienvenue, {name}": "Welcome, {name}",
+  "Deux réglages rapides pour protéger votre compte, puis l'application est à vous.": "Two quick settings to protect your account, then the app is all yours.",
+  "Un dernier réglage pour protéger votre compte, puis l'application est à vous.": "One last setting to protect your account, then the app is all yours.",
+  "Étapes de la première connexion": "First sign-in steps",
+  "Me déconnecter et terminer plus tard": "Sign out and finish later",
+  "Votre compte administrateur gère tout le serveur : en plus du mot de passe, un code à six chiffres affiché par une application de votre téléphone sera demandé à chaque connexion.": "Your administrator account controls the whole server: on top of your password, a six-digit code shown by an app on your phone will be asked at every sign-in.",
+  "Installez si besoin FreeOTP, Aegis, Google Authenticator ou KeePassXC, puis confirmez votre nouveau mot de passe pour afficher le QR code.": "Install FreeOTP, Aegis, Google Authenticator or KeePassXC if needed, then confirm your new password to show the QR code.",
+  "Afficher le QR code": "Show the QR code",
 };

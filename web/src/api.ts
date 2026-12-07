@@ -37,7 +37,7 @@ export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
 export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me {
-  id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean;
+  id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean; mfa_required: boolean;
   theme_mode: ModePref | null; lang: Lang | null;
 }
 /** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */

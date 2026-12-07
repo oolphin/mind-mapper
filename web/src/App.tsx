@@ -10,6 +10,7 @@ import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
 import { ChangePassword } from "./views/ChangePassword";
+import { FirstSteps } from "./views/FirstSteps";
 import { Login } from "./views/Login";
 import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
@@ -25,7 +26,7 @@ export function App() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.publicSettings, staleTime: 60_000 });
   useMemo(() => { if (settings.data) applySettings(settings.data); }, [settings.data]);
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  const ready = me.isSuccess && !me.data.must_change_password;
+  const ready = me.isSuccess && !me.data.must_change_password && !me.data.mfa_required;
   // Le mode choisi sur un autre poste prend le pas sur celui gardé par ce navigateur.
   useEffect(() => { if (me.data?.theme_mode) setModePref(me.data.theme_mode); }, [me.data?.theme_mode]);
   // Même chose pour la langue enregistrée sur le compte.
@@ -58,7 +59,7 @@ export function App() {
 
   if (me.isPending || settings.isPending) return <p className="pad">{t("Chargement…")}</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
-  if (me.data.must_change_password) return <ChangePassword me={me.data} onDone={reloadMe} />;
+  if (me.data.must_change_password || me.data.mfa_required) return <FirstSteps me={me.data} onDone={reloadMe} />;
 
   const list = projects.data ?? [];
   const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;

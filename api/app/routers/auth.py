@@ -11,7 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, bruteforce
 from ..config import get_settings
 from ..db import get_db
-from ..deps import client_ip, current_session, current_user, current_user_any, session_cookie_name
+from ..deps import (
+    client_ip,
+    current_session,
+    current_user,
+    current_user_any,
+    current_user_enrolling,
+    session_cookie_name,
+)
 from ..models import User, UserSession
 from ..schemas import LoginIn, LoginOut, MeOut, MfaCode, MfaSetupOut, PasswordChange, Reauth
 from ..security import expiry, hash_password, new_token, password_problems, totp_step, verify_password
@@ -217,7 +224,7 @@ async def change_password(
 
 @router.post("/mfa/setup", response_model=MfaSetupOut)
 async def mfa_setup(
-    body: Reauth, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    body: Reauth, request: Request, user: User = Depends(current_user_enrolling), db: AsyncSession = Depends(get_db)
 ):
     """Prépare un nouveau secret TOTP. Il n'est actif qu'après confirmation par un premier code."""
     if user.mfa_secret:
@@ -237,7 +244,7 @@ async def mfa_setup(
 
 @router.post("/mfa/enable", response_model=MeOut)
 async def mfa_enable(
-    body: MfaCode, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+    body: MfaCode, request: Request, user: User = Depends(current_user_enrolling), db: AsyncSession = Depends(get_db)
 ):
     if not user.mfa_pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "Commencez par générer un secret")
@@ -247,6 +254,7 @@ async def mfa_enable(
         await db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code incorrect : vérifiez l'heure de votre téléphone")
     user.mfa_secret, user.mfa_pending, user.mfa_last_step = user.mfa_pending, None, step
+    user.must_enroll_mfa = False
     await audit.record(
         db, user_id=user.id, ip=client_ip(request), action="mfa_enable", object_type="user", object_id=user.id
     )

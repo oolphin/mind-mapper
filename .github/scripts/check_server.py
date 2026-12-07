@@ -1,7 +1,7 @@
 """Vérification de bout en bout sur une machine fraîchement installée (lancé par la CI).
 
-Premier login avec le mot de passe provisoire, changement obligatoire, puis dépôt d'un
-certificat depuis l'API, contrôle du certificat réellement servi, et retour à l'interne.
+Premier login avec le mot de passe provisoire, changement obligatoire, configuration
+obligatoire de la double authentification (TOTP), puis dépôt d'un certificat depuis l'API, contrôle du certificat réellement servi, et retour à l'interne.
 Usage : python check_server.py DOMAINE PORT ADMIN MOT_DE_PASSE_PROVISOIRE
 """
 
@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
+import pyotp
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -136,8 +137,31 @@ print("blocage après 5 échecs : ok")
 me = call("POST", "/auth/login", {"email": email, "password": temp})
 assert me["user"]["must_change_password"] is True
 call("GET", "/admin/tls", expect=403)
-call("POST", "/auth/password", {"current_password": temp, "new_password": NEW})
+r = call("POST", "/auth/password", {"current_password": temp, "new_password": NEW})
+assert r["user"]["mfa_required"] is True
 print("changement de mot de passe obligatoire : ok")
+
+# 1 bis. Double authentification obligatoire pour le premier administrateur
+call("GET", "/admin/tls", expect=403)
+setup = call("POST", "/auth/mfa/setup", {"password": NEW})
+totp = pyotp.TOTP(setup["secret"])
+last_step = None
+
+
+def fresh_otp():
+    """Code d'un pas de temps jamais utilisé : le serveur refuse le rejeu d'un code."""
+    global last_step
+    while True:
+        cur = int(time.time() // 30)
+        for step in (cur - 1, cur, cur + 1):
+            if last_step is None or step > last_step:
+                last_step = step
+                return totp.generate_otp(step)
+        time.sleep(5)
+
+
+assert call("POST", "/auth/mfa/enable", {"otp": fresh_otp()})["mfa_required"] is False
+print("double authentification obligatoire à la première connexion : ok")
 
 # 2. Certificat interne au départ
 assert call("GET", "/admin/tls")["mode"] == "internal"
@@ -174,8 +198,10 @@ def download(path, expect=200):
 
 code, body = download("/admin/tls/export/fullchain")
 assert code == 200 and body.count(b"BEGIN CERTIFICATE") == 2 and b"PRIVATE" not in body, body[:200]
-call("POST", "/admin/tls/export-key", {"password": "mauvais", "passphrase": "Export-ci-2026!"}, expect=400)
-call("POST", "/admin/tls/export-key", {"password": NEW, "passphrase": "Export-ci-2026!"}, expect=202)
+call(
+    "POST", "/admin/tls/export-key", {"password": "mauvais", "otp": "000000", "passphrase": "Export-ci-2026!"}, expect=400
+)
+call("POST", "/admin/tls/export-key", {"password": NEW, "otp": fresh_otp(), "passphrase": "Export-ci-2026!"}, expect=202)
 for _ in range(40):
     code, body = download("/admin/tls/export-key", expect=202)
     if code == 200:

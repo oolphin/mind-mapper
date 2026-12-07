@@ -5,7 +5,8 @@ python -m app.cli create-admin admin@exemple.fr "Nom affiché"
 
 python -m app.cli bootstrap-admin admin@exemple.fr "Nom affiché"
     Utilisé par l'installation automatique : crée le premier administrateur avec un mot de
-    passe provisoire affiché une seule fois, à changer à la première connexion.
+    passe provisoire affiché une seule fois. À la première connexion, il choisit son mot de
+    passe puis configure la double authentification (TOTP) avant d'accéder à l'application.
     Si les administrateurs existants n'ont encore jamais choisi leur mot de passe (une
     installation interrompue avant l'affichage, par exemple), un nouveau mot de passe
     provisoire est généré pour le premier d'entre eux. Sinon, rien n'est modifié.
@@ -49,6 +50,8 @@ async def _give_temporary_password(db, user: User) -> str:
     temp = temporary_password()
     user.password_hash = hash_password(temp)
     user.must_change_password = True
+    # Sans double authentification, elle sera demandée juste après le nouveau mot de passe.
+    user.must_enroll_mfa = not user.mfa_secret
     user.failed_logins = 0
     user.locked_until = None
     await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
@@ -72,6 +75,7 @@ async def bootstrap_admin(email: str, name: str) -> None:
                 password_hash=hash_password(temp),
                 is_admin=True,
                 must_change_password=True,
+                must_enroll_mfa=True,
             )
             db.add(user)
             await db.commit()

@@ -55,9 +55,17 @@ async def current_user_any(sess: UserSession = Depends(current_session)) -> User
     return sess.user
 
 
-async def current_user(user: User = Depends(current_user_any)) -> User:
+async def current_user_enrolling(user: User = Depends(current_user_any)) -> User:
+    """Mot de passe définitif choisi, double authentification éventuellement encore à configurer.
+    Ne sert qu'aux routes de configuration du TOTP."""
     if user.must_change_password:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "password_change_required")
+    return user
+
+
+async def current_user(user: User = Depends(current_user_enrolling)) -> User:
+    if user.mfa_required:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "mfa_enrollment_required")
     return user
 
 

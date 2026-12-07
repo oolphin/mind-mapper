@@ -35,6 +35,8 @@ async def test_bootstrap_redonne_un_mot_de_passe_tant_qu_il_n_a_pas_servi(maker,
     async with maker() as db:
         admin = (await db.execute(select(User))).scalar_one()
         assert verify_password(second, admin.password_hash) and admin.must_change_password
+        # Double authentification à configurer juste après le nouveau mot de passe
+        assert admin.must_enroll_mfa and admin.mfa_required
 
         # Une fois le mot de passe choisi, plus rien n'est touché
         admin.must_change_password = False

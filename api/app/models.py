@@ -133,6 +133,9 @@ class User(Timestamped, Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # True : la double authentification doit être configurée avant d'accéder à l'application
+    # (premier administrateur créé par l'installation). Remis à False dès qu'elle est active.
+    must_enroll_mfa: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -145,6 +148,11 @@ class User(Timestamped, Base):
     @property
     def mfa_enabled(self) -> bool:
         return bool(self.mfa_secret)
+
+    @property
+    def mfa_required(self) -> bool:
+        """La double authentification reste à configurer avant de pouvoir travailler."""
+        return bool(self.must_enroll_mfa) and not self.mfa_secret
 
 
 class UserSession(Base):

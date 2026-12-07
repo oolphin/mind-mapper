@@ -1,6 +1,10 @@
 # Guide d'utilisation
 
-Chaque écran de Mind Mapper, dans l'ordre où on le découvre. L'installation est décrite dans [INSTALLATION.md](INSTALLATION.md).
+Chaque écran de Mind Mapper, dans l'ordre où on le découvre. L'installation est décrite dans [INSTALLATION.md](INSTALLATION.md) ; elle se résume à lancer un fichier et répondre à trois questions.
+
+**Première connexion.** L'administrateur reçoit son identifiant et un mot de passe provisoire à la fin de l'installation. À la première connexion, deux écrans se suivent, avec une petite barre d'étapes : il choisit d'abord son mot de passe, puis configure la double authentification en scannant un QR code avec son application (FreeOTP, Aegis, Google Authenticator, KeePassXC…). Ensuite seulement l'application s'ouvre. S'il doit s'interrompre, « Me déconnecter et terminer plus tard » le ramène à la page de connexion, et il reprend où il en était. Les comptes créés ensuite dans l'onglet Comptes reçoivent eux aussi un mot de passe provisoire à changer ; la double authentification leur est proposée dans « Mon compte ».
+
+**Pour bien démarrer.** Créez une première intervention dans « Nouvelle intervention » : choisissez un type (migration de serveurs, déménagement de site, wifi, re-IP…) et une carte de départ est posée, à compléter. Si l'intervention existe déjà dans un Excel, un Word ou un PDF, déposez-le plutôt dans « Créer une intervention depuis un document » : la carte est proposée, vous la relisez avant de la créer. Ajoutez ensuite l'équipe dans Membres, puis glissez les personnes sur les tâches.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/carte-animee.gif"><img src="captures/clair/carte-animee.gif" alt="La carte en action : affecter une personne, déplacer une tuile, cocher un point"></picture>
 

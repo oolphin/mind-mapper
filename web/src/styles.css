@@ -398,3 +398,19 @@ img.logo.big{height:56px;margin:0 0 var(--s2);justify-self:start}
 .stackv>p,.field>p,.field>.note{margin:0}
 .login.card{margin:var(--s5) auto;padding:var(--s5)}
 .login.card img{max-width:100%;height:auto;justify-self:center;background:#fff;padding:8px;border-radius:var(--radius-sm)}
+
+/* Première connexion : mot de passe puis double authentification */
+.first-steps{width:min(520px,100% - 2*var(--s4));margin:var(--s6) auto;display:grid;gap:var(--s4)}
+.first-steps .login{width:100%}
+.first-head{display:flex;gap:var(--s3);align-items:flex-start;justify-content:space-between}
+.first-head h1{font-size:1.7rem}
+.first-head .lead{margin:var(--s2) 0 0;color:var(--muted)}
+.stepper{list-style:none;margin:0;padding:0;display:flex;gap:var(--s3)}
+.stepper li{display:flex;align-items:center;gap:var(--s2);color:var(--muted);font-weight:500}
+.stepper li[aria-current="step"]{color:var(--ink)}
+.stepper .num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid currentColor;font-size:.85rem}
+.stepper li[aria-current="step"] .num{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.stepper li.done .num{border-color:var(--accent);color:var(--accent)}
+.note.center{text-align:center}
+.linkbtn{background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit}
+.linkbtn:hover{color:var(--ink)}

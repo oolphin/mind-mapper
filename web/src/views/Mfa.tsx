@@ -3,7 +3,7 @@ import { api, type Me } from "../api";
 import { t } from "../i18n";
 
 /** Double authentification (TOTP) du compte connecté : activation par QR code, désactivation. */
-export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
+export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () => void; required?: boolean }) {
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,6 +69,23 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
           <button className="btn" disabled={busy}>{t("Activer")}</button>
           <button type="button" className="btn ghost" onClick={() => setSetup(null)}>{t("Annuler")}</button>
         </div>
+      </form>
+    );
+  }
+
+  if (required) {
+    return (
+      <form className="login card" onSubmit={start}>
+        <h2>{t("Double authentification")}</h2>
+        <p className="note">
+          {t("Votre compte administrateur gère tout le serveur : en plus du mot de passe, un code à six chiffres affiché par une application de votre téléphone sera demandé à chaque connexion.")}
+        </p>
+        <p className="note">
+          {t("Installez si besoin FreeOTP, Aegis, Google Authenticator ou KeePassXC, puis confirmez votre nouveau mot de passe pour afficher le QR code.")}
+        </p>
+        <label>{t("Nouveau mot de passe")}<input name="password" type="password" autoComplete="current-password" required autoFocus /></label>
+        {error && <p className="err" role="alert">{error}</p>}
+        <button className="btn" disabled={busy}>{t("Afficher le QR code")}</button>
       </form>
     );
   }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, ApiError, type Project, type ProjectRole, ROLE_LABEL } from "../api";
+import { t } from "../i18n";
 
 export function Members({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
   const projectId = project.id;
@@ -34,7 +35,7 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
     if (code !== null) drop.mutate(code.trim());
   }
 
-  if (members.isPending) return <p>Chargement des membres…</p>;
+  if (members.isPending) return <p>{t("Chargement des membres…")}</p>;
   if (members.error) return <p className="err">{members.error.message}</p>;
   const inside = new Set(members.data.map((m) => m.user_id));
   const candidates = (people.data ?? []).filter((p) => p.has_login && !inside.has(p.id));
@@ -48,11 +49,11 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
 
   return (
     <section className="stackv">
-      <p className="note">Seuls les membres et les administrateurs voient cette intervention. Les autres comptes n'y ont pas accès.</p>
+      <p className="note">{t("Seuls les membres et les administrateurs voient cette intervention. Les autres comptes n'y ont pas accès.")}</p>
       {message && <p className="err" role="alert">{message}</p>}
       <div className="card scroll">
         <table>
-          <thead><tr><th>Membre</th><th>Adresse</th><th>Rôle</th><th></th></tr></thead>
+          <thead><tr><th>{t("Membre")}</th><th>{t("Adresse")}</th><th>{t("Rôle")}</th><th></th></tr></thead>
           <tbody>
             {members.data.map((m) => (
               <tr key={m.user_id}>
@@ -63,17 +64,17 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
                     {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </select>
                 </td>
-                <td><button className="btn ghost sm" onClick={() => remove.mutate(m.user_id)}>Retirer</button></td>
+                <td><button className="btn ghost sm" onClick={() => remove.mutate(m.user_id)}>{t("Retirer")}</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <form className="card addform" onSubmit={add}>
-        <strong>Ajouter un membre</strong>
+        <strong>{t("Ajouter un membre")}</strong>
         <label>Compte
           <select name="user" defaultValue="">
-            <option value="" disabled>Choisir…</option>
+            <option value="" disabled>{t("Choisir…")}</option>
             {candidates.map((p) => <option key={p.id} value={p.id}>{p.display_name} · {p.email}</option>)}
           </select>
         </label>
@@ -82,12 +83,12 @@ export function Members({ project, onDeleted }: { project: Project; onDeleted: (
             {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
-        <button className="btn" disabled={!candidates.length}>Ajouter</button>
+        <button className="btn" disabled={!candidates.length}>{t("Ajouter")}</button>
       </form>
       <div className="card stackv danger-zone">
-        <strong>Supprimer l'intervention</strong>
-        <p className="note">Pour une intervention créée par erreur. Tout son contenu est supprimé définitivement ; la suppression reste tracée dans le journal d'audit.</p>
-        <div className="row"><button className="btn danger" onClick={confirmDrop} disabled={drop.isPending}>Supprimer l'intervention</button></div>
+        <strong>{t("Supprimer l'intervention")}</strong>
+        <p className="note">{t("Pour une intervention créée par erreur. Tout son contenu est supprimé définitivement ; la suppression reste tracée dans le journal d'audit.")}</p>
+        <div className="row"><button className="btn danger" onClick={confirmDrop} disabled={drop.isPending}>{t("Supprimer l'intervention")}</button></div>
       </div>
     </section>
   );

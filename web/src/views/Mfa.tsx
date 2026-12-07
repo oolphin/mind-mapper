@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api, type Me } from "../api";
+import { t } from "../i18n";
 
 /** Double authentification (TOTP) du compte connecté : activation par QR code, désactivation. */
 export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
@@ -39,13 +40,13 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
   if (me.mfa_enabled) {
     return (
       <form className="login card" onSubmit={disable}>
-        <h2>Double authentification</h2>
-        <p className="ok">Active. Un code de votre application est demandé à chaque connexion.</p>
-        <p className="note">Pour la retirer, confirmez avec votre mot de passe et un code.</p>
-        <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>
-        <label>Code<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required /></label>
+        <h2>{t("Double authentification")}</h2>
+        <p className="ok">{t("Active. Un code de votre application est demandé à chaque connexion.")}</p>
+        <p className="note">{t("Pour la retirer, confirmez avec votre mot de passe et un code.")}</p>
+        <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
+        <label>{t("Code")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required /></label>
         {error && <p className="err" role="alert">{error}</p>}
-        <button className="btn ghost" disabled={busy}>Désactiver la double authentification</button>
+        <button className="btn ghost" disabled={busy}>{t("Désactiver la double authentification")}</button>
       </form>
     );
   }
@@ -53,21 +54,21 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
   if (setup) {
     return (
       <form className="login card" onSubmit={confirm}>
-        <h2>Double authentification</h2>
+        <h2>{t("Double authentification")}</h2>
         <p className="note">
           Scannez ce code avec votre application (FreeOTP, Aegis, Google Authenticator, KeePassXC…),
           puis saisissez le code à six chiffres qu'elle affiche.
         </p>
-        <img src={setup.qr} alt="QR code à scanner avec l'application d'authentification" width={220} height={220} />
+        <img src={setup.qr} alt={t("QR code à scanner avec l'application d'authentification")} width={220} height={220} />
         <details>
-          <summary>Saisie manuelle de la clé</summary>
+          <summary>{t("Saisie manuelle de la clé")}</summary>
           <code>{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
         </details>
-        <label>Code affiché<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required autoFocus /></label>
+        <label>{t("Code affiché")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required autoFocus /></label>
         {error && <p className="err" role="alert">{error}</p>}
         <div className="row">
-          <button className="btn" disabled={busy}>Activer</button>
-          <button type="button" className="btn ghost" onClick={() => setSetup(null)}>Annuler</button>
+          <button className="btn" disabled={busy}>{t("Activer")}</button>
+          <button type="button" className="btn ghost" onClick={() => setSetup(null)}>{t("Annuler")}</button>
         </div>
       </form>
     );
@@ -75,15 +76,15 @@ export function Mfa({ me, onChange }: { me: Me; onChange: () => void }) {
 
   return (
     <form className="login card" onSubmit={start}>
-      <h2>Double authentification</h2>
+      <h2>{t("Double authentification")}</h2>
       <p className={me.is_admin ? "err" : "note"}>
         {me.is_admin
           ? "Votre compte administrateur n'est protégé que par un mot de passe. Activez la double authentification."
           : "Ajoutez un code à usage unique à votre mot de passe : un mot de passe volé ne suffira plus."}
       </p>
-      <label>Mot de passe actuel<input name="password" type="password" autoComplete="current-password" required /></label>
+      <label>{t("Mot de passe actuel")}<input name="password" type="password" autoComplete="current-password" required /></label>
       {error && <p className="err" role="alert">{error}</p>}
-      <button className="btn" disabled={busy}>Configurer</button>
+      <button className="btn" disabled={busy}>{t("Configurer")}</button>
     </form>
   );
 }

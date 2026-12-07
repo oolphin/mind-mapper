@@ -1,0 +1,121 @@
+// Refait toutes les captures du README à partir du jeu de démonstration.
+// Mode d'emploi dans docs/captures/outils/LISEZMOI.md.
+const path = require('path');
+const os = require('os');
+const { chromium } = require('playwright');
+const OUT = path.join(__dirname, '..') + path.sep;
+const XLSX = path.join(os.tmpdir(), 'planning-renouvellement-postes.xlsx');
+const PASS = 'Demo-Vitrine-2027!';
+const PROJECT = 'NTE-DC27 · Déménagement du datacenter de Nantes';
+
+async function session(b, email, opts = {}) {
+  const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', ...opts });
+  const p = await ctx.newPage();
+  await p.goto('http://localhost:5173');
+  await p.fill('input >> nth=0', email);
+  await p.fill('input[type=password]', PASS);
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(1500);
+  await p.selectOption('select[aria-label=Intervention]', { label: PROJECT });
+  await p.waitForTimeout(1500);
+  return { ctx, p };
+}
+
+const tile = (p, t) => p.locator(`.react-flow__node:has-text("${t}")`).first();
+
+async function zoomOn(p, t, steps) {
+  const box = await tile(p, t).boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, -100); await p.waitForTimeout(120); }
+  await p.waitForTimeout(500);
+}
+
+(async () => {
+  const b = await chromium.launch({ args: ['--lang=fr-FR'] });
+  const only = process.argv[2];
+
+  if (!only || only === 'stills') {
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    // 1. Carte avec une tâche ouverte : l'écran principal
+    await tile(p, 'Préconfig. switchs cœur').click();
+    await zoomOn(p, 'Plan de retour arrière', 4);
+    await p.screenshot({ path: OUT + 'carte-et-checklist.png' });
+
+    // 2. Carte entière, plein écran
+    await p.click('text=Plein écran'); await p.waitForTimeout(600);
+    await p.click('text=Carte seule'); await p.waitForTimeout(600);
+    await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(800);
+    await p.screenshot({ path: OUT + 'carte-plein-ecran.png' });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+    await p.click('text=Carte seule').catch(() => {}); await p.waitForTimeout(400);
+
+    // 3. Panneau en grand sur le Go / No go
+    await tile(p, 'Go / No go').click(); await p.waitForTimeout(400);
+    await p.click('text=Panneau en grand'); await p.waitForTimeout(800);
+    await p.screenshot({ path: OUT + 'panneau-en-grand.png' });
+    await p.click('text=Panneau en grand').catch(() => {});
+
+    // 4. Plan d'adressage
+    await p.click("text=Plan d'adressage"); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'plan-adressage.png' });
+
+    // 5. Membres
+    await p.click('text=Membres'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'membres.png' });
+
+    // 6. Création depuis un document Excel
+    await p.click('text=Nouvelle intervention'); await p.waitForTimeout(800);
+    await p.locator('input[type=file]').first().setInputFiles(XLSX);
+    await p.waitForTimeout(2500);
+    const card = p.locator('section, .card, form, div').filter({ hasText: 'Créer une intervention depuis un document' }).last();
+    const title = p.locator('input[value="planning-renouvellement-postes"]');
+    if (await title.count()) await title.fill('Renouvellement des postes, agence de Rennes');
+    const code = p.locator('input[value^="PLANNING-"]');
+    if (await code.count()) await code.fill('REN-POSTES');
+    await card.screenshot({ path: OUT + 'import-document.png' });
+    await ctx.close();
+
+    // 7. Personnalisation (administrateur)
+    const a = await session(b, 'admin@demo.fr');
+    await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
+    await a.p.screenshot({ path: OUT + 'personnalisation.png' });
+    await a.ctx.close();
+  }
+
+  if (!only || only === 'gif') {
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', {
+      viewport: { width: 1440, height: 810 },
+      recordVideo: { dir: path.join(os.tmpdir(), 'mind-mapper-video'), size: { width: 1440, height: 810 } },
+    });
+    await p.click('text=Plein écran'); await p.waitForTimeout(500);
+    await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1000);
+    await zoomOn(p, 'Plan de retour arrière', 4);
+    await p.waitForTimeout(600);
+    // Glisser Thomas sur le plan de retour arrière
+    const chip = p.locator('.chip, button, span').filter({ hasText: /^Thomas Lefèvre$/ }).first();
+    const cb = await chip.boundingBox();
+    const tb = await tile(p, 'Plan de retour arrière').boundingBox();
+    await p.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, { steps: 35 });
+    await p.waitForTimeout(250);
+    await p.mouse.up();
+    await p.waitForTimeout(1200);
+    // Déplacer une tuile
+    const rb = await tile(p, 'Règles firewall').boundingBox();
+    await p.mouse.move(rb.x + 60, rb.y + 12);
+    await p.mouse.down();
+    await p.mouse.move(rb.x + 200, rb.y + 10, { steps: 30 });
+    await p.mouse.up();
+    await p.waitForTimeout(900);
+    // Ouvrir la tâche et cocher un point
+    await tile(p, 'Plan de retour arrière').click(); await p.waitForTimeout(900);
+    const items = p.locator('label:has-text("Sauvegardes vérifiées") input[type=checkbox], li:has-text("Sauvegardes vérifiées") input[type=checkbox]').first();
+    if (await items.count()) { await items.click(); await p.waitForTimeout(1200); }
+    // Remettre la disposition et finir sur une vue d'ensemble
+    await p.click('text=Réorganiser').catch(() => {}); await p.waitForTimeout(900);
+    await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1500);
+    await ctx.close();
+  }
+  await b.close();
+})();

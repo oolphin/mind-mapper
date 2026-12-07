@@ -1,0 +1,56 @@
+# Refaire les captures du README
+
+Les images de `docs/captures/` viennent toutes du même jeu de démonstration. Quand l'interface change, on les refait en quelques minutes, sans retoucher quoi que ce soit à la main.
+
+Toutes les données sont fictives : sociétés, personnes, adresses IP.
+
+## 1. Lancer l'application avec le jeu de démonstration
+
+```bash
+cd api
+source .venv/bin/activate
+export MM_DATABASE_URL=sqlite+aiosqlite:///./vitrine.db MM_COOKIE_SECURE=false
+rm -f vitrine.db
+python -m scripts.seed_vitrine "Demo-Vitrine-2027!"
+uvicorn app.main:app --port 8000
+```
+
+Dans un second terminal :
+
+```bash
+cd web && npm run dev
+```
+
+Le mot de passe `Demo-Vitrine-2027!` est celui qu'attend le script de capture. Pour se promener dans la démo à la main, connectez-vous avec `camille.durand@demo.fr` (cheffe de projet) ou `admin@demo.fr` (administrateur).
+
+## 2. Prendre les captures
+
+Il faut Playwright et Chromium, à installer une fois, en dehors du dépôt :
+
+```bash
+mkdir -p ~/outils-captures && cd ~/outils-captures
+npm init -y && npm install playwright && npx playwright install chromium
+```
+
+Puis, depuis la racine du dépôt :
+
+```bash
+api/.venv/bin/python docs/captures/outils/planning-exemple.py
+NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js stills
+```
+
+`LANG=fr_FR.UTF-8` donne les dates au format français dans les champs de date.
+
+## 3. Le GIF de la carte
+
+Le script modifie la démo pendant l'enregistrement (il affecte une personne, déplace une tuile, coche un point). Recréez la base avant, comme à l'étape 1, puis :
+
+```bash
+NODE_PATH=~/outils-captures/node_modules LANG=fr_FR.UTF-8 node docs/captures/outils/faire-captures.js gif
+video=$(ls -t /tmp/mind-mapper-video/*.webm | head -1)
+ffmpeg -y -ss 2.6 -i "$video" \
+  -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
+  docs/captures/carte-animee.gif
+```
+
+Gardez le GIF sous 5 Mo, sinon GitHub l'affiche mal sur mobile.

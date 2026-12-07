@@ -1,0 +1,38 @@
+name: Idée
+description: Il vous manque quelque chose pour votre prochaine intervention
+labels: ["idée"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Les meilleures idées partent d'une situation réelle. Racontez l'intervention, on cherchera ensemble la bonne façon de l'outiller.
+  - type: textarea
+    id: situation
+    attributes:
+      label: L'intervention
+      description: Ce que vous préparez ou pilotez, avec combien de personnes, sur combien de temps.
+      placeholder: "On remplace 40 switchs sur 3 sites en une nuit, avec deux équipes et un prestataire."
+    validations:
+      required: true
+  - type: textarea
+    id: manque
+    attributes:
+      label: Ce qui vous manque aujourd'hui
+      placeholder: "Je ne vois pas d'un coup d'œil quel site est en retard pendant la nuit."
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Ce que vous imaginez
+      description: Facultatif. Un croquis ou une capture d'un autre outil aide beaucoup.
+  - type: dropdown
+    id: role
+    attributes:
+      label: Votre rôle
+      options:
+        - Chef de projet
+        - Technicien ou ingénieur
+        - DSI ou responsable d'équipe
+        - Prestataire ou intégrateur
+        - Autre

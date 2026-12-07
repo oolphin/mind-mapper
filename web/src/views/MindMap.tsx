@@ -3,12 +3,13 @@ import {
   Background, BaseEdge, type Connection, Controls, type Edge, type EdgeProps, getSmoothStepPath, Handle, MarkerType,
   type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
 } from "@xyflow/react";
-import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type Dependency, type DragMode, MAP_MOVE, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import { type DragEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, type Dependency, type DragMode, MAP_MOVE, type Person, type PlanNode, STATUS_LABEL, type Status } from "../api";
 import { followersOf, Octopus, tentaclePath, type Vec, waves } from "../octopus";
 import { onFocusNode } from "../components/CommandPalette";
 import { initials } from "../components/ModeSwitch";
 import { ProgressRing } from "../components/ProgressRing";
+import { StatusMenu } from "../components/StatusMenu";
 import { UndoToast } from "../components/UndoToast";
 import { type History, type Step, typing, useHistory } from "../history";
 import { useMapActions } from "../mapActions";
@@ -17,20 +18,26 @@ import { NodePanel } from "./NodePanel";
 import { type Focus, NOBODY, PeopleTodo } from "./PeopleTodo";
 import { computeProgress, overall, type Progress, workByPerson } from "../progress";
 import { Workspace } from "./Workspace";
-import { t } from "../i18n";
+import { fmtDateTime, t } from "../i18n";
+import { fmtDuration } from "../duration";
+import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 
-const W = 220, H = 56, GX = 60, GY = 18;
+const W = 220, WIDE = 300, H = 56, GX = 60, GY = 18;
 const PERSON = "application/x-mind-mapper-person";
 const NONE: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
 /** Relecture de la carte en tâche de fond : l'avancement saisi par les autres apparaît seul. */
 const LIVE_MS = 15_000;
 const CRIT_KEY = "mm.carte.critique";
+/** Tuiles agrandies, gardées par intervention dans ce navigateur. */
+const OPEN_KEY = (projectId: string) => `mm.carte.ouvertes.${projectId}`;
 
 type Who = { id: string; name: string; lead: boolean };
 type CardData = {
   node: PlanNode; prog: Progress; kids: number; who: Who[]; waiting: string[]; critical: boolean;
-  canEdit: boolean; dropTarget: boolean; look: "" | "dim" | "trail" | "focus"; celebrate: boolean;
+  canEdit: boolean; canStatus: boolean; open: boolean; dropTarget: boolean; look: "" | "dim" | "trail" | "focus"; celebrate: boolean;
+  onStatus: (nodeId: string, status: Status) => void;
+  onToggle: (nodeId: string) => void;
   onAssign: (nodeId: string, personId: string) => void;
   onUnassign: (nodeId: string, personId: string) => void;
 };
@@ -89,12 +96,36 @@ function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
   return out;
 }
 
+/** Une ligne de la tuile agrandie, traduite : intitulé et valeur. */
+function factRow(f: Fact): [string, string] {
+  switch (f.key) {
+    case "status": return [t("Statut"), STATUS_LABEL[f.status]];
+    case "progress": return [t("Avancement"), t("{pct} %", { pct: f.pct })];
+    case "subtasks": return [t("Sous-tâches"), t("{done}/{total} terminées", { done: f.done, total: f.total })];
+    case "points": return [t("Check-list"), t("{done}/{total} points cochés", { done: f.done, total: f.total })];
+    case "blocked": return [t("Bloquées"), t("{n} sous-tâche(s) bloquée(s)", { n: f.n })];
+    case "waiting": return [t("Attend"), f.list.join(", ")];
+    case "due": return [t("Échéance"), f.late ? t("{date} (en retard)", { date: fmtDateTime(f.at, { dateStyle: "short", timeStyle: "short" }) })
+      : fmtDateTime(f.at, { dateStyle: "short", timeStyle: "short" })];
+    case "start": return [t("Début"), fmtDateTime(f.at, { dateStyle: "short", timeStyle: "short" })];
+    case "duration": return [t("Durée prévue"), fmtDuration(f.min)];
+    case "critical": return [t("Chemin critique"), t("si elle glisse, toute l'intervention finit plus tard")];
+    case "key_point": return [t("Point clé"), t("oui")];
+    case "no_return": return [t("Point de non-retour"), t("pas de retour arrière une fois commencée")];
+    case "rollback": return [t("Retour arrière"), [f.text, f.min ? fmtDuration(f.min) : ""].filter(Boolean).join(" · ")];
+    case "weight": return [t("Poids"), f.weight === 0 ? t("0 (ne compte pas dans le parent)") : String(f.weight)];
+    case "nobody": return [t("Personnes"), t("personne n'est affecté")];
+  }
+}
+
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, prog, kids, who, waiting, critical, canEdit, dropTarget, look, celebrate, onAssign, onUnassign } = data;
+  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, onStatus, onToggle, onAssign, onUnassign } = data;
   const [over, setOver] = useState(false);
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
   const master = kids > 0;
   const below = prog.tasksTotal - 1, belowDone = prog.tasksDone - (node.status === "termine" ? 1 : 0);
-  // Ligne d'infos sur une seule ligne : le détail complet reste en info-bulle.
+  // Ligne d'infos sur une seule ligne : le détail complet reste en info-bulle, ou dans la tuile agrandie.
   const meta = [
     STATUS_LABEL[node.status],
     master ? t("{done}/{total} sous-tâches", { done: belowDone, total: below }) : "",
@@ -102,35 +133,69 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
     prog.blockedBelow ? t("{n} sous-tâche(s) bloquée(s)", { n: prog.blockedBelow }) : "",
     waiting.length ? t("Attend : {list}", { list: waiting.join(", ") }) : "",
   ].filter(Boolean).join(" · ");
+  const facts = useMemo(
+    () => (open ? tileFacts(node, prog, { kids, waiting, critical, people: who }) : []),
+    [open, node, prog, kids, waiting, critical, who],
+  );
   const accept = (e: DragEvent) => {
     if (!canEdit || !e.dataTransfer.types.includes(PERSON)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "link";
     setOver(true);
   };
+  /** Ouvre (ou referme) le menu de statut sous l'élément cliqué, sans sélectionner la tuile. */
+  const menu = (e: ReactMouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    const el = e.currentTarget;
+    setMenuAt((cur) => (cur === el ? null : el));
+  };
+  const menuTip = t("Changer le statut (actuellement « {status} »)", { status: STATUS_LABEL[node.status] });
+  const statusText = (label: string) => canStatus
+    ? <button className="nodrag stlabel" aria-haspopup="menu" aria-expanded={menuAt !== null} title={menuTip} onClick={menu}>{label}</button>
+    : label;
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate ? " celebrate" : ""}`}
-      style={{ width: W }}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate ? " celebrate" : ""}${open ? " open" : ""}`}
+      style={{ width: open ? WIDE : W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
     >
       <Handle type="target" position={Position.Left} isConnectable={canEdit} />
       <div className="head">
-        <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} /><span>{node.title}</span></div>
+        <div className="t">
+          {canStatus ? (
+            <button className={`nodrag stdot dot s-${node.status}`} aria-haspopup="menu" aria-expanded={menuAt !== null}
+              aria-label={menuTip} title={menuTip} onClick={menu} />
+          ) : <i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />}
+          <span title={node.title}>{node.title}</span>
+        </div>
         <ProgressRing pct={prog.pct} state={prog.state} size={master ? 36 : 30}
           label={t("{title} : {pct} % d'avancement", { title: node.title, pct: prog.pct })} />
       </div>
-      <div className="m" title={meta}>
-        {node.kind === "jalon" ? "◆ " : ""}
-        {master ? t("{done}/{total} sous-tâches", { done: belowDone, total: below })
-          : prog.itemsTotal > 0 ? t("{done}/{total} points", { done: prog.itemsDone, total: prog.itemsTotal }) : STATUS_LABEL[node.status]}
-        {prog.blockedBelow > 0 && <span className="block-tag">{t(" · ⚠ {n}", { n: prog.blockedBelow })}</span>}
-        {node.is_no_return && <span className="pnr-tag" title={t("Une fois cette tâche commencée, on ne peut plus revenir en arrière.")}>{t(" · ⛔ point de non-retour")}</span>}
-        {node.rollback_plan && <span className="rb-tag" title={t("Retour arrière : {text}", { text: node.rollback_plan })}>{t(" · ↩ retour prévu")}</span>}
-        {critical && <span className="crit-tag" title={t("Sur le chemin critique : si elle glisse, toute l'intervention finit plus tard.")}>{t(" · critique")}</span>}
-        {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
-      </div>
+      {open ? (
+        <dl className="tilefacts">
+          {facts.map((f) => {
+            const [label, value] = factRow(f);
+            return (
+              <div key={f.key} className={`tf f-${f.key}${"hot" in f && f.hot ? " hot" : ""}`}>
+                <dt>{label}</dt>
+                <dd>{f.key === "status" ? statusText(value) : value}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : (
+        <div className="m" title={meta}>
+          {node.kind === "jalon" ? "◆ " : ""}
+          {master ? t("{done}/{total} sous-tâches", { done: belowDone, total: below })
+            : prog.itemsTotal > 0 ? t("{done}/{total} points", { done: prog.itemsDone, total: prog.itemsTotal }) : statusText(STATUS_LABEL[node.status])}
+          {prog.blockedBelow > 0 && <span className="block-tag">{t(" · ⚠ {n}", { n: prog.blockedBelow })}</span>}
+          {node.is_no_return && <span className="pnr-tag" title={t("Une fois cette tâche commencée, on ne peut plus revenir en arrière.")}>{t(" · ⛔ point de non-retour")}</span>}
+          {node.rollback_plan && <span className="rb-tag" title={t("Retour arrière : {text}", { text: node.rollback_plan })}>{t(" · ↩ retour prévu")}</span>}
+          {critical && <span className="crit-tag" title={t("Sur le chemin critique : si elle glisse, toute l'intervention finit plus tard.")}>{t(" · critique")}</span>}
+          {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
+        </div>
+      )}
       {who.length > 0 && (
         <div className="whos">
           {who.map((p) => (
@@ -144,11 +209,17 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
           ))}
         </div>
       )}
+      <button className="nodrag grow" aria-expanded={open}
+        aria-label={open ? t("Replier « {title} »", { title: node.title }) : t("Afficher toutes les informations de « {title} »", { title: node.title })}
+        title={open ? t("Replier la tuile") : t("Agrandir la tuile pour tout voir (double-clic aussi)")}
+        onClick={(e) => { e.stopPropagation(); onToggle(node.id); }}>{open ? "▴" : "▾"}</button>
       <div className={`bar r-${prog.state}`}><b style={{ width: `${prog.pct}%` }} /></div>
       {celebrate && (
         <span className="burst" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} />)}</span>
       )}
       <Handle type="source" position={Position.Right} isConnectable={canEdit} />
+      {menuAt && <StatusMenu anchor={menuAt} current={node.status} title={node.title} onClose={closeMenu}
+        onPick={(s) => onStatus(node.id, s)} />}
     </div>
   );
 }
@@ -190,6 +261,8 @@ const errorText = (e: Error) =>
     : e instanceof ApiError && e.status === 409 ? t("La carte a été modifiée entre-temps, elle est rechargée.") : e.message;
 
 function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; canEdit: boolean; canCheck?: boolean }) {
+  // Le statut se change avec le droit de suivre l'avancement : le technicien le peut, le lecteur non.
+  const canStatus = canEdit || canCheck;
   const qc = useQueryClient();
   const flow = useReactFlow<Card>();
   // Pas de relecture pendant un glisser : la tuile ne doit pas sauter sous la souris.
@@ -318,6 +391,28 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   const unassignRef = useRef(unassign.mutate);
   unassignRef.current = unassign.mutate;
   const onUnassign = useCallback((nodeId: string, personId: string) => unassignRef.current({ nodeId, personId }), []);
+  // Statut choisi depuis la tuile : même circuit que le panneau, donc une étape d'annulation par changement.
+  const setStatus = useMutation({
+    mutationFn: async ({ nodeId, status }: { nodeId: string; status: Status }) => {
+      const n = byId.get(nodeId);
+      if (n && n.status !== status) await actions.patch(n, { status });
+    },
+    onSuccess: ok, onError: fail,
+  });
+  const statusRef = useRef(setStatus.mutate);
+  statusRef.current = setStatus.mutate;
+  const onStatus = useCallback((nodeId: string, status: Status) => statusRef.current({ nodeId, status }), []);
+  // Tuiles agrandies : toutes les informations visibles, gardées d'une visite à l'autre.
+  const [opened, setOpened] = useState<Set<string>>(() => readOpen(localStorage.getItem(OPEN_KEY(projectId))));
+  useEffect(() => { setOpened(readOpen(localStorage.getItem(OPEN_KEY(projectId)))); }, [projectId]);
+  const saveOpen = useCallback((next: Set<string>) => {
+    try { localStorage.setItem(OPEN_KEY(projectId), JSON.stringify([...next])); } catch { /* stockage refusé : tant pis */ }
+    return next;
+  }, [projectId]);
+  const idsRef = useRef<string[]>([]);
+  idsRef.current = data.map((n) => n.id);
+  const onToggle = useCallback((id: string) => setOpened((o) => saveOpen(toggleOpen(o, id, idsRef.current))), [saveOpen]);
+  const allOpen = data.length > 0 && data.every((n) => opened.has(n.id));
   const move = useMutation({
     mutationFn: ({ id, parent }: { id: string; parent: string | null }) => {
       const n = byId.get(id);
@@ -355,10 +450,13 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     for (const n of data) if (n.parent_id) kidCount.set(n.parent_id, (kidCount.get(n.parent_id) ?? 0) + 1);
     const nodes: Card[] = data.map((n) => ({
       id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
+      // Une tuile agrandie passe devant ses voisines, qu'elle peut recouvrir.
+      zIndex: opened.has(n.id) ? 10 : undefined,
       data: {
         node: n, prog: prog.get(n.id)!, kids: kidCount.get(n.id) ?? 0, look: looks.get(n.id) ?? "",
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
-        waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, dropTarget: false, celebrate: party.has(n.id), onAssign, onUnassign,
+        waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, canStatus, open: opened.has(n.id), dropTarget: false, celebrate: party.has(n.id),
+        onStatus, onToggle, onAssign, onUnassign,
       },
     }));
     // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
@@ -375,7 +473,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign, prog, looks, critical, party]);
+  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onAssign, onUnassign, prog, looks, critical, party]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {
@@ -579,6 +677,13 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
             title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
             {t("Chemin critique")}
           </button>
+          {data.length > 0 && (
+            <button className="btn ghost small" aria-pressed={allOpen}
+              onClick={() => setOpened(saveOpen(allOpen ? new Set() : new Set(data.map((n) => n.id))))}
+              title={t("Chaque tuile s'agrandit aussi seule, avec sa flèche ou un double-clic")}>
+              {allOpen ? t("Replier les tuiles") : t("Agrandir les tuiles")}
+            </button>
+          )}
           {canEdit && data.length > 0 && (
             <>
               <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>
@@ -621,7 +726,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
           <ReactFlow<Card>
             nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView onNodesChange={onNodesChange}
             nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable deleteKeyCode={null}
-            onNodeClick={(_, n) => setSelected(n.id)} onPaneClick={() => setSelected(null)}
+            onNodeClick={(_, n) => setSelected(n.id)} onNodeDoubleClick={(_, n) => onToggle(n.id)} onPaneClick={() => setSelected(null)}
             onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} edgeTypes={edgeTypes}
             onConnect={onConnect} onEdgeClick={onEdgeClick}
             proOptions={{ hideAttribution: true }}>

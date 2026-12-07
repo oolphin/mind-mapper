@@ -102,6 +102,7 @@ class NodeX(_In):
     status: NodeStatus = NodeStatus.a_faire
     due_at: datetime | None = None
     is_key_point: bool = False
+    weight: int = Field(default=1, ge=0, le=10)
     start_at: datetime | None = None
     duration_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
     rollback_plan: Text | None = None
@@ -373,6 +374,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "status": n.status.value,
                 "due_at": _iso(n.due_at),
                 "is_key_point": n.is_key_point,
+                "weight": n.weight,
                 "start_at": _iso(n.start_at),
                 "duration_min": n.duration_min,
                 "rollback_plan": n.rollback_plan,
@@ -574,6 +576,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 status=n.status,
                 due_at=n.due_at,
                 is_key_point=n.is_key_point,
+                weight=n.weight,
                 start_at=n.start_at,
                 duration_min=n.duration_min,
                 rollback_plan=n.rollback_plan,

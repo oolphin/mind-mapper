@@ -48,6 +48,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🗺️ **A map you can work with** | Phases, milestones and tasks as a mind map. Drop a tile onto another to attach it, draw a line to say "this one first". A task waiting on an unfinished step shows it on its own. Move a phase and its subtasks follow along, wobbling a little on the way (hold Alt to move it alone). |
 | ↶ **Room for mistakes** | Ctrl+Z and Ctrl+Y across the whole map: deleted tile, overwritten title, wrong attachment, checklist. A deleted task comes back with its subtasks and people. Deleted interventions go to a bin and can be restored for 30 days (adjustable). Undo never overwrites a colleague's work. |
 | ✅ **Checklists that hold up in the field** | Blocking items, reusable templates (switch, server, re-IP, cutover, acceptance), progress that rolls up to the phase. Technicians tick, the project lead sees it. |
+| 📊 **Progress at a glance** | A coloured ring on every tile, worked out from subtasks and checklists at every level, with an adjustable weight per task. Overall progress for the whole intervention at the top of the map, and a list of what is left for each person, which you can highlight on the map. |
 | ⚡ **Boxes that tick themselves** | After a re-IP, a ping, a TCP port, a web page or a DNS record checks the checklist item and ticks it once green. Checks run from the server, limited to the addressing plan's networks, and every run goes to the audit log. |
 | ⌨️ **Ctrl+K to move fast** | A command palette finds a task, a tab or an intervention in a few keystrokes. And when a phase reaches 100%, the map celebrates, quietly. |
 | 🕒 **Timeline and rollback** | A Gantt chart built from the dependencies on the map: durations, intervention window, critical path in red, tasks running past their due date. Every task has its rollback step, and the point of no return shows on the map as well as in the Gantt. The rollback plan reads in the order you run it, with the latest time to decide. |
@@ -79,6 +80,10 @@ All screenshots come from the demo data set that ships with the code. Companies,
 **The map and a task's details.** On the left, a datacenter move, phase by phase. On the right, the selected task, its people and its checklist.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map of a datacenter move, with a task's detail panel" width="100%"></picture>
+
+**What is left, person by person.** Every tile carries its progress ring, and the whole intervention has its own at the top of the map. The “To do by person” list shows each person's remaining tasks and checklist items; here the map highlights only Camille’s tasks.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="List of what is left for each person, with the map filtered on one person" width="100%"></picture>
 
 **Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Below, the rollback plan to run if you call it off.
 

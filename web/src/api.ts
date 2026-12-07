@@ -72,6 +72,8 @@ export interface ChecklistItem { id: string; label: string; is_done: boolean; is
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
+  /** Poids dans l'avancement du parent, de 0 (ne compte pas) à 10. Absent sur une ancienne API. */
+  weight?: number;
   /** Planning : début au plus tôt et durée prévue en minutes (vide : une heure pour une tâche, rien pour un jalon). */
   start_at: string | null; duration_min: number | null;
   /** Retour arrière : ce qu'on fait pour défaire la tâche, sa durée, et le point de non-retour. */
@@ -80,7 +82,7 @@ export interface PlanNode {
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
 }
-export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "start_at" | "duration_min"
+export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
   | "rollback_plan" | "rollback_min" | "is_no_return">> & {
   user_id?: string | null; team_id?: string | null;
 };

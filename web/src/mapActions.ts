@@ -28,6 +28,7 @@ function patchLabel(node: PlanNode, changes: NodeChanges): string {
     return t("passer {title} à « {status} »", { title: q(node.title), status: STATUS_LABEL[changes.status] });
   }
   if (keys.length === 1 && changes.is_key_point !== undefined) return t("point clé de {title}", { title: q(node.title) });
+  if (keys.length === 1 && changes.weight !== undefined) return t("poids de {title}", { title: q(node.title) });
   if (keys.length === 1 && "due_at" in changes) return t("échéance de {title}", { title: q(node.title) });
   if (keys.length === 1 && ("start_at" in changes || "duration_min" in changes)) return t("planning de {title}", { title: q(node.title) });
   if (keys.length === 1 && ("rollback_plan" in changes || "rollback_min" in changes)) {

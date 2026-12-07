@@ -58,6 +58,15 @@ async function zoomOn(p, t, steps) {
     await p.screenshot({ path: OUT + 'panneau-en-grand.png' });
     await p.click('text=Panneau en grand').catch(() => {});
 
+    // 3 bis. Ce qui reste à faire par personne, et la carte filtrée sur la première
+    await p.click('text=Revenir à la carte', { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500);
+    await p.click('text=À faire par intervenant'); await p.waitForTimeout(500);
+    await p.locator('.todo .who-name').first().click(); await p.waitForTimeout(300);
+    await p.locator('.todo .people > li').first().locator('text=Sur la carte').click(); await p.waitForTimeout(1300);
+    await p.screenshot({ path: OUT + 'a-faire-par-intervenant.png' });
+    await p.click('.todo >> text=Fermer');
+    await p.selectOption('.progressbar select', ''); await p.waitForTimeout(400);
+
     // 4. Plan d'adressage
     await p.click("text=Plan d'adressage"); await p.waitForTimeout(1200);
     await p.screenshot({ path: OUT + 'plan-adressage.png' });

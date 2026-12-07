@@ -248,9 +248,66 @@ body.noscroll{overflow:hidden}
 .node.sel{border-color:var(--accent-ink);box-shadow:0 0 0 3px var(--accent-soft),0 0 0 1px var(--accent-ink),var(--shadow-2)}
 .node.drop{box-shadow:0 0 0 3px var(--accent);border-style:dashed}
 .node .t{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
-.node .m{font:12.5px var(--font-body);color:var(--muted);margin-top:1px}
+.node .m{font:12.5px var(--font-body);color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .node .bar{position:absolute;left:4px;right:0;bottom:0;height:3px;background:var(--line);padding:0;overflow:hidden}
-.node .bar b{display:block;height:100%;background:var(--st);transition:width var(--mid) var(--ease)}
+.node .bar b{display:block;height:100%;background:var(--rc);transition:width var(--mid) var(--ease)}
+/* L'anneau est posé dans le coin : la tuile garde sa hauteur, les cartes déjà rangées ne bougent pas. */
+.node .head .t,.node .m{padding-right:34px}
+.node .head .t span{overflow:hidden;text-overflow:ellipsis}
+.node .head .ring{position:absolute;top:7px;right:7px}
+.node.master .t,.node.master .m{padding-right:40px}
+.node.master .head .ring{top:5px;right:6px}
+.node .block-tag{color:var(--st-bloque);font-weight:600}
+.node{transition:box-shadow var(--fast),border-color var(--fast),transform var(--fast) var(--ease),opacity var(--mid) var(--ease),filter var(--mid) var(--ease)}
+.node.dim{opacity:.28;filter:grayscale(.7)}
+.react-flow__edge.dim{opacity:.15}
+.node.trail{opacity:.7}
+.node.focus{box-shadow:0 0 0 2px var(--accent),var(--shadow-2)}
+
+/* Anneau d'avancement : la couleur suit l'état, comme la bande des tuiles. */
+.ring{--rc:var(--st-a_faire);display:block;overflow:visible}
+.ring .track{fill:none;stroke:color-mix(in srgb,var(--rc) 16%,var(--line))}
+.ring .arc{fill:none;stroke:var(--rc);stroke-linecap:round;transition:stroke-dashoffset calc(600ms*var(--motion)) var(--ease),stroke var(--mid)}
+.ring text{fill:var(--ink);font-family:var(--font-head);font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ring.full text{fill:var(--rc)}
+.ring.full .arc{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--rc) 45%,transparent))}
+.r-en_cours{--rc:var(--st-en_cours)}.r-termine{--rc:var(--st-termine)}.r-bloque{--rc:var(--st-bloque)}
+
+/* Bandeau d'avancement global, en tête de carte. */
+.progressbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);padding:var(--s2) var(--s3);border-bottom:1px solid var(--line);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,var(--surface)),var(--surface) 55%)}
+.progressbar .figures{display:grid;gap:2px;flex:1;min-width:200px}
+.progressbar .figures strong{font-family:var(--font-head);font-size:15px}
+.progressbar .figures span{font-size:13px;color:var(--muted)}
+.progressbar .hot{color:var(--st-bloque);font-weight:600}
+.progressbar .focus{display:flex;align-items:center;gap:var(--s2);font-size:13px}
+.progressbar .focus select{min-height:36px;width:auto;max-width:260px}
+
+.panel-progress{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s3);border-radius:var(--radius);background:var(--raised);border:1px solid var(--line)}
+.panel-progress>div{display:grid;gap:2px}
+.panel-progress strong{font-family:var(--font-head)}
+
+/* À faire par intervenant */
+.todo{width:min(480px,calc(100% - 2 * var(--s3)))}
+.todo .people{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.todo .people>li{border:1px solid var(--line);border-radius:var(--radius);padding:var(--s2);background:var(--surface);transition:border-color var(--fast),box-shadow var(--fast)}
+.todo .people>li.on{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+.todo .who-row{display:flex;align-items:center;gap:var(--s2)}
+.todo .avatar.none{background:var(--raised);color:var(--muted);border:1px dashed var(--line-strong)}
+.todo .who-name{flex:1;min-width:0;display:grid;text-align:left;background:none;border:0;padding:0;cursor:pointer;color:var(--ink);font:inherit}
+.todo .who-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.todo .who-name small{color:var(--muted);font-size:12px}
+.todo .late{color:var(--st-bloque);font-style:normal;font-weight:600}
+.todo .todos{margin:var(--s2) 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.todo .todos>li{padding:6px 8px 6px 11px;border-left:3px solid var(--st-a_faire);background:var(--raised);border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+.todo .todos>li.s-en_cours{border-left-color:var(--st-en_cours)}.todo .todos>li.s-bloque{border-left-color:var(--st-bloque)}
+.todo .todos .linkish{text-align:left;font-weight:600}
+.todo .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.todo .tag{font-size:11px;padding:0 6px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.todo .tag.s-bloque,.todo .tag.late{color:var(--st-bloque);border-color:color-mix(in srgb,var(--st-bloque) 40%,transparent)}
+.todo .tag.s-en_cours{color:var(--st-en_cours)}
+.todo .left{list-style:none;margin:4px 0 0;padding:0;font-size:12.5px;color:var(--ink);display:grid;gap:1px}
+.todo .left .blocking{font-style:normal;font-size:10.5px;font-weight:600;color:var(--accent-ink);margin-left:6px;padding:0 5px;border-radius:999px;background:var(--accent-soft)}
 .node .wait-tag{color:var(--accent-ink)}
 .node .whos{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px}
 .node .who{font:500 11px/18px var(--font-body);padding:0 7px;border-radius:999px;background:var(--raised);border:1px solid var(--line);display:inline-flex;align-items:center;gap:2px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

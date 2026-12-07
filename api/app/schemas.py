@@ -150,6 +150,7 @@ class NodePatch(BaseModel):
     status: NodeStatus | None = None
     due_at: datetime | None = None
     is_key_point: bool | None = None
+    weight: int | None = Field(default=None, ge=0, le=10)
     start_at: datetime | None = None
     duration_min: Minutes | None = None
     rollback_plan: str | None = Field(default=None, max_length=4000)
@@ -169,6 +170,7 @@ class NodeOut(BaseModel):
     status: NodeStatus
     due_at: datetime | None
     is_key_point: bool
+    weight: int = 1
     start_at: datetime | None = None
     duration_min: int | None = None
     rollback_plan: str | None = None

@@ -242,6 +242,7 @@ class ProjectMember(Base):
 
 class PlanNode(Timestamped, Base):
     __tablename__ = "plan_node"
+    __table_args__ = (CheckConstraint("weight BETWEEN 0 AND 10", name="plan_node_weight_range"),)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer, default=0)
@@ -254,6 +255,8 @@ class PlanNode(Timestamped, Base):
     status: Mapped[NodeStatus] = mapped_column(E(NodeStatus), default=NodeStatus.a_faire)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_key_point: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Poids de la tâche dans l'avancement de son parent (0 = ne compte pas, 1 par défaut).
+    weight: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Planning : début au plus tôt (facultatif) et durée prévue en minutes (vide = valeur par défaut).
     start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_min: Mapped[int | None] = mapped_column(Integer)

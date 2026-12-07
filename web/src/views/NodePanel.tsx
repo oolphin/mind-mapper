@@ -5,6 +5,8 @@ import {
   type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
+import { ProgressRing } from "../components/ProgressRing";
+import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
 import { type MapActions, useMapActions } from "../mapActions";
 
@@ -242,6 +244,9 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
   );
 }
 
+/** Poids proposés : 0 sort la tâche du calcul, 1 est la valeur normale. */
+const WEIGHTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
 /** Champ de durée : accepte « 90 », « 1h30 », « 1:30 »… et enregistre en minutes à la sortie du champ. */
 function DurationInput({ value, label, placeholder, disabled, onSave }: {
   value: number | null; label: string; placeholder: string; disabled: boolean; onSave: (v: number | null) => void;
@@ -301,8 +306,8 @@ function Planning({ node, canEdit, onSave }: { node: PlanNode; canEdit: boolean;
   );
 }
 
-export function NodePanel({ projectId, node, all, onSelect, canEdit, canCheck = false, onError: report }: {
-  projectId: string; node: PlanNode; all: PlanNode[]; onSelect: (id: string | null) => void; canEdit: boolean; canCheck?: boolean;
+export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, canCheck = false, onError: report }: {
+  projectId: string; node: PlanNode; all: PlanNode[]; progress?: Progress; onSelect: (id: string | null) => void; canEdit: boolean; canCheck?: boolean;
   onError?: (e: Error) => void;
 }) {
   const qc = useQueryClient();
@@ -366,6 +371,22 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit, canCheck = 
 
   return (
     <aside className="card panel" aria-label={t("Détail du nœud")}>
+      {progress && (
+        <div className="panel-progress">
+          <ProgressRing pct={progress.pct} state={progress.state} size={56} />
+          <div>
+            <strong>{t("Avancement : {pct} %", { pct: progress.pct })}</strong>
+            <span className="note">
+              {progress.tasksTotal > 1 && t("{done}/{total} sous-tâches terminées", {
+                done: progress.tasksDone - (node.status === "termine" ? 1 : 0), total: progress.tasksTotal - 1,
+              })}
+              {progress.tasksTotal > 1 && progress.itemsTotal > 0 && " · "}
+              {progress.itemsTotal > 0 && t("{done}/{total} points cochés", { done: progress.itemsDone, total: progress.itemsTotal })}
+              {progress.tasksTotal === 1 && progress.itemsTotal === 0 && t("Sans check-list : 50 % en cours, 100 % terminé.")}
+            </span>
+          </div>
+        </div>
+      )}
       <label>{t("Intitulé")}
         <input key={node.id + node.version} defaultValue={node.title}
           onBlur={(e) => e.target.value.trim() && e.target.value !== node.title && patch.mutate({ title: e.target.value.trim() })} />
@@ -415,6 +436,16 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit, canCheck = 
         <input type="checkbox" checked={node.is_key_point} onChange={(e) => patch.mutate({ is_key_point: e.target.checked })} />
         {t("Point clé")}
       </label>
+      {node.parent_id && (
+        <label>{t("Poids dans l'avancement de la tâche maître")}
+          <select value={node.weight ?? 1} disabled={!canEdit} onChange={(e) => patch.mutate({ weight: Number(e.target.value) })}
+            title={t("Une tâche de poids 3 compte trois fois plus qu'une tâche de poids 1. Le poids 0 la sort du calcul.")}>
+            {WEIGHTS.map((w) => (
+              <option key={w} value={w}>{w === 0 ? t("0 : ne compte pas") : w === 1 ? t("1 : normal") : t("{n} : compte {n} fois", { n: w })}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>{t("Échéance")}
         <input type="date" value={node.due_at ? node.due_at.slice(0, 10) : ""}
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />

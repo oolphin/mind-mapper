@@ -8,8 +8,8 @@
 export type Pos = { x: number; y: number };
 export type LayoutNode = { id: string; parent_id: string | null; position: number; x: number | null; y: number | null };
 
-/** Largeur d'une colonne (tuile repliée) et écarts entre tuiles. */
-export const COL = 220, GAP_X = 60, GAP_Y = 18;
+/** Largeur d'une colonne (tuile repliée) et écarts entre tuiles. L'écart horizontal laisse aux liens la place de se courber en douceur. */
+export const COL = 220, GAP_X = 150, GAP_Y = 18;
 
 /**
  * Place toutes les tuiles. heightOf donne la hauteur affichée de chaque tuile (tuile agrandie,

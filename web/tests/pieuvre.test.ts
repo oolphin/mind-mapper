@@ -67,14 +67,14 @@ test("sans animation, les sous-tâches suivent à l'identique et rien n'ondule",
   assert.equal(o.running, false);
 });
 
-test("le lien ondule pendant le mouvement et redevient un escalier au repos", () => {
+test("le lien ondule pendant le mouvement et redevient une courbe en éventail au repos", () => {
   const calm = tentaclePath(0, 0, 200, 100, { amp: 0, phase: 0 });
   assert.match(calm, /^M0,0 /);
   assert.match(calm, /L200,100$/);
   const coords = (d: string) => [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  // Au repos, le tracé colle à l'arbre de la carte (y=0, tronc en x=28, y=100), aux coins arrondis près
-  const gap = (x: number, y: number) => Math.min(Math.abs(y), Math.abs(y - 100), Math.abs(x - 28));
-  for (const [x, y] of coords(calm)) assert.ok(gap(x, y) < 6, `${x},${y}`);
+  // Au repos, le tracé colle à l'éventail de la carte : il monte de 0 à 100 sans jamais revenir en arrière
+  const ys = coords(calm).map(([, y]) => y);
+  ys.forEach((y, i) => assert.ok(i === 0 || y >= ys[i - 1] - 0.5, `y=${y}`));
   const wavy = tentaclePath(0, 0, 200, 100, { amp: 20, phase: 1 });
   assert.notEqual(wavy, calm);
   assert.match(wavy, /^M0,0 .* L200,100$/);

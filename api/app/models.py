@@ -133,6 +133,8 @@ class User(Timestamped, Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Mode d'affichage choisi par l'utilisateur (light, dark, system) ; vide = celui de l'installation
+    theme_mode: Mapped[str | None] = mapped_column(String(8))
 
 
 class UserSession(Base):

@@ -27,6 +27,7 @@ class ChecklistLabel(BaseModel):
 class PublicSettings(BaseModel):
     branding: custom.Branding
     statuses: custom.Statuses
+    theme: custom.Theme
     kinds: list[KindLabel]
     checklists: list[ChecklistLabel]
 
@@ -36,6 +37,7 @@ class AllSettings(BaseModel):
     statuses: custom.Statuses
     kinds: custom.Kinds
     checklists: custom.Checklists
+    theme: custom.Theme
     customized: list[str]
 
 
@@ -44,6 +46,7 @@ class SettingsIn(BaseModel):
     statuses: custom.Statuses | None = None
     kinds: custom.Kinds | None = None
     checklists: custom.Checklists | None = None
+    theme: custom.Theme | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -53,6 +56,7 @@ async def get_public(db: AsyncSession = Depends(get_db)):
     return PublicSettings(
         branding=await custom.load(db, "branding"),
         statuses=await custom.load(db, "statuses"),
+        theme=await custom.load(db, "theme"),
         kinds=[KindLabel(key=k.key, label=k.label) for k in kinds.items],
         checklists=[
             ChecklistLabel(key=c.key, label=c.label, count=len(c.items))
@@ -67,6 +71,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         statuses=await custom.load(db, "statuses"),
         kinds=await custom.load(db, "kinds"),
         checklists=await custom.load(db, "checklists"),
+        theme=await custom.load(db, "theme"),
         customized=sorted(await custom.customized(db)),
     )
 

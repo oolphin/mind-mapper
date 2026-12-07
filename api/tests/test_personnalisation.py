@@ -89,3 +89,59 @@ async def test_type_supprime_ne_revient_pas_type_nouveau_apparait(ctx, monkeypat
     monkeypatch.setitem(kinds.LABELS, "cloud", "Migration vers le cloud")
     keys = [k["key"] for k in (await admin.get("/api/settings")).json()["kinds"]]
     assert "wifi" not in keys and "cloud" in keys
+
+
+async def test_theme_reprend_la_couleur_et_se_personnalise(ctx):
+    admin, csrf = await login("admin")
+    h = {"X-CSRF-Token": csrf}
+    # Une installation existante garde sa couleur principale en passant au thème
+    await admin.put("/api/admin/settings", json={"branding": {"app_name": "MM", "accent": "#0055aa"}}, headers=h)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as anon:
+        theme = (await anon.get("/api/settings")).json()["theme"]
+    assert theme["accent"] == "#0055aa" and theme["default_mode"] == "system" and theme["light"] is None
+
+    palette = {"bg": "#f4f6fb", "surface": "#ffffff", "ink": "#111827", "muted": "#4b5563", "line": "#d1d5db"}
+    body = {
+        "theme": {
+            "default_mode": "dark",
+            "allow_user_mode": False,
+            "preset": "ardoise",
+            "accent": "#7c3aed",
+            "light": palette,
+            "radius": 4,
+            "density": "compacte",
+            "font": "atkinson",
+            "heading_font": "inter",
+            "motion": False,
+        }
+    }
+    r = await admin.put("/api/admin/settings", json=body, headers=h)
+    assert r.status_code == 200 and "theme" in r.json()["customized"]
+    t = (await admin.get("/api/settings")).json()["theme"]
+    assert t["light"] == palette and t["dark"] is None and t["font"] == "atkinson" and not t["motion"]
+
+    bad = [
+        {"theme": {"accent": "violet"}},
+        {"theme": {"radius": 80}},
+        {"theme": {"font": "comic-sans"}},
+        {"theme": {"default_mode": "nuit"}},
+        {"theme": {"light": {**palette, "ink": "noir"}}},
+    ]
+    for b in bad:
+        assert (await admin.put("/api/admin/settings", json=b, headers=h)).status_code == 422, b
+
+    r = await admin.delete("/api/admin/settings/theme", headers=h)
+    assert r.json()["theme"]["preset"] == "glacier"
+
+
+async def test_mode_personnel(ctx):
+    tech, csrf = await login("tech")
+    assert (await tech.get("/api/auth/me")).json()["user"]["theme_mode"] is None
+    assert (await tech.put("/api/me/preferences", json={"theme_mode": "dark"})).status_code == 403
+    r = await tech.put("/api/me/preferences", json={"theme_mode": "dark"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200 and r.json()["theme_mode"] == "dark"
+    assert (await tech.get("/api/auth/me")).json()["user"]["theme_mode"] == "dark"
+    r = await tech.put("/api/me/preferences", json={"theme_mode": "nuit"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 422
+    r = await tech.put("/api/me/preferences", json={"theme_mode": None}, headers={"X-CSRF-Token": csrf})
+    assert r.json()["theme_mode"] is None

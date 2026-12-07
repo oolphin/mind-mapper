@@ -7,6 +7,7 @@ fonctionne sans rien configurer, et « revenir aux valeurs d'origine » revient 
 
 import re
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select
@@ -97,6 +98,34 @@ class Checklists(BaseModel):
         return self
 
 
+class Palette(BaseModel):
+    """Couleurs de base d'un mode. Les nuances intermédiaires sont calculées par l'interface."""
+
+    bg: str = Field(pattern=HEX)
+    surface: str = Field(pattern=HEX)
+    ink: str = Field(pattern=HEX)
+    muted: str = Field(pattern=HEX)
+    line: str = Field(pattern=HEX)
+
+
+class Theme(BaseModel):
+    """Apparence de l'application. Les palettes prédéfinies sont décrites côté interface (theme.ts)."""
+
+    default_mode: Literal["system", "light", "dark"] = "system"
+    # Chaque utilisateur peut choisir son mode ; sinon tout le monde suit default_mode
+    allow_user_mode: bool = True
+    preset: str = Field(default="glacier", pattern=r"^[a-z0-9-]{2,32}$")
+    accent: str = Field(default="#ff2e7e", pattern=HEX)
+    # Palettes retouchées à la main ; absentes, celles du préréglage s'appliquent
+    light: Palette | None = None
+    dark: Palette | None = None
+    radius: int = Field(default=12, ge=0, le=24)
+    density: Literal["compacte", "confortable", "aeree"] = "confortable"
+    font: Literal["inter", "manrope", "atkinson", "systeme"] = "inter"
+    heading_font: Literal["space-grotesk", "inter", "manrope", "atkinson", "systeme"] = "space-grotesk"
+    motion: bool = True
+
+
 def _cl(key: str, label: str, items: list[tuple[str, bool]]) -> ChecklistTemplate:
     return ChecklistTemplate(key=key, label=label, items=[ChecklistItemDef(label=t, is_blocking=b) for t, b in items])
 
@@ -181,12 +210,21 @@ def default_kinds() -> Kinds:
     )
 
 
-SECTIONS = {"branding": Branding, "statuses": Statuses, "kinds": Kinds, "checklists": Checklists}
+SECTIONS = {
+    "branding": Branding,
+    "statuses": Statuses,
+    "kinds": Kinds,
+    "checklists": Checklists,
+    "theme": Theme,
+}
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 
 
 async def load(db: AsyncSession, section: str):
     row = await db.get(AppSetting, section)
+    if row is None and section == "theme":
+        # Avant la rubrique « thème », la couleur principale était rangée dans l'identité : on la reprend.
+        return Theme(accent=(await load(db, "branding")).accent)
     if row is None:
         return DEFAULTS.get(section, SECTIONS[section])()
     value = SECTIONS[section].model_validate(row.value)

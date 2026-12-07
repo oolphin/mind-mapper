@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project } from "./api";
+import { BrandMark, initials, ModeSwitch } from "./components/ModeSwitch";
+import { setModePref } from "./theme";
 import { Customize } from "./views/Customize";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
@@ -22,6 +24,8 @@ export function App() {
   useMemo(() => { if (settings.data) applySettings(settings.data); }, [settings.data]);
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const ready = me.isSuccess && !me.data.must_change_password;
+  // Le mode choisi sur un autre poste prend le pas sur celui gardé par ce navigateur.
+  useEffect(() => { if (me.data?.theme_mode) setModePref(me.data.theme_mode); }, [me.data?.theme_mode]);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
   const [current, setCurrent] = useState<Project | null>(null);
   const [tab, setTab] = useState<Tab>("carte");
@@ -61,45 +65,56 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="bar">
-        <div className="grow">
-          <div className="brand">{BRAND.logo && <img className="logo" src={BRAND.logo} alt="" />}{BRAND.name}</div>
-          <h1>{project?.title ?? "Aucune intervention"}</h1>
-          {project && <div className="brand">{KIND_LABEL[project.kind] ?? project.kind}</div>}
+      <header className="topbar">
+        <div className="toprow">
+          <div className="brand grow">
+            {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
+            <span>{BRAND.name}</span>
+          </div>
+          <ModeSwitch signedIn />
+          <button className="userchip" onClick={() => setTab("motdepasse")} title="Mon compte et mot de passe">
+            <span className="avatar" aria-hidden="true">{initials(me.data.display_name)}</span>
+            {me.data.display_name}
+          </button>
+          <button className="btn ghost sm" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
+            Déconnexion
+          </button>
         </div>
-        {list.length > 1 && (
-          <select aria-label="Intervention" value={project?.id}
-            onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
-            {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
-          </select>
-        )}
-        {project?.can_edit && (
-          <button className="btn ghost" title="Télécharger toute l'intervention pour la reprendre sur une autre installation"
-            disabled={exporter.isPending} onClick={() => exporter.mutate(project.id)}>
-            Exporter
-          </button>
-        )}
-        {project?.can_edit && (
-          <button className="btn ghost danger-ghost" title="Supprimer cette intervention (créée par erreur…)"
-            disabled={drop.isPending} onClick={() => confirmDrop(project)}>
-            Supprimer l'intervention
-          </button>
-        )}
-        <button className="who linkish" onClick={() => setTab("motdepasse")}>{me.data.display_name}</button>
-        <button className="btn ghost" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
-          Déconnexion
-        </button>
+        <div className="toprow">
+          <div className="title grow">
+            <h1>{project?.title ?? "Aucune intervention"}</h1>
+            {project && <span className="kindtag">{KIND_LABEL[project.kind] ?? project.kind}</span>}
+          </div>
+          {list.length > 1 && (
+            <select aria-label="Intervention" value={project?.id}
+              onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
+              {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
+            </select>
+          )}
+          {project?.can_edit && (
+            <button className="btn ghost sm" title="Télécharger toute l'intervention pour la reprendre sur une autre installation"
+              disabled={exporter.isPending} onClick={() => exporter.mutate(project.id)}>
+              Exporter
+            </button>
+          )}
+          {project?.can_edit && (
+            <button className="btn ghost sm danger-ghost" title="Supprimer cette intervention (créée par erreur…)"
+              disabled={drop.isPending} onClick={() => confirmDrop(project)}>
+              Supprimer l'intervention
+            </button>
+          )}
+        </div>
+        <nav className="tabs" aria-label="Sections">
+          {tabBtn("carte", "Mind map")}
+          {tabBtn("reip", "Plan d'adressage")}
+          {tabBtn("membres", "Membres")}
+          {tabBtn("nouveau", "Nouvelle intervention")}
+          {me.data.is_admin && tabBtn("comptes", "Comptes")}
+          {me.data.is_admin && tabBtn("perso", "Personnalisation")}
+          {me.data.is_admin && tabBtn("serveur", "Serveur")}
+        </nav>
       </header>
-      <nav>
-        {tabBtn("carte", "Mind map")}
-        {tabBtn("reip", "Plan d'adressage")}
-        {tabBtn("membres", "Membres")}
-        {tabBtn("nouveau", "Nouvelle intervention")}
-        {me.data.is_admin && tabBtn("comptes", "Comptes")}
-        {me.data.is_admin && tabBtn("perso", "Personnalisation")}
-        {me.data.is_admin && tabBtn("serveur", "Serveur")}
-      </nav>
-      <main>
+      <main key={tab}>
         {needsProject && !project && (
           <div className="stackv">
             <p>Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.</p>

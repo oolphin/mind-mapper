@@ -56,6 +56,8 @@ class MeOut(BaseModel):
     mfa_required: bool = False
     theme_mode: Literal["light", "dark", "system"] | None = None
     lang: Literal["fr", "en"] | None = None
+    # Déplacement d'une tâche sur la carte : avec ses sous-tâches (bloc) ou seule (tuile)
+    drag_mode: Literal["bloc", "tuile"] | None = None
 
 
 class Preferences(BaseModel):
@@ -63,6 +65,8 @@ class Preferences(BaseModel):
 
     theme_mode: Literal["light", "dark", "system"] | None = None
     lang: Literal["fr", "en"] | None = None
+    # Déplacement d'une tâche sur la carte : avec ses sous-tâches (bloc) ou seule (tuile)
+    drag_mode: Literal["bloc", "tuile"] | None = None
 
 
 class LoginOut(BaseModel):

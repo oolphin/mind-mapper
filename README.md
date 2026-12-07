@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black" alt="React et TypeScript">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
   <img src="https://img.shields.io/badge/installation-hors%20ligne%2C%20sans%20Docker-0d3346" alt="Installation hors ligne, sans Docker">
+  <img src="https://img.shields.io/badge/licence-AGPL--3.0-blue" alt="Licence AGPL-3.0">
   <img src="https://img.shields.io/badge/langue-fran%C3%A7ais-0055A4" alt="Interface en français">
 </p>
 
@@ -94,7 +95,7 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
     </td>
     <td width="50%">
       <b>Personnalisation</b><br>
-      Nom, couleur, logo, états des tâches, modèles de check-lists, types d'intervention.
+      Nom, logo, thème clair et sombre, états des tâches, modèles de check-lists, types d'intervention.
       <img src="docs/captures/personnalisation.png" alt="Onglet Personnalisation">
     </td>
   </tr>
@@ -186,4 +187,12 @@ prototype/  Maquette autonome en un fichier HTML
 
 ---
 
-© 2026 Guy SOW / LAB-INF0. Tous droits réservés, voir [LICENSE](LICENSE). Contact : contact@thetekitpro.fr
+## Licence
+
+Mind Mapper est un logiciel libre, publié sous licence [GNU AGPL-3.0](LICENSE). Vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer. Si vous proposez une version modifiée à d'autres personnes, y compris en tant que service accessible par le réseau, vous devez leur donner accès au code source de cette version, sous la même licence.
+
+Pour un usage qui ne convient pas à ces conditions, une licence commerciale peut être discutée : contact@thetekitpro.fr.
+
+---
+
+© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

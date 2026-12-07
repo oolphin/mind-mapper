@@ -3,6 +3,7 @@ name = "mind-mapper-api"
 version = "0.1.0"
 description = "API de Mind Mapper : planification et suivi d'interventions d'infrastructure"
 authors = [{ name = "Guy SOW / LAB-INF0", email = "contact@thetekitpro.fr" }]
+license = "AGPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
@@ -25,7 +26,7 @@ dependencies = [
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.28", "aiosqlite>=0.20", "ruff>=0.8", "bandit>=1.8", "pip-audit>=2.7", "python-docx>=1.1", "fpdf2>=2.8"]
 
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

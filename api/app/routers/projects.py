@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, custom
+from .. import audit, custom, trash
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..i18n import request_lang
@@ -14,6 +14,7 @@ from ..models import (
     ChecklistItem,
     NodeAssignee,
     NodeDependency,
+    NodeTrash,
     PlanNode,
     Project,
     ProjectMember,
@@ -48,6 +49,7 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 
 @router.get("", response_model=list[ProjectOut])
 async def list_projects(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    await trash.purge_expired(db)
     q = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.window_start)
     if not admin_bypass(user):
         q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == user.id)
@@ -66,6 +68,14 @@ async def create_project(
     tree = await custom.kind_tree(db, body.kind, request_lang(request))
     if tree is None:
         raise HTTPException(422, f"Type d'intervention inconnu : {body.kind}")
+    same = (await db.execute(select(Project.deleted_at).where(Project.code == body.code))).first()
+    if same is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ce code est déjà pris par une intervention de la corbeille : restaurez-la ou choisissez un autre code"
+            if same[0] is not None
+            else "Ce code est déjà pris par une autre intervention",
+        )
     project = Project(**body.model_dump(exclude={"with_template"}))
     db.add(project)
     await db.flush()
@@ -109,26 +119,27 @@ async def delete_project(
     user: User = Depends(require(Action.delete_project)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Supprime définitivement une intervention et tout son contenu (carte, membres, adressage...).
+    """Met l'intervention à la corbeille. Elle disparaît pour tout le monde, mais reste
+    restaurable (POST /projects/{id}/restore) jusqu'à la purge.
 
     Le code de l'intervention doit être renvoyé dans « confirm », comme garde-fou.
     """
     project = await db.get(Project, project_id)
-    if project is None:
+    if project is None or project.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Intervention introuvable")
     if confirm.strip() != project.code:
         raise HTTPException(422, {"problems": [f"saisissez le code « {project.code} » pour confirmer"]})
+    project.deleted_at = datetime.now(UTC)
+    project.deleted_by = user.id
     await audit.record(
         db,
         user_id=user.id,
         ip=client_ip(request),
-        action="delete",
+        action="trash",
         object_type="project",
         object_id=project.id,
         before={"code": project.code, "title": project.title},
     )
-    # Les tables liées sont supprimées en cascade par la base (ON DELETE CASCADE).
-    await db.execute(delete(Project).where(Project.id == project_id))
     await db.commit()
 
 
@@ -246,17 +257,25 @@ async def delete_node(
     user: User = Depends(require(Action.edit_structure)),
     db: AsyncSession = Depends(get_db),
 ):
-    """Supprime une tâche, ses sous-tâches, leurs check-lists et leurs affectations."""
+    """Supprime une tâche, ses sous-tâches, leurs check-lists et leurs affectations.
+
+    Tout est d'abord photographié dans la corbeille de la carte : trash_id permet de la
+    restaurer (annuler), jusqu'à la purge.
+    """
     node = await _node(db, project_id, node_id)
     rows = (await db.execute(select(PlanNode.id, PlanNode.parent_id).where(PlanNode.project_id == project_id))).all()
-    children: dict = {}
-    for nid, parent in rows:
-        children.setdefault(parent, []).append(nid)
-    doomed, todo = [], [node.id]
-    while todo:
-        current = todo.pop()
-        doomed.append(current)
-        todo.extend(children.get(current, []))
+    doomed = trash.subtree(rows, node.id)
+    payload = await trash.snapshot(db, project_id, doomed)
+    entry = NodeTrash(
+        project_id=project_id,
+        root_id=node.id,
+        title=node.title,
+        count=len(doomed),
+        payload=payload,
+        deleted_by=user.id,
+        deleted_at=datetime.now(UTC),
+    )
+    db.add(entry)
     await audit.record(
         db,
         user_id=user.id,
@@ -266,18 +285,9 @@ async def delete_node(
         object_id=node.id,
         before={"title": node.title, "kind": str(node.kind), "subtasks": len(doomed) - 1},
     )
-    # Suppression explicite de tout le sous-arbre (le plus profond d'abord), sans dépendre
-    # des cascades de la base pour les sous-tâches.
-    for nid in reversed(doomed):
-        await db.execute(
-            delete(NodeDependency).where((NodeDependency.node_id == nid) | (NodeDependency.depends_on_id == nid))
-        )
-        await db.execute(delete(Assignment).where(Assignment.node_id == nid))
-        await db.execute(delete(NodeAssignee).where(NodeAssignee.node_id == nid))
-        await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
-        await db.execute(delete(PlanNode).where(PlanNode.id == nid))
+    await trash.remove_nodes(db, doomed)
     await db.commit()
-    return {"deleted": len(doomed)}
+    return {"deleted": len(doomed), "trash_id": str(entry.id)}
 
 
 @router.put("/{project_id}/nodes/{node_id}/assignees/{user_id}", response_model=NodeOut)
@@ -626,8 +636,21 @@ async def add_item(
     db: AsyncSession = Depends(get_db),
 ):
     node = await _node(db, project_id, node_id)
-    pos = max((c.position for c in node.checklist), default=-1) + 1
-    node.checklist.append(ChecklistItem(label=body.label.strip(), is_blocking=body.is_blocking, position=pos))
+    end = max((c.position for c in node.checklist), default=-1) + 1
+    item = ChecklistItem(label=body.label.strip(), is_blocking=body.is_blocking, position=end)
+    if body.id is not None:
+        if await db.get(ChecklistItem, body.id) is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Cet élément existe déjà")
+        item.id = body.id
+    if body.position is not None and body.position < end:
+        # Remis à sa place : les suivants descendent d'un cran.
+        for c in node.checklist:
+            if c.position >= body.position:
+                c.position += 1
+        item.position = body.position
+    if body.is_done:
+        item.is_done, item.done_by, item.done_at = True, user.id, datetime.now(UTC)
+    node.checklist.append(item)
     await audit.record(
         db,
         user_id=user.id,
@@ -635,7 +658,7 @@ async def add_item(
         action="create",
         object_type="checklist_item",
         object_id=node.id,
-        after=body.model_dump(),
+        after=body.model_dump(mode="json", exclude_none=True),
     )
     return await _done(db, node)
 

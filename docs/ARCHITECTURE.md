@@ -111,13 +111,16 @@ Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` e
 
 | Table | Champs principaux |
 |---|---|
-| `project` | client_id, site_id, code, title, kind (societe, site, serveurs, reseau, securite, wifi, postes, reip, mixte : chacun propose une carte de départ), status, window_start, window_end, rollback_deadline, template_id |
+| `project` | client_id, site_id, code, title, kind (societe, site, serveurs, reseau, securite, wifi, postes, reip, mixte : chacun propose une carte de départ), status, window_start, window_end, rollback_deadline, template_id, deleted_at et deleted_by (intervention à la corbeille) |
 | `project_member` | project_id, user_id, role (chef_projet, technicien, lecteur) |
 | `plan_node` | project_id, parent_id, position, kind (phase, jalon, tache), title, description, status (a_faire, en_cours, termine, bloque), due_at, is_key_point |
 | `assignment` | node_id, team_id ou user_id (exactement l'un des deux, contrainte CHECK) |
 | `checklist_item` | node_id, position, label, is_done, done_by, done_at, is_blocking |
 | `node_dependency` | node_id, depends_on_id (pour bloquer une tâche tant qu'une autre n'est pas finie) |
+| `node_trash` | project_id, root_id, title, count, payload (JSONB : tâches, check-lists, personnes, dépendances et incidents du sous-arbre, avec leurs identifiants d'origine), deleted_by, deleted_at |
 | `template` | name, description, arbre de nœuds et check-lists en JSONB (ex. « Remplacement switch d'accès », « Migration firewall ») |
+
+Deux façons de garder ce qui est supprimé, chacune pour une raison. Une intervention est seulement marquée (`deleted_at`) : elle touche une dizaine de tables, et la restaurer revient à effacer la marque. Toutes les routes d'une intervention passent par la même vérification de droits, qui refuse aussi une intervention à la corbeille. Une tâche, elle, est vraiment effacée, mais photographiée avant dans `node_trash` : marquer les tâches aurait obligé chaque requête de la carte, des rapports et de l'export à filtrer les tâches supprimées, avec le risque d'en oublier une. La restauration remet les lignes avec leurs identifiants d'origine, ce qui garde valable l'historique annuler/rétablir du navigateur. Passé le délai réglé dans Personnalisation, la purge efface les deux ; elle tourne à la lecture de la liste des interventions, sans tâche planifiée à installer.
 
 ### Équipements et adressage
 

@@ -257,12 +257,20 @@ def default_kinds() -> Kinds:
     )
 
 
+class Trash(BaseModel):
+    """Corbeille : nombre de jours pendant lesquels une intervention ou une tâche supprimée
+    reste restaurable avant d'être effacée pour de bon."""
+
+    days: int = Field(default=30, ge=1, le=365)
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
     "kinds": Kinds,
     "checklists": Checklists,
     "theme": Theme,
+    "trash": Trash,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

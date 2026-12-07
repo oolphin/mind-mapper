@@ -318,6 +318,20 @@ td.actions .linkish+.linkish{margin-left:10px}
 .tag.good{color:var(--success);border-color:currentColor}.tag.bad{color:var(--danger);border-color:currentColor}
 
 /* Toast */
+/* Annuler / rétablir, corbeille */
+.undoredo{display:inline-flex;gap:var(--s1)}
+td.actions .btn+.btn{margin-left:var(--s2)}
+button.x{border:0;background:none;padding:2px 6px;cursor:pointer;color:var(--muted);font-size:18px;line-height:1;border-radius:var(--radius)}
+button.x:hover{color:var(--ink);background:var(--raised)}
+.trashdlg{position:absolute;z-index:10;top:56px;right:var(--s3);width:min(440px,calc(100% - 2 * var(--s3)));max-height:calc(100% - 72px);overflow:auto;box-shadow:var(--shadow-3)}
+.trashlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.trashlist li{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) 0;border-top:1px solid var(--line)}
+.trashlist li:first-child{border-top:0}
+.undotoast{position:fixed;z-index:101;bottom:var(--s5);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--s3);max-width:min(640px,calc(100vw - 32px));background:var(--chrome);color:var(--on-chrome);padding:8px 8px 8px 16px;border-radius:var(--radius);box-shadow:var(--shadow-3);animation:toastin var(--mid) var(--ease)}
+.undotoast button.x{color:var(--chrome-muted)}
+.undotoast button.x:hover{color:var(--on-chrome);background:var(--chrome-raised)}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,8px)}}
+@media (prefers-reduced-motion:reduce){.undotoast{animation:none}}
 #toast{position:fixed;bottom:var(--s5);left:50%;transform:translate(-50%,12px);background:var(--chrome);color:var(--on-chrome);padding:10px 16px;border-radius:var(--radius);box-shadow:var(--shadow-3);opacity:0;transition:opacity var(--mid) var(--ease),transform var(--mid) var(--ease);pointer-events:none;z-index:100}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 

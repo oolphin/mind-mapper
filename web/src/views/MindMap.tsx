@@ -6,6 +6,10 @@ import {
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
 import { initials } from "../components/ModeSwitch";
+import { UndoToast } from "../components/UndoToast";
+import { type History, type Step, typing, useHistory } from "../history";
+import { useMapActions } from "../mapActions";
+import { MapTrash } from "./MapTrash";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
 import { t } from "../i18n";
@@ -152,14 +156,46 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const fail = useCallback((e: Error) => { setMessage(errorText(e)); reload(); }, [reload]);
   const depList = deps.data ?? NO_DEPS;
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
+  const nameOf = (id: string) => directory.data?.find((p) => p.id === id)?.display_name ?? "?";
 
+  const actions = useMapActions(projectId);
+  const history = useHistory(projectId);
+  const [notice, setNotice] = useState<{ message: string; step: Step } | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  useEffect(() => history.onNotice(setNotice), [history]);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const run = useCallback(async (how: "undo" | "redo") => {
+    const err = await (how === "undo" ? history.undo() : history.redo());
+    setMessage(err ?? "");
+  }, [history]);
+  // Ctrl+Z / Cmd+Z annule, Ctrl+Y ou Ctrl+Maj+Z rétablit. Dans un champ de saisie, le navigateur garde la main.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || typing(e.target)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); void run("undo"); }
+      else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); void run("redo"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [run]);
+
+  const ok = () => setMessage("");
   const assign = useMutation({
-    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => api.addAssignee(projectId, nodeId, personId),
-    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => {
+      const n = byId.get(nodeId);
+      if (!n) return Promise.resolve();
+      return actions.assign(n, personId, nameOf(personId));
+    },
+    onSuccess: ok, onError: fail,
   });
   const unassign = useMutation({
-    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => api.removeAssignee(projectId, nodeId, personId),
-    onSuccess: reload, onError: fail,
+    mutationFn: ({ nodeId, personId }: { nodeId: string; personId: string }) => {
+      const n = byId.get(nodeId);
+      if (!n) return Promise.resolve();
+      return actions.unassign(n, personId, nameOf(personId));
+    },
+    onSuccess: ok, onError: fail,
   });
   // Référence stable : la fonction est passée aux tuiles sans les recalculer à chaque rendu.
   const assignRef = useRef(assign.mutate);
@@ -169,23 +205,26 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   unassignRef.current = unassign.mutate;
   const onUnassign = useCallback((nodeId: string, personId: string) => unassignRef.current({ nodeId, personId }), []);
   const move = useMutation({
-    mutationFn: ({ id, parent }: { id: string; parent: string | null }) =>
-      api.moveNode(projectId, id, parent, byId.get(id)?.version ?? 0),
-    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+    mutationFn: ({ id, parent }: { id: string; parent: string | null }) => {
+      const n = byId.get(id);
+      if (!n) return Promise.resolve();
+      return actions.move(n, parent, data);
+    },
+    onSuccess: ok, onError: fail,
   });
   const savePos = useMutation({
-    mutationFn: (positions: { id: string; x: number | null; y: number | null }[]) => api.saveLayout(projectId, positions),
+    mutationFn: (positions: { id: string; x: number | null; y: number | null }[]) => actions.place(positions, data),
     onError: fail,
   });
-  const resetPos = useMutation({ mutationFn: () => api.resetLayout(projectId), onSuccess: reload, onError: fail });
+  const resetPos = useMutation({ mutationFn: () => actions.resetLayout(data), onSuccess: ok, onError: fail });
   const addDep = useMutation({
-    mutationFn: (d: Dependency) => api.addDependency(projectId, d),
-    onSuccess: () => { setMessage(""); reload(); }, onError: fail,
+    mutationFn: (d: Dependency) => actions.addDependency(d, data),
+    onSuccess: ok, onError: fail,
   });
-  const removeDep = useMutation({ mutationFn: (d: Dependency) => api.removeDependency(projectId, d), onSuccess: reload, onError: fail });
+  const removeDep = useMutation({ mutationFn: (d: Dependency) => actions.removeDependency(d, data), onSuccess: ok, onError: fail });
   const addPhase = useMutation({
-    mutationFn: () => api.addNode(projectId, { parent_id: null, kind: "phase", title: t("Nouvelle phase") }),
-    onSuccess: (n) => { reload(); setSelected(n.id); },
+    mutationFn: () => actions.create({ parent_id: null, kind: "phase", title: t("Nouvelle phase") }),
+    onSuccess: (n) => { ok(); setSelected(n.id); }, onError: fail,
   });
 
   // Tuiles et liens calculés depuis les données ; la position suit la souris pendant un glisser.
@@ -285,23 +324,32 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   return (
     <Workspace map={
       <div className="card map">
-        {canEdit && data.length > 0 && (
-          <div className="maptools">
-            <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>
-            <div className="pills" aria-label={t("Personnes à glisser sur une tâche")}>
-              {people.map((p) => (
-                <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={t("Glisser sur une tâche pour l'affecter à {name}", { name: p.display_name })}
-                  onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
-                  {p.display_name}
-                </span>
-              ))}
-            </div>
-            <button className="btn ghost small" disabled={resetPos.isPending}
-              onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
-              {t("Réorganiser")}
+        <div className="maptools">
+          <UndoRedo history={history} onRun={run} />
+          {canEdit && data.length > 0 && (
+            <>
+              <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>
+              <div className="pills" aria-label={t("Personnes à glisser sur une tâche")}>
+                {people.map((p) => (
+                  <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={t("Glisser sur une tâche pour l'affecter à {name}", { name: p.display_name })}
+                    onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
+                    {p.display_name}
+                  </span>
+                ))}
+              </div>
+              <button className="btn ghost small" disabled={resetPos.isPending}
+                onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
+                {t("Réorganiser")}
+              </button>
+            </>
+          )}
+          {canEdit && (
+            <button className="btn ghost small" aria-expanded={trashOpen} onClick={() => setTrashOpen((v) => !v)}
+              title={t("Tâches supprimées, restaurables pendant le délai de conservation")}>
+              {t("Corbeille")}
             </button>
-          </div>
-        )}
+          )}
+        </div>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {data.length === 0 ? (
           <div className="empty">
@@ -320,6 +368,9 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             <Controls showInteractive={false} />
           </ReactFlow>
         )}
+        {trashOpen && canEdit && <MapTrash projectId={projectId} actions={actions} onClose={() => setTrashOpen(false)} onMessage={setMessage} />}
+        {notice && <UndoToast message={notice.message} onClose={closeNotice}
+          onUndo={() => { if (history.nextUndo === notice.step) void run("undo"); }} />}
         {link?.s && link.t && (
           <div className="linkdlg card stackv" role="dialog" aria-label={t("Type de lien")}>
             <strong>{t("Relier « {a} » à « {b} »", { a: link.s.title, b: link.t.title })}</strong>
@@ -334,10 +385,29 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
         )}
       </div>
     } panel={
-      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} />
+      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} onError={fail} />
         : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
     } />
+  );
+}
+
+/** Boutons Annuler / Rétablir, avec l'action concernée en info-bulle. */
+function UndoRedo({ history, onRun }: { history: History; onRun: (how: "undo" | "redo") => void }) {
+  const u = history.nextUndo, r = history.nextRedo;
+  return (
+    <div className="undoredo" role="group" aria-label={t("Historique")}>
+      <button className="btn ghost small" disabled={!history.canUndo} onClick={() => onRun("undo")}
+        title={u ? t("Annuler : {label} (Ctrl+Z)", { label: u.label }) : t("Rien à annuler")}
+        aria-label={u ? t("Annuler : {label}", { label: u.label }) : t("Rien à annuler")}>
+        {t("↶ Annuler")}
+      </button>
+      <button className="btn ghost small" disabled={!history.canRedo} onClick={() => onRun("redo")}
+        title={r ? t("Rétablir : {label} (Ctrl+Y)", { label: r.label }) : t("Rien à rétablir")}
+        aria-label={r ? t("Rétablir : {label}", { label: r.label }) : t("Rien à rétablir")}>
+        {t("↷ Rétablir")}
+      </button>
+    </div>
   );
 }
 

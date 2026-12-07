@@ -2,27 +2,31 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, ApiError, CHECKLIST_TEMPLATES, type ChecklistItem, type NodeChanges, type PlanNode, type Status, STATUS_LABEL } from "../api";
 import { t } from "../i18n";
+import { type MapActions, useMapActions } from "../mapActions";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
 }
 
-function Checklist({ projectId, node, canEdit, onError, refresh }: {
-  projectId: string; node: PlanNode; canEdit: boolean; onError: (e: Error) => void; refresh: () => void;
+function Checklist({ node, canEdit, onError, actions }: {
+  node: PlanNode; canEdit: boolean; onError: (e: Error) => void; actions: MapActions;
 }) {
   const [label, setLabel] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
-  const opts = { onSuccess: refresh, onError };
-  const toggle = useMutation({ mutationFn: ({ id, done }: { id: string; done: boolean }) => api.toggle(projectId, id, done), ...opts });
-  const add = useMutation({ mutationFn: (l: string) => api.addItem(projectId, node.id, l), onSuccess: () => { setLabel(""); refresh(); }, onError });
-  const edit = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { label?: string; is_blocking?: boolean } }) => api.editItem(projectId, id, body),
-    onSuccess: () => { setEditing(null); refresh(); }, onError,
-  });
-  const drop = useMutation({ mutationFn: (id: string) => api.deleteItem(projectId, id), ...opts });
-  const order = useMutation({ mutationFn: (ids: string[]) => api.reorderItems(projectId, node.id, ids), ...opts });
-  const tpl = useMutation({ mutationFn: (key: string) => api.applyTemplate(projectId, node.id, key), ...opts });
   const items = node.checklist;
+  const item = (id: string) => items.find((c) => c.id === id) as ChecklistItem;
+  const toggle = useMutation({ mutationFn: ({ id, done }: { id: string; done: boolean }) => actions.toggleItem(node, item(id), done), onError });
+  const add = useMutation({ mutationFn: (l: string) => actions.addItem(node, l), onSuccess: () => setLabel(""), onError });
+  const edit = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { label?: string; is_blocking?: boolean } }) => actions.editItem(node, item(id), body),
+    onSuccess: () => setEditing(null), onError,
+  });
+  const drop = useMutation({ mutationFn: (id: string) => actions.deleteItem(node, item(id)), onError });
+  const order = useMutation({ mutationFn: (ids: string[]) => actions.reorderItems(node, ids), onError });
+  const tpl = useMutation({
+    mutationFn: (key: string) => actions.applyTemplate(node, key, CHECKLIST_TEMPLATES.find((c) => c.key === key)?.label ?? key),
+    onError,
+  });
   const done = items.filter((c) => c.is_done).length;
   function move(c: ChecklistItem, delta: number) {
     const ids = items.map((x) => x.id);
@@ -67,7 +71,7 @@ function Checklist({ projectId, node, canEdit, onError, refresh }: {
                   onClick={() => edit.mutate({ id: c.id, body: { is_blocking: !c.is_blocking } })}>!</button>
                 <button title={t("Monter")} aria-label={t("Monter {label}", { label: c.label })} disabled={i === 0} onClick={() => move(c, -1)}>↑</button>
                 <button title={t("Descendre")} aria-label={t("Descendre {label}", { label: c.label })} disabled={i === items.length - 1} onClick={() => move(c, 1)}>↓</button>
-                <button title={t("Supprimer")} aria-label={t("Supprimer {label}", { label: c.label })} onClick={() => { if (confirm(t("Supprimer « {label} » ?", { label: c.label }))) drop.mutate(c.id); }}>×</button>
+                <button title={t("Supprimer (Ctrl+Z pour annuler)")} aria-label={t("Supprimer {label}", { label: c.label })} onClick={() => drop.mutate(c.id)}>×</button>
               </span>
             )}
           </li>
@@ -93,42 +97,46 @@ function Checklist({ projectId, node, canEdit, onError, refresh }: {
   );
 }
 
-export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
+export function NodePanel({ projectId, node, all, onSelect, canEdit, onError: report }: {
   projectId: string; node: PlanNode; all: PlanNode[]; onSelect: (id: string | null) => void; canEdit: boolean;
+  onError?: (e: Error) => void;
 }) {
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: ["nodes", projectId] });
+  const actions = useMapActions(projectId);
   const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [creating, setCreating] = useState(false);
-  const onError = (e: Error) =>
+  const onError = (e: Error) => {
     alertMsg(e instanceof ApiError && e.status === 409 ? e.message || t("Ce nœud a été modifié par quelqu'un d'autre, la carte est rechargée.")
       : e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas cette action.") : e.message);
+    report?.(e);
+  };
   const patch = useMutation({
-    mutationFn: (body: NodeChanges) => api.patchNode(projectId, node.id, { ...body, version: node.version }),
-    onSuccess: refresh, onError: (e) => { onError(e); refresh(); },
+    mutationFn: (body: NodeChanges) => actions.patch(node, body),
+    onError,
   });
   const add = useMutation({
-    mutationFn: () => api.addNode(projectId, { parent_id: node.id, kind: "tache", title: t("Nouvelle tâche") }),
-    onSuccess: (n) => { refresh(); onSelect(n.id); }, onError,
+    mutationFn: () => actions.create({ parent_id: node.id, kind: "tache", title: t("Nouvelle tâche") }),
+    onSuccess: (n) => onSelect(n.id), onError,
   });
   const remove = useMutation({
-    mutationFn: () => api.deleteNode(projectId, node.id),
-    onSuccess: () => { onSelect(null); refresh(); }, onError,
+    mutationFn: () => actions.remove(node, all),
+    onSuccess: () => onSelect(null), onError,
   });
+  const nameOf = (id: string) => people.data?.find((p) => p.id === id)?.display_name ?? "?";
   const addPerson = useMutation({
-    mutationFn: ({ id, lead }: { id: string; lead?: boolean }) => api.addAssignee(projectId, node.id, id, lead),
-    onSuccess: refresh, onError,
+    mutationFn: ({ id, lead, name }: { id: string; lead?: boolean; name?: string }) => actions.assign(node, id, name ?? nameOf(id), lead),
+    onError,
   });
   const dropPerson = useMutation({
-    mutationFn: (id: string) => api.removeAssignee(projectId, node.id, id),
-    onSuccess: refresh, onError,
+    mutationFn: (id: string) => actions.unassign(node, id, nameOf(id)),
+    onError,
   });
   const person = useMutation({
     mutationFn: (body: { display_name: string; email: string | null }) => api.createPerson(projectId, body),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["directory"] });
       setCreating(false);
-      addPerson.mutate({ id: p.id });
+      addPerson.mutate({ id: p.id, name: p.display_name });
     },
     onError,
   });
@@ -138,7 +146,7 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
     const what = sub
       ? t(sub > 1 ? "« {title} » et ses {n} sous-tâches" : "« {title} » et sa sous-tâche", { title: node.title, n: sub })
       : t("« {title} »", { title: node.title });
-    if (confirm(t("Supprimer {what} ? Cette action est définitive.", { what }))) remove.mutate();
+    if (!sub || confirm(t("Supprimer {what} ? Vous pourrez revenir en arrière avec Annuler (Ctrl+Z) ou depuis la corbeille de la carte.", { what }))) remove.mutate();
   }
 
   function createPerson(e: FormEvent<HTMLFormElement>) {
@@ -207,7 +215,7 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
         <input type="date" value={node.due_at ? node.due_at.slice(0, 10) : ""}
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
-      <Checklist projectId={projectId} node={node} canEdit={canEdit} onError={onError} refresh={refresh} />
+      <Checklist node={node} canEdit={canEdit} onError={onError} actions={actions} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } from "./api";
+import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
 import { UndoToast } from "./components/UndoToast";
-import { setLang, t } from "./i18n";
-import { setModePref } from "./theme";
+import { LANGS, setLang, t, useLang } from "./i18n";
+import { MODE_LABEL, type ModePref, setModePref } from "./theme";
 import { Customize } from "./views/Customize";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
@@ -74,13 +75,51 @@ export function App() {
     mutationFn: (pid: string) => api.exportProject(pid),
     onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
+  const uiLang = useLang();
+  const list = projects.data ?? [];
+  const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
+  const isAdmin = !!me.data?.is_admin;
+
+  // Commandes de la palette Ctrl+K (les tâches de la carte y sont ajoutées par la palette elle-même)
+  const commands = useMemo<Command[]>(() => {
+    const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
+    const tabs: [Tab, string, boolean][] = [
+      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
+      ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
+      ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
+      ["motdepasse", "Mon compte et mot de passe", true],
+    ];
+    const out: Command[] = tabs.filter(([, , ok]) => ok).map(([id, label]) => ({
+      id: `tab:${id}`, label: t(label), group: go, run: () => setTab(id),
+    }));
+    if (project?.can_edit) {
+      out.push({ id: "export", label: t("Exporter l'intervention"), group: work, hint: project.code, run: () => exporter.mutate(project.id) });
+    }
+    for (const p of list) {
+      if (p.id === project?.id) continue;
+      out.push({ id: `p:${p.id}`, label: p.title, group: others, hint: p.code, keywords: p.code, run: () => { setCurrent(p); setTab("carte"); } });
+    }
+    for (const m of ["light", "dark", "system"] as ModePref[]) {
+      out.push({
+        id: `mode:${m}`, label: t("Mode : {mode}", { mode: t(MODE_LABEL[m]) }), group: view, keywords: "theme thème clair sombre",
+        run: () => { setModePref(m); api.savePreferences({ theme_mode: m }).catch(() => undefined); },
+      });
+    }
+    for (const l of LANGS) {
+      if (l.code === uiLang) continue;
+      out.push({
+        id: `lang:${l.code}`, label: t("Langue : {lang}", { lang: l.label }), group: view, keywords: "language langue",
+        run: () => { api.savePreferences({ lang: l.code }).catch(() => undefined); setLang(l.code); },
+      });
+    }
+    out.push({ id: "logout", label: t("Déconnexion"), group: account, run: async () => { await api.logout(); qc.clear(); location.reload(); } });
+    return out;
+  }, [list, project, isAdmin, uiLang, exporter, qc]);
 
   if (me.isPending || settings.isPending) return <p className="pad">{t("Chargement…")}</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
   if (me.data.must_change_password || me.data.mfa_required) return <FirstSteps me={me.data} onDone={reloadMe} />;
 
-  const list = projects.data ?? [];
-  const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
   );
@@ -94,6 +133,10 @@ export function App() {
             {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
             <span>{BRAND.name}</span>
           </div>
+          <button className="btn ghost sm kbd-hint" onClick={openPalette} title={t("Palette de commandes (Ctrl+K)")}
+            aria-label={t("Palette de commandes (Ctrl+K)")}>
+            <kbd>Ctrl</kbd><kbd>K</kbd>
+          </button>
           <LangSwitch signedIn />
           <ModeSwitch signedIn />
           <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
@@ -149,9 +192,9 @@ export function App() {
             <ImportProject onImported={imported} />
           </div>
         )}
-        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
-        {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => projectDeleted(project)} />
         )}
@@ -177,6 +220,7 @@ export function App() {
         <UndoToast message={t("« {title} » est dans la corbeille.", { title: trashed.title })}
           onUndo={() => undelete.mutate(trashed)} onClose={closeTrashed} seconds={15} />
       )}
+      <CommandPalette commands={commands} project={project} />
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>
   );

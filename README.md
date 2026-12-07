@@ -61,6 +61,8 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 🌗 **Clair, sombre ou système** | Chacun choisit son mode d'un clic dans le bandeau, et le mode « système » bascule tout seul le soir. Les contrastes restent lisibles quelle que soit la couleur choisie. |
 | 🌍 **En français ou en anglais** | Chacun choisit sa langue dans le bandeau, l'application suit celle du navigateur à la première visite. Messages, dates, modèles fournis : tout suit. Ce que l'équipe saisit reste tel quel. |
 | 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
+| 🧾 **Le rapport en un clic** | Un PDF soigné, à vos couleurs, prêt à remettre au client : avancement, écarts relevés tout seuls, check-lists avec qui a coché quoi, plan d'adressage, journal et cadre de validation. En français ou en anglais. |
+| 📚 **Une bibliothèque de modèles** | Une intervention réussie devient un modèle en un clic, et la suivante part de là, échéances recalées sur la nouvelle date. Les modèles se partagent entre équipes par fichier. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
 | 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. |
@@ -123,6 +125,21 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
       <b>Personnalisation</b><br>
       Nom, logo, thème clair et sombre, états des tâches, modèles de check-lists, types d'intervention.
       <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/personnalisation.png"><img src="docs/captures/clair/personnalisation.png" alt="Onglet Personnalisation"></picture>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%">
+      <b>Le rapport PDF, à vos couleurs</b><br>
+      Avancement, écarts relevés tout seuls, check-lists avec qui a coché quoi, plan d'adressage et journal.
+      <img src="docs/captures/clair/rapport-pdf.png" alt="Première page du rapport PDF d'une intervention">
+    </td>
+    <td width="50%">
+      <b>La bibliothèque de modèles</b><br>
+      Une intervention réussie devient un modèle ; la suivante part de là.
+      <img src="docs/captures/clair/modeles.png" alt="Onglet Modèles">
     </td>
   </tr>
 </table>
@@ -194,9 +211,9 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
-Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
+Ce qui arrive : supervision, livrables, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 
 ## Participer
 

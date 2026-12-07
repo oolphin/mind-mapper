@@ -31,7 +31,7 @@ Un assistant pose trois questions. Entrée garde la valeur proposée entre croch
 Un récapitulatif s'affiche. Répondez non pour corriger une réponse, sinon l'installation démarre et se déroule seule, en sept étapes affichées à l'écran :
 
 1. vérification du serveur : systemd, place disque, horloge (les codes de double authentification dépendent de l'heure exacte) ;
-2. paquets système : PostgreSQL, Python, le reverse proxy et les outils nécessaires ;
+2. paquets système : PostgreSQL, Python, le reverse proxy, Pango et les polices DejaVu (pour le rapport PDF) et les outils nécessaires ;
 3. environnement Python : le script cherche un Python 3.12 ou plus capable de créer un environnement virtuel, en le testant réellement. S'il manque le module venv (le paquet `python3.x-venv` sur Debian et Ubuntu), il l'installe. Un environnement absent, incomplet ou bâti sur une ancienne version de Python est refait ;
 4. base de données : initialisation de PostgreSQL si besoin, base et compte dédiés, mot de passe aléatoire ;
 5. application : API et dépendances, migrations, premier administrateur, interface ;

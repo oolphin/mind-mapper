@@ -141,38 +141,11 @@ bundle() {
   finish_bundle "$out"
 }
 
-# Fichier hors ligne : l'application plus, pour chaque distribution, un dépôt local de
-# paquets système et les wheels Python. Les parties sont fabriquées par la CI, une par
-# distribution (.github/scripts/offline_part.sh), dans des dossiers <clé>/{repo,wheels}.
-bundle_offline() {
-  local out="$1" parts="$2" version stage key
-  [[ -d $parts ]] || die "dossier des parties introuvable : $parts"
-  stage="$(mktemp -d)"
-  trap 'rm -rf "$stage"' RETURN
-  version="$(stage_app "$stage")"
-  mkdir -p "$stage/app/offline"
-  for key in "$parts"/*/; do
-    key="$(basename "$key")"
-    [[ -d $parts/$key/repo && -d $parts/$key/wheels ]] || die "partie incomplète : $key"
-    cp -r "$parts/$key" "$stage/app/offline/$key"
-  done
-  (cd "$stage/app/offline" && ls -d -- */ | tr -d / | tr '\n' ' ') > "$stage/app/offline/DISTRIBUTIONS"
-  log "Assemblage de $out (version $version, hors ligne : $(cat "$stage/app/offline/DISTRIBUTIONS"))"
-  mkdir -p "$(dirname "$out")"
-  {
-    script_head "$version-hors-ligne"
-    echo "${PAYLOAD_MARK}_HORS_LIGNE"
-    # Données binaires brutes après le repère : pas de base64, les paquets sont déjà compressés.
-    tar -C "$stage/app" --owner=0 --group=0 --numeric-owner -cf - api web offline
-  } > "$out"
-  finish_bundle "$out"
-}
-
 # =============================================================================
 # Options
 # =============================================================================
 
-DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ADMIN_NAME="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0 LIST_PACKAGES=0
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ADMIN_NAME="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
@@ -186,8 +159,6 @@ while [[ $# -gt 0 ]]; do
     --reset-admin) RESET_ADMIN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
-    --list-packages) LIST_PACKAGES=1; ASSUME_YES=1; shift ;;   # utilisé pour fabriquer le paquet hors ligne
-    --bundle-offline) bundle_offline "${2:?--bundle-offline attend un chemin de sortie}" "${3:?et le dossier des parties}"; exit 0 ;;
     -h|--help) sed -n '2,/^set -euo pipefail$/p' "$SELF" | sed '$d'; exit 0 ;;
     -*) die "option inconnue : $1" ;;
     *) DOMAIN="$1"; shift ;;
@@ -394,7 +365,7 @@ UPDATE=0
 [[ -f $ENV_FILE ]] && UPDATE=1
 [[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
 
-[[ $LIST_PACKAGES == 1 ]] || printf '\n  %sMind Mapper %s%s\n' "$B" "$BUNDLE_VERSION" "$N"
+printf '\n  %sMind Mapper %s%s\n' "$B" "$BUNDLE_VERSION" "$N"
 if [[ $UPDATE == 1 ]]; then
   # Mise à jour ou réinstallation sur une base gardée : rien n'est redemandé.
   DOMAIN="${DOMAIN:-$(saved MM_DOMAIN)}"
@@ -479,11 +450,9 @@ DOMAIN="${DOMAIN,,}"
 valid_port "$PORT" || die "port HTTPS invalide : $PORT"
 valid_port "$API_PORT" || die "port de l'API invalide : $API_PORT"
 [[ $PORT != "$API_PORT" ]] || die "le port HTTPS et le port de l'API doivent être différents"
-if [[ $LIST_PACKAGES == 0 ]]; then
-  problem="$(https_port_problem "$PORT")"
-  [[ -z $problem ]] || die "port HTTPS $PORT impossible : $problem. Choisissez-en un autre avec --port"
-  api_port_free "$API_PORT" || die "le port $API_PORT de l'API est déjà utilisé par $(port_owner "$API_PORT") : choisissez-en un autre avec --api-port"
-fi
+problem="$(https_port_problem "$PORT")"
+[[ -z $problem ]] || die "port HTTPS $PORT impossible : $problem. Choisissez-en un autre avec --port"
+api_port_free "$API_PORT" || die "le port $API_PORT de l'API est déjà utilisé par $(port_owner "$API_PORT") : choisissez-en un autre avec --api-port"
 if [[ $RESET_ADMIN == 1 && -z $ADMIN_EMAIL ]]; then die "--reset-admin demande --admin-email"; fi
 if [[ -n $ADMIN_EMAIL ]]; then
   [[ $ADMIN_EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || die "identifiant invalide : $ADMIN_EMAIL"
@@ -513,16 +482,9 @@ fi
 [[ $PROXY == caddy || $PROXY == nginx ]] || die "--proxy accepte caddy ou nginx"
 [[ $FAMILY == rhel && $PROXY == caddy ]] && die "Caddy n'est pas disponible dans les dépôts RHEL, utilisez --proxy nginx"
 
-# Clé de la distribution, qui désigne les paquets à prendre dans le fichier hors ligne
-case $FAMILY in
-  rhel) DISTRO_KEY="el-$RHEL_MAJOR" ;;
-  *) DISTRO_KEY="$ID-$VERSION_ID" ;;
-esac
-
-# Paquets système nécessaires. Pour le fichier hors ligne, on prend les deux proxys
-# quand la distribution les propose, pour laisser le choix à l'installation.
+# Paquets système nécessaires, avec le reverse proxy choisi.
 # Pango, HarfBuzz et les polices DejaVu servent au rapport PDF (WeasyPrint).
-package_list() {  # package_list "proxy(s)"
+package_list() {  # package_list proxy
   if [[ $FAMILY == debian ]]; then
     echo "python3 python3-venv postgresql $1 rsync openssl curl ca-certificates iproute2 tar gzip" \
       "libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core"
@@ -533,12 +495,6 @@ package_list() {  # package_list "proxy(s)"
       "pango harfbuzz dejavu-sans-fonts dejavu-sans-mono-fonts"
   fi
 }
-if [[ $LIST_PACKAGES == 1 ]]; then
-  if [[ $FAMILY == rhel ]]; then echo "PKGS=$(package_list nginx)"; else echo "PKGS=$(package_list "caddy nginx")"; fi
-  echo "KEY=$DISTRO_KEY"
-  exit 0
-fi
-
 # =============================================================================
 # Vérification du serveur
 # =============================================================================
@@ -562,9 +518,7 @@ quiet() {
 step 1 "Vérification du serveur"
 [[ -d /run/systemd/system ]] || die "systemd n'est pas actif : Mind Mapper s'installe comme service systemd (serveur ou machine virtuelle, pas un conteneur simple)."
 free_mb() { df -Pm "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
-need_tmp=300
-grep -aqx "${PAYLOAD_MARK}_HORS_LIGNE" "$SELF" && need_tmp=1500
-for spec in "/var/tmp:$need_tmp" "/opt:500" "/var/lib:500"; do
+for spec in "/var/tmp:300" "/opt:500" "/var/lib:500"; do
   dir="${spec%%:*}" need="${spec##*:}"
   mb="$(free_mb "$dir")"
   [[ -z $mb ]] || (( mb >= need )) || die "place insuffisante dans $dir : $mb Mo libres, il en faut environ $need."
@@ -589,19 +543,11 @@ on_exit() {
   exit "$rc"
 }
 trap on_exit EXIT
-SRC="" OFFLINE=0
+SRC=""
 payload_line() { grep -a -n -m1 -x "$1" "$SELF" | cut -d: -f1; }
 if line="$(payload_line "$PAYLOAD_MARK")" && [[ -n $line ]]; then
   tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
   SRC="$WORK"
-elif line="$(payload_line "${PAYLOAD_MARK}_HORS_LIGNE")" && [[ -n $line ]]; then
-  log "Extraction des paquets de cette distribution depuis le fichier hors ligne"
-  # Seules l'application et les paquets de cette distribution sont extraits.
-  tail -n +"$((line + 1))" "$SELF" | tar -xf - -C "$WORK" api web offline/DISTRIBUTIONS "offline/$DISTRO_KEY" 2>/dev/null \
-    || { [[ -d $WORK/api ]] || die "contenu embarqué illisible, fichier incomplet ?"; }
-  [[ -d $WORK/offline/$DISTRO_KEY ]] || die "ce fichier hors ligne ne contient pas de paquets pour ${PRETTY_NAME:-$ID} ($DISTRO_KEY). Distributions incluses : $(cat "$WORK/offline/DISTRIBUTIONS" 2>/dev/null || echo inconnues)"
-  SRC="$WORK" OFFLINE=1
-  OFFDIR="$WORK/offline/$DISTRO_KEY"
 fi
 
 # =============================================================================
@@ -612,43 +558,23 @@ fi
 # Les sorties des gestionnaires de paquets vont dans le journal d'installation ; en cas
 # d'échec, ses dernières lignes sont affichées.
 
-if [[ $OFFLINE == 1 && $FAMILY == debian ]]; then
-  echo "deb [trusted=yes] file:$OFFDIR/repo ./" > "$WORK/offline.list"
-  APT_OFF=(-o "Dir::Etc::SourceList=$WORK/offline.list" -o "Dir::Etc::SourceParts=/dev/null"
-           -o "Dir::State::Lists=$WORK/apt-lists" -o "APT::Sandbox::User=root")
-  mkdir -p "$WORK/apt-lists/partial"
-fi
 APT_UPDATED=0
-# pkg_install PAQUET... : installe ce qui manque, depuis les dépôts de la distribution ou,
-# hors ligne, depuis le dépôt local extrait du fichier.
+# pkg_install PAQUET... : installe ce qui manque, depuis les dépôts de la distribution.
 pkg_install() {
   if [[ $FAMILY == debian ]]; then
     export DEBIAN_FRONTEND=noninteractive
     # Sur un serveur tout juste installé, les mises à jour automatiques tiennent souvent le
     # verrou d'apt : on attend qu'elles finissent au lieu d'échouer.
     local apt=(apt-get -o DPkg::Lock::Timeout=600)
-    if [[ $OFFLINE == 1 ]]; then
-      apt+=("${APT_OFF[@]}")
-      if [[ $APT_UPDATED == 0 ]]; then "${apt[@]}" update -q || return 1; APT_UPDATED=1; fi
-      "${apt[@]}" install -y -q --no-install-recommends "$@"
-    else
-      if [[ $APT_UPDATED == 0 ]]; then "${apt[@]}" update -q || return 1; APT_UPDATED=1; fi
-      "${apt[@]}" install -y -q "$@"
-    fi
-  elif [[ $OFFLINE == 1 ]]; then
-    local hotfix=()
-    # RHEL 9 : PostgreSQL 16 vient d'un module d'AppStream. Sans les métadonnées de module,
-    # module_hotfixes autorise ces paquets depuis le dépôt local.
-    [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && hotfix=(--setopt=mm-hors-ligne.module_hotfixes=true)
-    dnf -y -q install --disablerepo='*' --repofrompath="mm-hors-ligne,$OFFDIR/repo" --enablerepo=mm-hors-ligne \
-      --nogpgcheck --setopt=install_weak_deps=False "${hotfix[@]}" "$@"
+    if [[ $APT_UPDATED == 0 ]]; then "${apt[@]}" update -q || return 1; APT_UPDATED=1; fi
+    "${apt[@]}" install -y -q "$@"
   else
     dnf -y -q install "$@"
   fi
 }
 
-step 2 "Paquets système$([[ $OFFLINE == 1 ]] && echo ', depuis le fichier hors ligne')"
-if [[ $OFFLINE == 0 && $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
+step 2 "Paquets système"
+if [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
   # RHEL 9 livre PostgreSQL 13 et Python 3.9 par défaut : on prend les versions récentes d'AppStream.
   quiet "le choix de PostgreSQL 16" dnf -y -q module reset postgresql
   quiet "le choix de PostgreSQL 16" dnf -y -q module enable postgresql:16
@@ -910,12 +836,8 @@ step 5 "Application"
 rsync -a --delete "$SRC/api/" "$PREFIX/api/"
 # L'environnement Python a été préparé (et vérifié) à l'étape 3.
 VPY="$PREFIX/venv/bin/python"
-if [[ $OFFLINE == 1 ]]; then
-  quiet "l'installation des dépendances Python" "$VPY" -m pip install -q --no-index --find-links "$OFFDIR/wheels" "$PREFIX/api"
-else
-  quiet "la mise à jour de pip" "$VPY" -m pip install -q --upgrade pip
-  quiet "l'installation des dépendances Python" "$VPY" -m pip install -q "$PREFIX/api"
-fi
+quiet "la mise à jour de pip" "$VPY" -m pip install -q --upgrade pip
+quiet "l'installation des dépendances Python" "$VPY" -m pip install -q "$PREFIX/api"
 ok "API et dépendances Python installées"
 rm -rf "$PREFIX"/api/*.egg-info "$PREFIX"/api/build
 

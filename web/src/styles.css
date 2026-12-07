@@ -130,6 +130,7 @@ p.err[role=status],p.ok[role=status],p.err[role=alert]{margin:0;padding:var(--s2
 /* ---------- Champs ---------- */
 label{display:grid;gap:6px;font-size:13px;font-weight:500;color:var(--muted)}
 label.inline{display:flex;align-items:center;gap:var(--s2);color:var(--ink);font-weight:400;font-size:14px}
+fieldset.plain{border:0;padding:0;margin:0}fieldset.plain legend{padding:0;margin-bottom:var(--s1);font-weight:600;font-size:14px}
 input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]),select,textarea{
   background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:0 var(--s3);
   font-size:15px;min-height:var(--control);color:var(--ink);transition:border-color var(--fast),box-shadow var(--fast);
@@ -224,6 +225,9 @@ body.noscroll{overflow:hidden}
 .react-flow__edge:hover path{stroke:var(--accent-ink)}
 .react-flow__edge.dep path{stroke-dasharray:6 4;stroke:var(--accent-ink)}
 .react-flow__edge-textbg{fill:var(--surface)}
+/* Déplacement en bloc : les sous-tâches qui suivent se soulèvent un peu, leurs liens prennent la couleur principale */
+.react-flow__edge-path.tentacle{stroke:var(--accent);stroke-width:2.2;stroke-linecap:round}
+.react-flow__node.suit>.node{box-shadow:0 8px 22px -8px var(--accent)}
 .react-flow__edge-text{fill:var(--accent-ink);font:600 11px var(--font-body)}
 
 /* Tuiles de la carte : une bande de couleur à gauche donne l'état d'un coup d'œil. */

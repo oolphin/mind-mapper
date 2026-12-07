@@ -1150,6 +1150,10 @@ EOF
 cat > /etc/systemd/system/mind-mapper-tls.service <<EOF
 [Unit]
 Description=Mind Mapper - certificat et port HTTPS demandés depuis l'interface
+# Pas de limite de démarrages : plusieurs demandes d'affilée (import, export, port)
+# déclencheraient sinon la limite par défaut de systemd (5 en 10 secondes) et la
+# demande suivante resterait en attente indéfiniment.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

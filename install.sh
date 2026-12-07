@@ -795,7 +795,7 @@ API_PORT="$(get MM_API_PORT)"; API_PORT=${API_PORT:-8000}
 PREFIX=@PREFIX@
 
 # Configuration complète du reverse proxy, d'après api.env (nom, port HTTPS, port de l'API).
-CSP="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+CSP="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data:; style-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 write_proxy() {
   if [[ $PROXY == caddy ]]; then
     if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi

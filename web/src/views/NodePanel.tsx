@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, ApiError, CHECKLIST_TEMPLATES, type ChecklistItem, type NodeChanges, type PlanNode, type Status, STATUS_LABEL } from "../api";
+import { t } from "../i18n";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
@@ -37,10 +38,10 @@ function Checklist({ projectId, node, canEdit, onError, refresh }: {
   return (
     <div className="checklist">
       <div className="row between">
-        <strong>Check-list</strong>
-        {items.length > 0 && <span className="note">{done}/{items.length} faits</span>}
+        <strong>{t("Check-list")}</strong>
+        {items.length > 0 && <span className="note">{t("{done}/{total} faits", { done, total: items.length })}</span>}
       </div>
-      {items.length === 0 && <p className="note">Aucun élément.{canEdit ? " Ajoutez-en ci-dessous ou partez d'un modèle." : ""}</p>}
+      {items.length === 0 && <p className="note">{t("Aucun élément.")}{canEdit ? " " + t("Ajoutez-en ci-dessous ou partez d'un modèle.") : ""}</p>}
       <ul>
         {items.map((c, i) => (
           <li key={c.id} className={c.is_done ? "done" : undefined}>
@@ -54,19 +55,19 @@ function Checklist({ projectId, node, canEdit, onError, refresh }: {
                   if (v && v !== c.label) edit.mutate({ id: c.id, body: { label: v } }); else setEditing(null);
                 }} />
             ) : (
-              <span className="grow" onDoubleClick={() => canEdit && setEditing(c.id)} title={canEdit ? "Double-cliquez pour renommer" : undefined}>
-                {c.label}{c.is_blocking && <em className="blocking"> bloquant</em>}
+              <span className="grow" onDoubleClick={() => canEdit && setEditing(c.id)} title={canEdit ? t("Double-cliquez pour renommer") : undefined}>
+                {c.label}{c.is_blocking && <em className="blocking"> {t("bloquant")}</em>}
               </span>
             )}
             {canEdit && editing !== c.id && (
               <span className="tools">
-                <button title="Renommer" aria-label={`Renommer ${c.label}`} onClick={() => setEditing(c.id)}>✎</button>
-                <button title={c.is_blocking ? "Ne plus bloquer" : "Rendre bloquant : la tâche ne doit pas être close sans lui"}
+                <button title={t("Renommer")} aria-label={t("Renommer {label}", { label: c.label })} onClick={() => setEditing(c.id)}>✎</button>
+                <button title={c.is_blocking ? t("Ne plus bloquer") : t("Rendre bloquant : la tâche ne doit pas être close sans lui")}
                   aria-pressed={c.is_blocking} className={c.is_blocking ? "on" : undefined}
                   onClick={() => edit.mutate({ id: c.id, body: { is_blocking: !c.is_blocking } })}>!</button>
-                <button title="Monter" aria-label={`Monter ${c.label}`} disabled={i === 0} onClick={() => move(c, -1)}>↑</button>
-                <button title="Descendre" aria-label={`Descendre ${c.label}`} disabled={i === items.length - 1} onClick={() => move(c, 1)}>↓</button>
-                <button title="Supprimer" aria-label={`Supprimer ${c.label}`} onClick={() => { if (confirm(`Supprimer « ${c.label} » ?`)) drop.mutate(c.id); }}>×</button>
+                <button title={t("Monter")} aria-label={t("Monter {label}", { label: c.label })} disabled={i === 0} onClick={() => move(c, -1)}>↑</button>
+                <button title={t("Descendre")} aria-label={t("Descendre {label}", { label: c.label })} disabled={i === items.length - 1} onClick={() => move(c, 1)}>↓</button>
+                <button title={t("Supprimer")} aria-label={t("Supprimer {label}", { label: c.label })} onClick={() => { if (confirm(t("Supprimer « {label} » ?", { label: c.label }))) drop.mutate(c.id); }}>×</button>
               </span>
             )}
           </li>
@@ -75,14 +76,14 @@ function Checklist({ projectId, node, canEdit, onError, refresh }: {
       {canEdit && (
         <>
           <form className="row" onSubmit={submit}>
-            <input className="grow" aria-label="Nouvel élément de check-list" placeholder="Nouvel élément…" maxLength={300}
+            <input className="grow" aria-label={t("Nouvel élément de check-list")} placeholder={t("Nouvel élément…")} maxLength={300}
               value={label} onChange={(e) => setLabel(e.target.value)} />
-            <button className="btn sm" disabled={!label.trim() || add.isPending}>Ajouter</button>
+            <button className="btn sm" disabled={!label.trim() || add.isPending}>{t("Ajouter")}</button>
           </form>
           {CHECKLIST_TEMPLATES.length > 0 && (
-            <select aria-label="Appliquer un modèle de check-list" value="" disabled={tpl.isPending}
+            <select aria-label={t("Appliquer un modèle de check-list")} value="" disabled={tpl.isPending}
               onChange={(e) => e.target.value && tpl.mutate(e.target.value)}>
-              <option value="">Partir d'un modèle…</option>
+              <option value="">{t("Partir d'un modèle…")}</option>
               {CHECKLIST_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label} ({t.count})</option>)}
             </select>
           )}
@@ -100,14 +101,14 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
   const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [creating, setCreating] = useState(false);
   const onError = (e: Error) =>
-    alertMsg(e instanceof ApiError && e.status === 409 ? e.message || "Ce nœud a été modifié par quelqu'un d'autre, la carte est rechargée."
-      : e instanceof ApiError && e.status === 403 ? "Votre rôle ne permet pas cette action." : e.message);
+    alertMsg(e instanceof ApiError && e.status === 409 ? e.message || t("Ce nœud a été modifié par quelqu'un d'autre, la carte est rechargée.")
+      : e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas cette action.") : e.message);
   const patch = useMutation({
     mutationFn: (body: NodeChanges) => api.patchNode(projectId, node.id, { ...body, version: node.version }),
     onSuccess: refresh, onError: (e) => { onError(e); refresh(); },
   });
   const add = useMutation({
-    mutationFn: () => api.addNode(projectId, { parent_id: node.id, kind: "tache", title: "Nouvelle tâche" }),
+    mutationFn: () => api.addNode(projectId, { parent_id: node.id, kind: "tache", title: t("Nouvelle tâche") }),
     onSuccess: (n) => { refresh(); onSelect(n.id); }, onError,
   });
   const remove = useMutation({
@@ -134,8 +135,10 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
 
   function confirmDelete() {
     const sub = descendants(node.id, all);
-    const what = sub ? `« ${node.title} » et ses ${sub} sous-tâche${sub > 1 ? "s" : ""}` : `« ${node.title} »`;
-    if (confirm(`Supprimer ${what} ? Cette action est définitive.`)) remove.mutate();
+    const what = sub
+      ? t(sub > 1 ? "« {title} » et ses {n} sous-tâches" : "« {title} » et sa sous-tâche", { title: node.title, n: sub })
+      : t("« {title} »", { title: node.title });
+    if (confirm(t("Supprimer {what} ? Cette action est définitive.", { what }))) remove.mutate();
   }
 
   function createPerson(e: FormEvent<HTMLFormElement>) {
@@ -150,63 +153,63 @@ export function NodePanel({ projectId, node, all, onSelect, canEdit }: {
   const taken = new Set(node.assignees.map((a) => a.user_id));
 
   return (
-    <aside className="card panel" aria-label="Détail du nœud">
-      <label>Intitulé
+    <aside className="card panel" aria-label={t("Détail du nœud")}>
+      <label>{t("Intitulé")}
         <input key={node.id + node.version} defaultValue={node.title}
           onBlur={(e) => e.target.value.trim() && e.target.value !== node.title && patch.mutate({ title: e.target.value.trim() })} />
       </label>
-      <label>Statut
+      <label>{t("Statut")}
         <select value={node.status} onChange={(e) => patch.mutate({ status: e.target.value as Status })}>
           {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </label>
       <div>
-        <strong>Personnes affectées</strong>
-        {node.assignees.length === 0 && <p className="note">Personne pour l'instant.</p>}
+        <strong>{t("Personnes affectées")}</strong>
+        {node.assignees.length === 0 && <p className="note">{t("Personne pour l'instant.")}</p>}
         <ul className="assignees">
           {node.assignees.map((a) => (
             <li key={a.user_id}>
-              <button className={`star${a.is_lead ? " on" : ""}`} title={a.is_lead ? "Responsable de la tâche" : "Désigner comme responsable"}
+              <button className={`star${a.is_lead ? " on" : ""}`} title={a.is_lead ? t("Responsable de la tâche") : t("Désigner comme responsable")}
                 aria-pressed={a.is_lead} onClick={() => addPerson.mutate({ id: a.user_id, lead: !a.is_lead })}>★</button>
               <span>{name.get(a.user_id) ?? "?"}</span>
-              <button className="linkish" onClick={() => dropPerson.mutate(a.user_id)}>Retirer</button>
+              <button className="linkish" onClick={() => dropPerson.mutate(a.user_id)}>{t("Retirer")}</button>
             </li>
           ))}
         </ul>
-        <select aria-label="Ajouter une personne" value="" onChange={(e) => {
+        <select aria-label={t("Ajouter une personne")} value="" onChange={(e) => {
           if (e.target.value === "__new") { setCreating(true); return; }
           if (e.target.value) addPerson.mutate({ id: e.target.value });
         }}>
-          <option value="">+ Ajouter une personne…</option>
+          <option value="">{t("+ Ajouter une personne…")}</option>
           {list.filter((p) => !taken.has(p.id)).map((p) => (
-            <option key={p.id} value={p.id}>{p.display_name}{p.has_login ? "" : " (intervenant)"}</option>
+            <option key={p.id} value={p.id}>{p.display_name}{p.has_login ? "" : t(" (intervenant)")}</option>
           ))}
-          <option value="__new">+ Nouvelle personne…</option>
+          <option value="__new">{t("+ Nouvelle personne…")}</option>
         </select>
       </div>
       {creating && (
         <form className="subform" onSubmit={createPerson}>
-          <strong>Nouvelle personne</strong>
-          <label>Nom<input name="name" required minLength={2} autoFocus placeholder="Prénom Nom ou société" /></label>
-          <label>E-mail (facultatif)<input name="email" type="email" /></label>
-          <p className="note">Elle pourra être affectée aux tâches sans avoir accès à l'application. Un administrateur peut lui ouvrir un accès plus tard.</p>
+          <strong>{t("Nouvelle personne")}</strong>
+          <label>{t("Nom")}<input name="name" required minLength={2} autoFocus placeholder={t("Prénom Nom ou société")} /></label>
+          <label>{t("E-mail (facultatif)")}<input name="email" type="email" /></label>
+          <p className="note">{t("Elle pourra être affectée aux tâches sans avoir accès à l'application. Un administrateur peut lui ouvrir un accès plus tard.")}</p>
           <div className="row">
-            <button className="btn sm" disabled={person.isPending}>Créer et affecter</button>
-            <button type="button" className="btn ghost sm" onClick={() => setCreating(false)}>Annuler</button>
+            <button className="btn sm" disabled={person.isPending}>{t("Créer et affecter")}</button>
+            <button type="button" className="btn ghost sm" onClick={() => setCreating(false)}>{t("Annuler")}</button>
           </div>
         </form>
       )}
       <label className="inline">
         <input type="checkbox" checked={node.is_key_point} onChange={(e) => patch.mutate({ is_key_point: e.target.checked })} />
-        Point clé
+        {t("Point clé")}
       </label>
-      <label>Échéance
+      <label>{t("Échéance")}
         <input type="date" value={node.due_at ? node.due_at.slice(0, 10) : ""}
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
       <Checklist projectId={projectId} node={node} canEdit={canEdit} onError={onError} refresh={refresh} />
-      <button className="btn" onClick={() => add.mutate()}>Ajouter une sous-tâche</button>
-      <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>Supprimer</button>
+      <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
+      <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>
   );
 }

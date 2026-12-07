@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 
 /** Largeurs du panneau de détail, en pixels. */
 const MIN = 260, DEFAULT = 360, STEP = 40;
@@ -73,30 +74,30 @@ export function Workspace({ map, panel }: { map: ReactNode; panel: ReactNode }) 
 
   return (
     <div className={full ? "workspace full" : "workspace"}>
-      <div className="viewbar" role="toolbar" aria-label="Affichage de la carte">
+      <div className="viewbar" role="toolbar" aria-label={t("Affichage de la carte")}>
         <button className={`btn ghost small${view === "map" ? " on" : ""}`} aria-pressed={view === "map"}
-          onClick={() => toggle("map")} title="Masquer le panneau de détail pour donner toute la place à la carte">
-          {view === "map" ? "Afficher le panneau" : "Carte seule"}
+          onClick={() => toggle("map")} title={t("Masquer le panneau de détail pour donner toute la place à la carte")}>
+          {view === "map" ? t("Afficher le panneau") : t("Carte seule")}
         </button>
         <button className={`btn ghost small${view === "panel" ? " on" : ""}`} aria-pressed={view === "panel"}
-          onClick={() => toggle("panel")} title="Afficher le détail et la check-list sur toute la largeur">
-          {view === "panel" ? "Revenir à la carte" : "Panneau en grand"}
+          onClick={() => toggle("panel")} title={t("Afficher le détail et la check-list sur toute la largeur")}>
+          {view === "panel" ? t("Revenir à la carte") : t("Panneau en grand")}
         </button>
         <button className="btn ghost small" onClick={() => setWidth(DEFAULT)} disabled={view !== "both" || width === DEFAULT}
-          title="Remettre le panneau à sa largeur d'origine">
-          Largeur d'origine
+          title={t("Remettre le panneau à sa largeur d'origine")}>
+          {t("Largeur d'origine")}
         </button>
         <button className={`btn ghost small${full ? " on" : ""}`} aria-pressed={full} onClick={() => setFull((f) => !f)}
-          title={full ? "Quitter le plein écran (Échap)" : "Utiliser toute la fenêtre"}>
-          {full ? "Quitter le plein écran" : "Plein écran"}
+          title={full ? t("Quitter le plein écran (Échap)") : t("Utiliser toute la fenêtre")}>
+          {full ? t("Quitter le plein écran") : t("Plein écran")}
         </button>
       </div>
       <div ref={wrap} className={cls} style={{ ["--panelw" as string]: `${width}px` }}>
         {view !== "panel" && map}
         {view === "both" && (
           <div className="splitter" role="separator" aria-orientation="vertical" tabIndex={0}
-            aria-label="Largeur du panneau de détail" aria-valuenow={width} aria-valuemin={MIN}
-            title="Tirer pour élargir ou réduire le panneau (double-clic : largeur d'origine)"
+            aria-label={t("Largeur du panneau de détail")} aria-valuenow={width} aria-valuemin={MIN}
+            title={t("Tirer pour élargir ou réduire le panneau (double-clic : largeur d'origine)")}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp} onDoubleClick={() => setWidth(DEFAULT)} onKeyDown={onKey} />
         )}

@@ -21,7 +21,7 @@ Dans un second terminal :
 cd web && npm run dev
 ```
 
-Le mot de passe `Demo-Vitrine-2027!` est celui qu'attend le script de capture. Pour se promener dans la démo à la main, connectez-vous avec `camille.durand@demo.fr` (cheffe de projet) ou `admin@demo.fr` (administrateur).
+Le mot de passe `Demo-Vitrine-2027!` est celui qu'attend le script de capture. Le script ouvre le navigateur en `fr-FR` : l'interface, qui suit la langue du navigateur à la première visite, s'affiche donc en français, comme les libellés qu'il cherche. Pour se promener dans la démo à la main, connectez-vous avec `camille.durand@demo.fr` (cheffe de projet) ou `admin@demo.fr` (administrateur).
 
 ## 2. Prendre les captures
 

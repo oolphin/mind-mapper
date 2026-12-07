@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
+from .i18n import Translate
 from .middleware import Protections
 from .routers import addressing, admin, auth, preferences, projects, security, server, settings, transfer
 
@@ -19,10 +20,12 @@ app.add_middleware(
     allow_origins=cfg.allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Accept-Language"],
 )
 # Ajouté après CORS, donc exécuté avant : débit, taille et origine sont contrôlés en premier.
 app.add_middleware(Protections)
+# Ajouté en dernier, donc exécuté en premier : il voit aussi les refus de Protections.
+app.add_middleware(Translate)
 
 
 @app.middleware("http")

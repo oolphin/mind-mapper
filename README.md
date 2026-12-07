@@ -11,8 +11,10 @@
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
   <img src="https://img.shields.io/badge/installation-hors%20ligne%2C%20sans%20Docker-0d3346" alt="Installation hors ligne, sans Docker">
   <img src="https://img.shields.io/badge/licence-AGPL--3.0-blue" alt="Licence AGPL-3.0">
-  <img src="https://img.shields.io/badge/langue-fran%C3%A7ais-0055A4" alt="Interface en français">
+  <img src="https://img.shields.io/badge/interface-fran%C3%A7ais%20%7C%20English-0055A4" alt="Interface en français et en anglais">
 </p>
+
+<p align="center"><b>Français</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
   <a href="#ce-que-ça-change">Ce que ça change</a> ·
@@ -50,6 +52,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
 | 🌗 **Clair, sombre ou système** | Chacun choisit son mode d'un clic dans le bandeau, et le mode « système » bascule tout seul le soir. Les contrastes restent lisibles quelle que soit la couleur choisie. |
+| 🌍 **En français ou en anglais** | Chacun choisit sa langue dans le bandeau, l'application suit celle du navigateur à la première visite. Messages, dates, modèles fournis : tout suit. Ce que l'équipe saisit reste tel quel. |
 | 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
@@ -168,7 +171,7 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, journal d'audit, installation native en ligne et hors ligne.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native en ligne et hors ligne.
 
 Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

@@ -45,5 +45,9 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "S", "UP"]
 ignore = ["S101"]
 
+[tool.ruff.lint.per-file-ignores]
+# Table de traduction : une ligne par message, plus lisible que des chaînes coupées
+"app/i18n.py" = ["E501"]
+
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "app.deps.require"]

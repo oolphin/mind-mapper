@@ -13,6 +13,7 @@ from .. import audit, custom, transfer
 from ..db import get_db
 from ..deps import client_ip, current_user, require
 from ..documents import analyse, readers
+from ..i18n import request_lang
 from ..models import Project, User
 from ..security import Action
 
@@ -121,9 +122,13 @@ async def analyse_document(
     body = await _read_body(request)
     if not body:
         raise HTTPException(422, {"problems": ["fichier vide"]})
+    lang = request_lang(request)
     settings = await custom.load(db, "kinds")
-    kinds = [(k.key, k.label) for k in settings.items]
-    trees = {k.key: [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree] for k in settings.items}
+    # Libellés et carte de départ dans la langue de l'utilisateur
+    kinds = [(k.key, k.label_for(lang)) for k in settings.items]
+    trees = {
+        k.key: [(p.title, [(t.title, t.key_point) for t in p.tasks]) for p in k.tree_for(lang)] for k in settings.items
+    }
     try:
         doc = await run_in_threadpool(readers.read, bytes(body), filename)
         result = await run_in_threadpool(analyse.analyse, doc, filename, kinds, trees, kind, complete)
@@ -133,4 +138,4 @@ async def analyse_document(
         transfer.parse(result["draft"])
     except transfer.ImportProblem as exc:  # ne devrait pas arriver : l'analyse produit un fichier valide
         raise HTTPException(422, {"problems": exc.problems}) from None
-    return result
+    return analyse.localize(result, lang)

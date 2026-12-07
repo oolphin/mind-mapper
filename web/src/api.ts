@@ -1,22 +1,24 @@
 // Client HTTP : cookie de session HttpOnly + jeton CSRF gardé en mémoire uniquement.
+import { type Lang, lang, t } from "./i18n";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
-    super(typeof detail === "string" ? detail : `Erreur ${status}`);
+    super(typeof detail === "string" ? detail : t("Erreur {status}", { status }));
   }
   get problems(): string[] {
     const d = this.detail as { problems?: string[]; issues?: string[] } | null;
     if (d && Array.isArray(d.problems)) return d.problems;
     if (d && Array.isArray(d.issues)) return d.issues;
-    if (Array.isArray(this.detail)) return (this.detail as { msg?: string }[]).map((x) => x.msg ?? "valeur refusée");
+    if (Array.isArray(this.detail)) return (this.detail as { msg?: string }[]).map((x) => x.msg ?? t("valeur refusée"));
     return [];
   }
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = {};
+  // La langue choisie est envoyée à chaque appel : l'API répond dans la même langue.
+  const headers: Record<string, string> = { "Accept-Language": lang() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["X-CSRF-Token"] = csrf;
   const res = await fetch(`/api${path}`, {
@@ -36,7 +38,7 @@ export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me {
   id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean;
-  theme_mode: ModePref | null;
+  theme_mode: ModePref | null; lang: Lang | null;
 }
 /** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */
 export type ProjectKind = string;
@@ -97,8 +99,11 @@ export interface TlsStatus {
   last_result: { ok: boolean; message: string; at: string | null } | null;
 }
 
+// Accesseurs : le libellé suit la langue choisie au moment où il est lu.
 export const ROLE_LABEL: Record<ProjectRole, string> = {
-  chef_projet: "Chef de projet", technicien: "Technicien", lecteur: "Lecteur",
+  get chef_projet() { return t("Chef de projet"); },
+  get technicien() { return t("Technicien"); },
+  get lecteur() { return t("Lecteur"); },
 };
 
 /** Résumé renvoyé par l'import d'une intervention (ou par sa vérification à blanc). */
@@ -110,7 +115,7 @@ export interface ImportSummary {
 
 /** Télécharge le fichier d'export d'une intervention (JSON versionné). */
 async function downloadExport(pid: string): Promise<void> {
-  const res = await fetch(`/api/projects/${pid}/export`, { credentials: "same-origin" });
+  const res = await fetch(`/api/projects/${pid}/export`, { credentials: "same-origin", headers: { "Accept-Language": lang() } });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new ApiError(res.status, data?.detail ?? data);
@@ -126,7 +131,7 @@ async function downloadExport(pid: string): Promise<void> {
 
 /** Télécharge un fichier servi par l'API (certificat, PFX…). Renvoie false si le serveur répond 202 (pas prêt). */
 async function downloadFile(path: string, fallback: string): Promise<boolean> {
-  const res = await fetch(`/api${path}`, { credentials: "same-origin" });
+  const res = await fetch(`/api${path}`, { credentials: "same-origin", headers: { "Accept-Language": lang() } });
   if (res.status === 202) return false;
   if (!res.ok) {
     const data = await res.json().catch(() => null);
@@ -160,7 +165,7 @@ async function importProject(content: string, check: boolean, code?: string): Pr
   if (code) q.set("code", code);
   const res = await fetch(`/api/projects/import?${q}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Accept-Language": lang() },
     credentials: "same-origin",
     body: content,
   });
@@ -206,7 +211,7 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
   if (complete !== undefined) q.set("complete", String(complete));
   const res = await fetch(`/api/projects/analyse?${q}`, {
     method: "POST",
-    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf },
+    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf, "Accept-Language": lang() },
     credentials: "same-origin",
     body: file,
   });
@@ -230,7 +235,7 @@ export const api = {
     return r.user;
   },
   logout: () => call<void>("POST", "/auth/logout"),
-  savePreferences: (body: { theme_mode: ModePref | null }) => call<Me>("PUT", "/me/preferences", body),
+  savePreferences: (body: { theme_mode?: ModePref | null; lang?: Lang | null }) => call<Me>("PUT", "/me/preferences", body),
   async changePassword(current_password: string, new_password: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/password", { current_password, new_password });
     csrf = r.csrf_token;
@@ -320,7 +325,7 @@ export const api = {
     call<Mapping[]>("PATCH", `/projects/${pid}/addressing/${id}`, { status }),
 };
 
-export interface StatusStyle { label: string; color: string }
+export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
 export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme";
@@ -328,10 +333,13 @@ export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
 }
-export interface ChecklistTemplate { key: string; label: string; items: { label: string; is_blocking: boolean }[] }
-export interface KindDef {
-  key: string; label: string; tree: { title: string; tasks: { title: string; key_point: boolean }[] }[];
+export interface ChecklistTemplate {
+  key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
+  items_en?: { label: string; is_blocking: boolean }[];
 }
+export type KindTree = { title: string; tasks: { title: string; key_point: boolean }[] }[];
+/** label_en et tree_en : variantes anglaises facultatives ; vides, le français sert dans les deux langues. */
+export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
   theme: Theme; customized: string[];

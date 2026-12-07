@@ -58,7 +58,8 @@ La CI relance tout ça, plus Semgrep, Trivy et l'installation complète sur Debi
 
 ## Conventions
 
-- **Langue** : l'interface, les messages d'erreur, les commentaires et la documentation sont en français. Les noms de variables et de fonctions suivent le code existant.
+- **Langue** : le code, les commentaires et la documentation sont en français. Les noms de variables et de fonctions suivent le code existant.
+- **Traductions** : l'interface existe en français et en anglais. Dans `web/`, une phrase affichée s'écrit en français dans `t("…")` et sa traduction va dans `web/src/en.ts`, avec les mêmes marques `{nom}` ; `npm run i18n:check` (lancé par la CI) signale celles qui manquent. Côté API, les messages restent écrits en français et leur version anglaise va dans `api/app/i18n.py` : un test échoue si une erreur nouvelle n'y figure pas. Les libellés fournis d'origine (types, cartes de départ, modèles de check-lists) ont leur traduction dans `api/app/kinds.py`.
 - **Écriture** : des phrases simples, comme on les dirait à un collègue. Un message d'erreur dit ce qui ne va pas et comment le corriger (« 10.20.10.5/24 n'est pas l'adresse du réseau, vouliez-vous dire 10.20.10.0/24 ? »).
 - **Python** : Ruff fait foi pour le style (lignes de 120 caractères). Toute route nouvelle vérifie les droits côté API et passe par le journal d'audit si elle modifie quelque chose.
 - **Base de données** : toute évolution du modèle passe par une migration Alembic. Une mise à jour ne doit jamais perdre de données.

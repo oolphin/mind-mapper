@@ -726,3 +726,42 @@ ul.journal{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14p
 .radius-result{gap:var(--s2)}
 .radius-result th{text-align:left;font-weight:600;width:38%}
 td.wrap{white-space:normal;word-break:break-all}
+/* Statut changé depuis la tuile : la pastille et le libellé ouvrent un petit menu. */
+.node .stdot{border:0;padding:0;cursor:pointer;width:11px;height:11px;outline-offset:2px;transition:transform var(--fast) var(--ease),box-shadow var(--fast)}
+.node .stdot:hover,.node .stdot[aria-expanded=true]{transform:scale(1.35);box-shadow:0 0 0 3px color-mix(in srgb,var(--st) 30%,transparent)}
+.node .stlabel{background:none;border:0;padding:0 2px;margin:0 -2px;font:inherit;color:inherit;cursor:pointer;border-radius:4px;
+  text-decoration:underline dotted color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px}
+.node .stlabel:hover,.node .stlabel[aria-expanded=true]{color:var(--st);background:color-mix(in srgb,var(--st) 12%,transparent)}
+.statusmenu{position:fixed;top:0;left:0;z-index:2000;min-width:176px;display:grid;gap:1px;padding:5px;visibility:hidden;
+  background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-3);
+  font:13px var(--font-body)}
+.statusmenu.on{visibility:visible;animation:menu-in calc(140ms*var(--motion)) var(--ease)}
+.statusmenu-h{margin:2px 8px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.statusmenu-i{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:var(--radius-sm);
+  background:none;color:inherit;font:inherit;cursor:pointer}
+.statusmenu-i span{flex:1}
+.statusmenu-i:hover,.statusmenu-i:focus-visible{background:var(--raised);outline:none}
+.statusmenu-i:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.statusmenu-i.cur{font-weight:600}
+.statusmenu-i.cur::after{content:"✓";color:var(--accent-ink)}
+.statusmenu-i kbd{font:11px var(--font-mono,monospace);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.statusmenu-i.cur kbd{display:none}
+@keyframes menu-in{from{opacity:0;transform:translateY(-3px)}}
+
+/* Tuile agrandie : plus large, toutes les informations sur des lignes qui vont à la ligne. */
+.node .grow{position:absolute;right:5px;bottom:5px;width:20px;height:18px;padding:0;border:0;border-radius:5px;cursor:pointer;
+  background:none;color:var(--muted);font-size:11px;line-height:18px;opacity:.55;transition:opacity var(--fast),background var(--fast)}
+.node:hover .grow,.node .grow:focus-visible,.node.open .grow{opacity:1}
+.node .grow:hover{background:var(--raised);color:var(--ink)}
+.node.open{box-shadow:var(--shadow-3)}
+.node.open .head .t span{white-space:normal;overflow:visible}
+.node.open .head .t{white-space:normal;align-items:flex-start;padding-right:42px}
+.node.open .head .t .dot{margin-top:5px}
+.node .tilefacts{margin:6px 0 4px;display:grid;gap:2px;font:12.5px/1.35 var(--font-body)}
+.node .tf{display:grid;grid-template-columns:96px 1fr;gap:8px}
+.node .tf dt{color:var(--muted)}
+.node .tf dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.node .tf.hot dd{color:var(--danger);font-weight:600}
+.node .tf.f-status dd{color:var(--st);font-weight:600}
+.node.open .whos{padding-right:22px}
+.node.open .who{white-space:normal}

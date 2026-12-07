@@ -86,6 +86,10 @@ All screenshots come from the demo data set that ships with the code. Companies,
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="List of what is left for each person, with the map filtered on one person" width="100%"></picture>
 
+**Status in one click, and the whole task in view.** The coloured dot on a tile opens a small menu to move the task to “In progress”, “Done” or “Blocked” without opening the side panel. The arrow at the bottom of the tile (or a double-click) expands it to show everything the bottom line used to cut off: due date, what it waits for, rollback, critical path…
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/statut-et-tuile-agrandie.png"><img src="docs/captures/clair/statut-et-tuile-agrandie.png" alt="Status menu open on a tile, and two expanded tiles" width="640"></picture>
+
 **Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Below, the rollback plan to run if you call it off.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Timeline of the cut-over night with critical path, point of no return and rollback plan" width="100%"></picture>

@@ -1548,7 +1548,8 @@ rm -rf "$ROLLBACK_DIR"
 # =============================================================================
 
 SCRIPT_NAME="$(basename "$SELF")"
-SERVER_IP="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
+# « hostname » manque sur certaines images minimales (Fedora) : on passe par ip, sans échouer.
+SERVER_IP="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)"
 echo
 rule
 if [[ -n $OLD_VERSION ]]; then

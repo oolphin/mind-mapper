@@ -778,7 +778,8 @@ cat > "$PREFIX/bin/mind-mapper-tls" <<'HELPER'
 #   mind-mapper-tls apply   traite la demande en attente (lancé par mind-mapper-tls.path)
 #   mind-mapper-tls sync    réécrit la configuration TLS du proxy selon le certificat en place
 #   mind-mapper-tls proxy   réécrit toute la configuration du proxy (installation)
-# Demandes traitées par apply : certificat déposé, retour au certificat interne, port HTTPS.
+# Demandes traitées par apply : certificat déposé, retour au certificat interne, port HTTPS,
+# export de la clé privée dans un fichier PFX chiffré par le mot de passe choisi dans l'interface.
 set -euo pipefail
 umask 077
 ENV_FILE=/etc/mind-mapper/api.env
@@ -794,7 +795,7 @@ API_PORT="$(get MM_API_PORT)"; API_PORT=${API_PORT:-8000}
 PREFIX=@PREFIX@
 
 # Configuration complète du reverse proxy, d'après api.env (nom, port HTTPS, port de l'API).
-CSP="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+CSP="default-src 'self'; script-src 'self'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 write_proxy() {
   if [[ $PROXY == caddy ]]; then
     if [[ $PORT == 443 ]]; then SITE="$DOMAIN"; else SITE="$DOMAIN:$PORT"; fi
@@ -816,7 +817,14 @@ $SITE {
 	import /etc/caddy/mind-mapper-tls.caddy
 	encode zstd gzip
 
+	# 25 Mo au plus par requête (les imports de documents en font 20 au maximum)
+	request_body {
+		max_size 25MB
+	}
+
 	handle /api/* {
+		# L'adresse du client est celle vue par Caddy : un X-Forwarded-For envoyé
+		# par le navigateur est ignoré (aucun proxy de confiance déclaré).
 		reverse_proxy 127.0.0.1:$API_PORT
 	}
 
@@ -831,7 +839,9 @@ $SITE {
 		Content-Security-Policy "$CSP"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
+		X-Frame-Options DENY
 		-Server
 	}
 
@@ -842,6 +852,11 @@ EOF
   else
     {
       echo "# Généré par l'installation de Mind Mapper."
+      # Connexion : 10 essais par minute et par adresse au niveau du proxy, en plus des
+      # blocages de l'API (par identifiant et par adresse, avec journal).
+      echo 'limit_req_zone $binary_remote_addr zone=mm_login:10m rate=10r/m;'
+      echo 'limit_req_zone $binary_remote_addr zone=mm_api:10m rate=20r/s;'
+      echo 'limit_req_status 429;'
       if [[ $PORT == 443 ]]; then
         cat <<EOF
 server {
@@ -860,21 +875,37 @@ server {
     include /etc/nginx/mind-mapper-tls.conf;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
     server_tokens off;
-    client_max_body_size 50m;
+    client_max_body_size 25m;
+    client_body_timeout 30s;
+    client_header_timeout 15s;
 
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
     add_header Content-Security-Policy "$CSP" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header X-Frame-Options DENY always;
 
     root $PREFIX/web/dist;
 
-    location /api/ {
+    location = /api/auth/login {
+        limit_req zone=mm_login burst=10 nodelay;
         proxy_pass http://127.0.0.1:$API_PORT;
         proxy_set_header Host \$host;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location /api/ {
+        limit_req zone=mm_api burst=100 nodelay;
+        proxy_pass http://127.0.0.1:$API_PORT;
+        proxy_set_header Host \$host;
+        # Adresse réelle du client uniquement : un X-Forwarded-For fourni par le
+        # navigateur ne doit pas permettre de contourner les blocages par adresse.
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
     }
 
@@ -914,13 +945,14 @@ write_snippet() {
   fi
 }
 
-publish_current() {  # partie publique, lue par l'API pour l'afficher
+publish_current() {  # partie publique, lue par l'API pour l'afficher et l'exporter
   if [[ -f $CUSTOM/fullchain.pem ]]; then
     openssl x509 -in "$CUSTOM/fullchain.pem" -out "$STATE/current.pem"
+    install -m 640 -o mindmapper -g mindmapper "$CUSTOM/fullchain.pem" "$STATE/current-chain.pem"
     chown mindmapper:mindmapper "$STATE/current.pem"
     chmod 640 "$STATE/current.pem"
   else
-    rm -f "$STATE/current.pem"
+    rm -f "$STATE/current.pem" "$STATE/current-chain.pem"
   fi
 }
 
@@ -948,7 +980,7 @@ esac
 action="$(sed -n 's/.*"action": *"\([a-z]*\)".*/\1/p' "$REQ")"
 backup="$(mktemp -d)"
 [[ -d $CUSTOM ]] && cp -a "$CUSTOM" "$backup/custom"
-finish() { rm -f "$REQ" "$STATE/fullchain.pem" "$STATE/privkey.pem"; rm -rf "$backup" "$CUSTOM.new"; }
+finish() { rm -f "$REQ" "$STATE/fullchain.pem" "$STATE/privkey.pem" "$STATE/export.pass" "$STATE/export.p12.tmp"; rm -rf "$backup" "$CUSTOM.new"; }
 restore() {
   rm -rf "$CUSTOM"
   if [[ -d $backup/custom ]]; then cp -a "$backup/custom" "$CUSTOM"; fi
@@ -1043,7 +1075,30 @@ change_port() {
   exit 0
 }
 
+# --- Export de la clé privée -----------------------------------------------------------
+# Le mot de passe du fichier est lu dans export.pass (droits 600, effacé aussitôt), jamais
+# passé en argument : il n'apparaît ni dans la liste des processus ni dans les journaux.
+export_key() {
+  local pass=$STATE/export.pass out=$STATE/export.p12
+  [[ -f $CUSTOM/privkey.pem && -f $CUSTOM/fullchain.pem ]] || fail "Aucun certificat déposé : rien à exporter"
+  [[ -s $pass && ! -L $pass ]] || fail "Mot de passe d'export manquant"
+  [[ "$(stat -c %U "$pass")" == mindmapper ]] || fail "Demande d'export refusée (fichier inattendu)"
+  rm -f "$out" "$out.tmp"
+  openssl pkcs12 -export -in "$CUSTOM/fullchain.pem" -inkey "$CUSTOM/privkey.pem" \
+    -name "${DOMAIN:-mind-mapper}" -passout "file:$pass" \
+    -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -iter 600000 -out "$out.tmp" 2>/dev/null \
+    || fail "openssl n'a pas pu fabriquer le fichier PFX"
+  rm -f "$pass"
+  chown mindmapper:mindmapper "$out.tmp"
+  chmod 600 "$out.tmp"
+  mv -f "$out.tmp" "$out"
+  report true "Clé privée exportée dans un fichier PFX chiffré, à télécharger dans les 5 minutes"
+  finish
+  exit 0
+}
+
 case "$action" in
+  export) export_key ;;
   custom)
     c=$STATE/fullchain.pem k=$STATE/privkey.pem
     openssl x509 -in "$c" -noout 2>/dev/null || fail "Certificat illisible"

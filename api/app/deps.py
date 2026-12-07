@@ -1,9 +1,9 @@
 import hmac
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
@@ -18,17 +18,35 @@ def client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+def session_cookie_name() -> str:
+    """En HTTPS, préfixe __Host- : le navigateur refuse alors un cookie posé par un sous-domaine,
+    sans l'attribut Secure ou pour un autre chemin que /."""
+    cfg = get_settings()
+    return f"__Host-{cfg.session_cookie}" if cfg.cookie_secure else cfg.session_cookie
+
+
 async def current_session(request: Request, db: AsyncSession = Depends(get_db)) -> UserSession:
-    token = request.cookies.get(get_settings().session_cookie)
-    if not token:
+    cfg = get_settings()
+    token = request.cookies.get(session_cookie_name())
+    if not token or len(token) > 128:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentification requise")
     sess = await db.get(UserSession, token_digest(token))
-    if sess is None or _aware(sess.expires_at) < datetime.now(UTC) or not sess.user.is_active:
+    now = datetime.now(UTC)
+    if sess is None or _aware(sess.expires_at) < now or not sess.user.is_active or not sess.user.has_login:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expirée")
+    seen = _aware(sess.last_seen_at or sess.created_at)
+    if now - seen > timedelta(minutes=cfg.session_idle_minutes):
+        await db.execute(delete(UserSession).where(UserSession.token_hash == sess.token_hash))
+        await db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expirée après inactivité")
     if request.method in UNSAFE:
         sent = request.headers.get("X-CSRF-Token", "")
-        if not hmac.compare_digest(sent, sess.csrf_token):
+        if not hmac.compare_digest(sent.encode(), sess.csrf_token.encode()):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Jeton CSRF invalide")
+    # Activité notée au plus une fois par minute, pour ne pas écrire à chaque appel.
+    if now - seen > timedelta(minutes=1):
+        sess.last_seen_at = now
+        await db.commit()
     return sess
 
 

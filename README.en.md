@@ -31,7 +31,7 @@ A datacenter migration is usually prepared in a spreadsheet, a pile of emails an
 **Mind Mapper puts the whole intervention on a single map.** Phases, tasks, who does what, what waits for what, the checks to tick and the addressing plan. The team sees the same thing at the same time, and the report almost writes itself.
 
 <p align="center">
-  <img src="docs/captures/carte-animee.gif" alt="Dragging a person onto a task, moving a tile, opening the task and ticking a check" width="100%">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-animee.gif"><img src="docs/captures/clair/carte-animee.gif" alt="Dragging a person onto a task, moving a tile, opening the task and ticking a check" width="100%"></picture>
 </p>
 
 Built for integrators, infrastructure and network teams, IT departments and service providers who handle, one after the other:
@@ -51,54 +51,62 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🌐 **An addressing plan that checks for you** | Old and new network, VLAN, gateway. Duplicates, out-of-range addresses, a device sitting on the gateway's address and overlapping networks are flagged straight away. All-or-nothing CSV import. |
 | 📄 **Your Excel schedule becomes a map** | Drop an Excel, Word, PDF or CSV file: phases, tasks, owners, dates, checklists and the addressing plan are proposed. You review, fix, create. The analysis runs locally, with no AI and no outside service. |
 | 🌍 **In English or in French** | Everyone picks their language in the top bar; on a first visit the application follows the browser. Messages, dates and the built-in templates all follow. What the team types stays as typed. |
-| 🎨 **Your colours** | Name, logo, colours, state labels, intervention types and starting maps are all changed from the interface. |
+| 🌗 **Light, dark or system** | Everyone switches mode with one click in the top bar, and « system » follows the computer, so it turns dark on its own in the evening. Contrast stays readable whatever colour you pick. |
+| 🎨 **Your colours** | Name, logo, main colour, palette, fonts, density, state labels, intervention types and starting maps are all changed from the interface, with a live preview. |
 | 🔁 **Export, re-import** | A whole intervention fits in one versioned JSON file that you can load on another installation. |
 | 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Details in [SECURITY.md](SECURITY.md). |
 | 📦 **One file to install it** | Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. An offline version exists for isolated networks. |
 
 ## Screenshots
 
-All screenshots come from the demo data set that ships with the code. Companies, people and addresses are made up. They show the French interface; the FR / EN buttons in the top bar switch it to English.
+All screenshots come from the demo data set that ships with the code. Companies, people and addresses are made up. They show the French interface; the FR / EN buttons in the top bar switch it to English. They also follow your GitHub theme: switch GitHub to dark mode to see the other version.
+
+<table>
+  <tr>
+    <td width="50%"><b>Light mode</b><img src="docs/captures/clair/carte-et-checklist.png" alt="The map in light mode"></td>
+    <td width="50%"><b>Dark mode</b><img src="docs/captures/sombre/carte-et-checklist.png" alt="The map in dark mode"></td>
+  </tr>
+</table>
 
 **The map and a task's details.** On the left, a datacenter move, phase by phase. On the right, the selected task, its people and its checklist.
 
-![Mind map of a datacenter move, with a task's detail panel](docs/captures/carte-et-checklist.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map of a datacenter move, with a task's detail panel" width="100%"></picture>
 
 <table>
   <tr>
     <td width="50%">
       <b>The whole intervention at a glance</b><br>
       Full screen: progress of each phase, key points in pink, dependencies as dotted lines.
-      <img src="docs/captures/carte-plein-ecran.png" alt="The whole map in full screen">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-plein-ecran.png"><img src="docs/captures/clair/carte-plein-ecran.png" alt="The whole map in full screen"></picture>
     </td>
     <td width="50%">
       <b>Go / No go, up close</b><br>
       Blocking items stand out, the task lead is marked with a star.
-      <img src="docs/captures/panneau-en-grand.png" alt="A task panel shown across the full width">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/panneau-en-grand.png"><img src="docs/captures/clair/panneau-en-grand.png" alt="A task panel shown across the full width"></picture>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <b>The addressing plan</b><br>
       Fifteen devices, four networks. The firewall that took the gateway's address is caught.
-      <img src="docs/captures/plan-adressage.png" alt="Addressing plan with address checks">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/plan-adressage.png"><img src="docs/captures/clair/plan-adressage.png" alt="Addressing plan with address checks"></picture>
     </td>
     <td width="50%">
       <b>An Excel schedule becomes an intervention</b><br>
       Type detected, owners and dates picked up, the type's usual tasks added if you want them.
-      <img src="docs/captures/import-document.png" alt="Preview of an intervention built from an Excel file">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/import-document.png"><img src="docs/captures/clair/import-document.png" alt="Preview of an intervention built from an Excel file"></picture>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <b>Members and their role</b><br>
       Project lead, technician or viewer, intervention by intervention.
-      <img src="docs/captures/membres.png" alt="Managing the members of an intervention">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/membres.png"><img src="docs/captures/clair/membres.png" alt="Managing the members of an intervention"></picture>
     </td>
     <td width="50%">
       <b>Customisation</b><br>
       Name, logo, light and dark theme, task states, checklist templates, intervention types.
-      <img src="docs/captures/personnalisation.png" alt="Customisation tab">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/personnalisation.png"><img src="docs/captures/clair/personnalisation.png" alt="Customisation tab"></picture>
     </td>
   </tr>
 </table>

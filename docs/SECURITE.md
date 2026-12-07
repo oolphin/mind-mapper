@@ -22,6 +22,8 @@ Derrière nginx, une deuxième barrière limite la page de connexion à 10 requ�
 
 Chaque utilisateur l'active lui-même en cliquant sur son nom en haut à droite : il ressaisit son mot de passe, scanne le QR code avec son application (FreeOTP, Aegis, KeePassXC, Google Authenticator…) et confirme avec un premier code. Un code déjà utilisé est refusé, même s'il est encore dans sa fenêtre de validité.
 
+Le premier administrateur, celui que crée l'installation, n'a pas le choix : juste après avoir remplacé son mot de passe provisoire, il doit configurer la double authentification avant d'accéder à quoi que ce soit. L'API refuse toute autre action (`mfa_enrollment_required`) tant que ce n'est pas fait. `--reset-admin` remet cette obligation si le compte n'a pas de TOTP actif.
+
 La carte Sécurité affiche en rouge la liste des administrateurs qui ne l'ont pas encore activée. Si quelqu'un perd son téléphone, un administrateur peut retirer la double authentification de son compte depuis l'onglet Comptes ; ses sessions sont fermées au passage.
 
 ## Sessions

@@ -5,34 +5,43 @@
 # Ce fichier contient tout : le code de l'API, l'interface déjà construite et toutes les
 # configurations. Copiez-le seul sur le serveur, puis lancez-le en root :
 #
-#   sudo bash mind-mapper-install.sh                  questions posées à l'écran
-#   sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --yes
+#   sudo bash mind-mapper-install.sh
+#
+# Un assistant pose trois questions (nom DNS, port HTTPS, premier administrateur), vérifie
+# que le port est libre, affiche un récapitulatif, puis installe tout seul. Rien n'est à
+# préparer avant : paquets système, PostgreSQL, Python et son environnement virtuel, reverse
+# proxy HTTPS, services. À la fin, un résumé donne l'adresse, l'identifiant et le mot de
+# passe provisoire de l'administrateur. À sa première connexion, il choisit son mot de
+# passe puis configure la double authentification.
+#
+# Sans question, pour un déploiement automatisé :
+#   sudo bash mind-mapper-install.sh mindmapper.corp.local --port 8443 --admin-email admin@corp.local --yes
+#   sudo MM_DOMAIN=mindmapper.corp.local MM_PORT=8443 bash mind-mapper-install.sh --yes
 #
 # Distributions prises en charge :
 #   Debian 13, Ubuntu 24.04 et plus                       apt, Caddy par défaut
 #   Fedora 44 et suivantes                                dnf, Caddy par défaut
 #   RHEL 9 et 10, AlmaLinux, Rocky Linux, CentOS Stream   dnf, nginx par défaut
 #
-# Options :
-#   --port N           port HTTPS public (défaut 443)
-#   --api-port N       port local de l'API, sur 127.0.0.1 (défaut 8000)
-#   --proxy NOM        caddy ou nginx (mémorisé pour les mises à jour)
-#   --admin-email A    identifiant du premier administrateur (défaut admin@<nom du serveur>)
-#   --yes              aucune question : valeurs par défaut pour ce qui n'est pas précisé
+# Options (entre parenthèses, la variable d'environnement équivalente) :
+#   NOM                nom DNS du serveur (MM_DOMAIN)
+#   --port N           port HTTPS public ; défaut 443, ou le premier libre parmi 8443, 9443... (MM_PORT)
+#   --api-port N       port local de l'API, sur 127.0.0.1 ; défaut 8000 ou suivant libre (MM_API_PORT)
+#   --proxy NOM        caddy ou nginx, mémorisé pour les mises à jour (MM_PROXY)
+#   --admin-email A    identifiant du premier administrateur, défaut admin@mind-map.local ;
+#                      un domaine seul (corp.local) donne admin@corp.local (MM_ADMIN_EMAIL)
+#   --admin-name N     nom affiché du premier administrateur, défaut Administrateur (MM_ADMIN_NAME)
+#   --yes              aucune question : options, variables ou valeurs par défaut
 #   --reset-admin      avec --admin-email : nouveau mot de passe provisoire pour cet administrateur
 #   --uninstall        désinstalle proprement, après une dernière sauvegarde de la base ;
 #                      la base et les sauvegardes sont gardées, sauf avec --purge
 #   --version          affiche la version embarquée
 #
-# Ce que fait le script : paquets système, PostgreSQL, compte de service, code de l'API et
-# environnement Python, migrations, premier administrateur avec un mot de passe provisoire
-# (à changer à la première connexion), interface, service systemd durci, reverse proxy HTTPS,
-# sauvegarde quotidienne, SELinux et firewalld.
-#
-# Relancer le fichier met l'application à jour sans toucher à la base ni aux comptes. Les
-# questions sont reposées avec les réglages actuels proposés par défaut : Entrée pour les
-# garder, ou une autre valeur pour changer de port. Tant que l'administrateur ne s'est jamais
-# connecté, chaque passage lui donne un nouveau mot de passe provisoire.
+# Relancer le fichier met l'application à jour sans rien redemander : nom, ports, comptes et
+# données sont repris tels quels, la base est sauvegardée avant, et tout revient en arrière
+# si une étape échoue. Une option passée sur la ligne de commande change le réglage voulu.
+# Tant que l'administrateur ne s'est jamais connecté, chaque passage lui donne un nouveau
+# mot de passe provisoire. Détail des opérations : /var/log/mind-mapper-install.log.
 #
 # Pour les développeurs, depuis le dépôt : ./install.sh --bundle dist/mind-mapper-install.sh
 # fabrique ce fichier. Lancé directement depuis le dépôt, install.sh construit l'interface lui-même.
@@ -163,7 +172,7 @@ bundle_offline() {
 # Options
 # =============================================================================
 
-DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0 LIST_PACKAGES=0
+DOMAIN="" PROXY="" PORT="" API_PORT="" ADMIN_EMAIL="" ADMIN_NAME="" ASSUME_YES=0 RESET_ADMIN=0 UNINSTALL=0 PURGE=0 LIST_PACKAGES=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --bundle) bundle "${2:?--bundle attend un chemin de sortie}"; exit 0 ;;
@@ -172,13 +181,14 @@ while [[ $# -gt 0 ]]; do
     --api-port) API_PORT="${2:-}"; shift 2 ;;
     --proxy) PROXY="${2:-}"; shift 2 ;;
     --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
+    --admin-name) ADMIN_NAME="${2:-}"; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     --reset-admin) RESET_ADMIN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
     --list-packages) LIST_PACKAGES=1; ASSUME_YES=1; shift ;;   # utilisé pour fabriquer le paquet hors ligne
     --bundle-offline) bundle_offline "${2:?--bundle-offline attend un chemin de sortie}" "${3:?et le dossier des parties}"; exit 0 ;;
-    -h|--help) sed -n '2,35p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail$/p' "$SELF" | sed '$d'; exit 0 ;;
     -*) die "option inconnue : $1" ;;
     *) DOMAIN="$1"; shift ;;
   esac
@@ -284,46 +294,203 @@ uninstall() {
 if [[ $UNINSTALL == 1 ]]; then uninstall; fi
 
 # =============================================================================
-# Paramètres
+# Assistant : paramètres
 # =============================================================================
+# Installation neuve : quelques questions (nom DNS, port HTTPS, premier administrateur),
+# un récapitulatif, puis tout le reste se fait seul. Mise à jour ou réinstallation : aucune
+# question, les réglages en place sont repris tels quels (une option les change toujours).
+# Sans terminal, ou avec --yes, les valeurs viennent des options, des variables MM_* ou des
+# valeurs par défaut.
 
-saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; return 0; }
-# Les réglages d'une installation précédente servent de valeurs par défaut :
-# les questions sont reposées, il suffit d'appuyer sur Entrée pour les garder.
-[[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
+saved() { [[ -f $ENV_FILE ]] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; return 0; }
 
-ask() {  # ask VARIABLE "question" défaut : une option passée en ligne de commande l'emporte
+# Couleurs et mise en forme, seulement sur un vrai terminal (rien dans les journaux).
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+  B=$'\e[1m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' C=$'\e[36m' R=$'\e[31m' N=$'\e[0m'
+else
+  B="" D="" G="" Y="" C="" R="" N=""
+fi
+INTERACTIVE=0
+[[ $ASSUME_YES == 0 && -t 0 ]] && INTERACTIVE=1
+warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+rule() { printf '  %s%s%s\n' "$D" "────────────────────────────────────────────────────────────" "$N"; }
+
+ask() {  # ask VARIABLE "question" défaut
   local var=$1 question=$2 default=$3 answer
-  [[ -n ${!var} ]] && return 0
-  if [[ $ASSUME_YES == 0 && -t 0 ]]; then
-    read -r -p "$question [$default] : " answer
+  if [[ $INTERACTIVE == 1 ]]; then
+    read -r -p "  $question ${D}[$default]${N} : " answer
     printf -v "$var" '%s' "${answer:-$default}"
   else
     printf -v "$var" '%s' "$default"
   fi
 }
 
-echo "Mind Mapper $BUNDLE_VERSION - installation"
-prev="$(saved MM_DOMAIN)"; ask DOMAIN "Nom DNS du serveur" "${prev:-$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)}"
-[[ $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]] || die "nom de domaine invalide : $DOMAIN"
-prev="$(saved MM_PUBLIC_PORT)"; ask PORT "Port HTTPS public" "${prev:-443}"
-prev="$(saved MM_API_PORT)"; ask API_PORT "Port local de l'API (127.0.0.1)" "${prev:-8000}"
-if [[ -f $ENV_FILE ]]; then
-  ADMIN_EMAIL="${ADMIN_EMAIL:-admin@$DOMAIN}"   # mise à jour : l'administrateur existe déjà
-else
-  ask ADMIN_EMAIL "Identifiant du premier administrateur" "admin@$DOMAIN"
-fi
-if [[ $RESET_ADMIN == 1 && -z $ADMIN_EMAIL ]]; then die "--reset-admin demande --admin-email"; fi
-
+# Programme qui écoute sur un port TCP, vide si le port est libre. Fonctionne avant
+# l'installation des paquets : sans « ss », on lit /proc directement.
+port_owner() {
+  local port=$1 line name hex inode fd pid
+  if command -v ss >/dev/null; then
+    line="$(ss -Hltnp "sport = :$port" 2>/dev/null | head -1)"
+    [[ -z $line ]] && return 0
+    name="$(sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"$line")"
+    echo "${name:-un programme inconnu}"
+    return 0
+  fi
+  hex="$(printf '%04X' "$port")"
+  inode="$(awk -v h="$hex" 'FNR > 1 && $4 == "0A" && toupper(substr($2, length($2) - 3)) == h { print $10; exit }' \
+    /proc/net/tcp /proc/net/tcp6 2>/dev/null)"
+  [[ -z $inode ]] && return 0
+  for fd in /proc/[0-9]*/fd/*; do
+    if [[ "$(readlink "$fd" 2>/dev/null)" == "socket:[$inode]" ]]; then
+      pid="${fd#/proc/}"; pid="${pid%%/*}"
+      cat "/proc/$pid/comm" 2>/dev/null && return 0
+    fi
+  done
+  echo "un programme inconnu"
+}
 valid_port() { [[ $1 =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 )); }
+# Raison pour laquelle un port HTTPS ne convient pas, vide s'il convient. Le reverse proxy
+# (caddy ou nginx) est reconfiguré par l'installation : ses ports comptent comme libres.
+https_port_problem() {
+  local port=$1 owner
+  valid_port "$port" || { echo "ce n'est pas un numéro de port (1 à 65535)"; return 0; }
+  [[ $port != 80 ]] || { echo "le port 80 sert à la redirection vers HTTPS"; return 0; }
+  owner="$(port_owner "$port")"
+  [[ -z $owner || $owner == caddy || $owner == nginx ]] || { echo "il est déjà utilisé par $owner"; return 0; }
+  if [[ $port == 443 ]]; then
+    # Sur 443, le port 80 sert à rediriger vers HTTPS : il doit être libre aussi.
+    owner="$(port_owner 80)"
+    [[ -z $owner || $owner == caddy || $owner == nginx ]] || echo "le port 80, qui redirige vers HTTPS, est déjà utilisé par $owner"
+  fi
+  return 0
+}
+api_port_free() {
+  local owner
+  owner="$(port_owner "$1")"
+  [[ -z $owner || $owner == uvicorn || $owner == python* ]]
+}
+first_free_https() {
+  local p
+  for p in 443 8443 9443 10443 11443; do [[ -z "$(https_port_problem "$p")" ]] && { echo "$p"; return 0; }; done
+  echo 443
+}
+first_free_api() {
+  local p
+  for p in $(seq 8000 8099); do api_port_free "$p" && [[ $p != "$PORT" ]] && { echo "$p"; return 0; }; done
+  echo 8000
+}
+# Un nom de domaine seul (mind-map.local) donne admin@mind-map.local.
+admin_from() { if [[ $1 == *@* ]]; then echo "${1,,}"; else echo "admin@${1,,}"; fi; }
+
+# Variables d'environnement, pour un déploiement automatisé (Ansible, cloud-init...).
+DOMAIN="${DOMAIN:-${MM_DOMAIN:-}}"
+PORT="${PORT:-${MM_PORT:-}}"
+API_PORT="${API_PORT:-${MM_API_PORT:-}}"
+PROXY="${PROXY:-${MM_PROXY:-}}"
+ADMIN_EMAIL="${ADMIN_EMAIL:-${MM_ADMIN_EMAIL:-}}"
+ADMIN_NAME="${ADMIN_NAME:-${MM_ADMIN_NAME:-}}"
+
+UPDATE=0
+[[ -f $ENV_FILE ]] && UPDATE=1
+[[ -z $PROXY ]] && PROXY="$(saved MM_PROXY)"
+
+[[ $LIST_PACKAGES == 1 ]] || printf '\n  %sMind Mapper %s%s\n' "$B" "$BUNDLE_VERSION" "$N"
+if [[ $UPDATE == 1 ]]; then
+  # Mise à jour ou réinstallation sur une base gardée : rien n'est redemandé.
+  DOMAIN="${DOMAIN:-$(saved MM_DOMAIN)}"
+  PORT="${PORT:-$(saved MM_PUBLIC_PORT)}"
+  API_PORT="${API_PORT:-$(saved MM_API_PORT)}"
+  if [[ -f $PREFIX/VERSION ]]; then
+    printf '  Installation existante (version %s) : mise à jour, réglages et données conservés.\n' "$(cat "$PREFIX/VERSION")"
+  else
+    printf '  Configuration précédente trouvée dans %s : réinstallation avec les mêmes réglages.\n' "$ENV_FILE"
+  fi
+  DOMAIN="${DOMAIN:-$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)}"
+  PORT="${PORT:-443}"
+  API_PORT="${API_PORT:-8000}"
+  ADMIN_NAME="${ADMIN_NAME:-Administrateur}"
+  [[ -z $ADMIN_EMAIL ]] || ADMIN_EMAIL="$(admin_from "$ADMIN_EMAIL")"
+elif [[ $INTERACTIVE == 1 ]]; then
+  printf "  Assistant d'installation. Trois questions, puis tout s'installe seul, en quelques minutes.\n"
+  printf '  %sEntrée garde la valeur proposée entre crochets.%s\n\n' "$D" "$N"
+  while true; do
+    if [[ -z $DOMAIN || ${asked_domain:-0} == 1 ]]; then
+      asked_domain=1
+      printf '  %s1/3%s  Nom DNS par lequel les utilisateurs joindront le serveur\n' "$C" "$N"
+      ask DOMAIN "Nom DNS" "${DOMAIN:-$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)}"
+      until [[ $DOMAIN =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; do
+        printf '  %sNom invalide%s : lettres, chiffres, points et tirets seulement.\n' "$R" "$N"
+        DOMAIN=""; ask DOMAIN "Nom DNS" "$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)"
+      done
+      echo
+    fi
+    if [[ -z $PORT || ${asked_port:-0} == 1 ]]; then
+      asked_port=1
+      printf "  %s2/3%s  Port d'écoute HTTPS %s(443 : adresse sans numéro de port)%s\n" "$C" "$N" "$D" "$N"
+      suggestion="${PORT:-$(first_free_https)}"
+      [[ -n "$(https_port_problem "$suggestion")" ]] && suggestion="$(first_free_https)"
+      [[ $suggestion != 443 && -n "$(https_port_problem 443)" ]] && printf '  %sLe port 443 est pris : %s.%s\n' "$D" "$(https_port_problem 443)" "$N"
+      PORT=""; ask PORT "Port HTTPS" "$suggestion"
+      while problem="$(https_port_problem "$PORT")" && [[ -n $problem ]]; do
+        printf '  %sPort %s refusé%s : %s.\n' "$R" "$PORT" "$N" "$problem"
+        PORT=""; ask PORT "Port HTTPS" "$(first_free_https)"
+      done
+      printf '  %s✓ port %s libre%s\n\n' "$G" "$PORT" "$N"
+    fi
+    if [[ -z $ADMIN_EMAIL || ${asked_admin:-0} == 1 ]]; then
+      asked_admin=1
+      printf "  %s3/3%s  Premier administrateur %s(un nom de domaine seul suffit : admin@ est ajouté)%s\n" "$C" "$N" "$D" "$N"
+      prev="${ADMIN_EMAIL:-admin@mind-map.local}"; ADMIN_EMAIL=""
+      ask ADMIN_EMAIL "Identifiant" "$prev"
+      ADMIN_EMAIL="$(admin_from "$ADMIN_EMAIL")"
+      until [[ $ADMIN_EMAIL =~ ^[a-z0-9._%+-]+@[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; do
+        printf "  %sIdentifiant invalide%s : il a la forme d'une adresse, par exemple admin@mind-map.local.\n" "$R" "$N"
+        ADMIN_EMAIL=""; ask ADMIN_EMAIL "Identifiant" "admin@mind-map.local"
+        ADMIN_EMAIL="$(admin_from "$ADMIN_EMAIL")"
+      done
+      prev="${ADMIN_NAME:-Administrateur}"; ADMIN_NAME=""
+      ask ADMIN_NAME "Nom affiché" "$prev"
+      echo
+    fi
+    [[ $PORT == 443 ]] && url="https://$DOMAIN" || url="https://$DOMAIN:$PORT"
+    rule
+    printf '  Adresse          %s%s%s\n' "$B" "$url" "$N"
+    printf '  Administrateur   %s (%s)\n' "$ADMIN_EMAIL" "$ADMIN_NAME"
+    printf '  Mot de passe     provisoire, généré et affiché à la fin\n'
+    printf '  Première connexion : nouveau mot de passe puis double authentification\n'
+    rule
+    read -r -p "  Lancer l'installation ? [O/n] : " answer
+    [[ -z $answer || $answer =~ ^[oOyY] ]] && break
+    # Réponse non : on repose les trois questions avec les réponses données en valeurs par défaut.
+    asked_domain=1 asked_port=1 asked_admin=1
+    echo
+  done
+else
+  # Sans terminal ou avec --yes : options, variables MM_* ou valeurs par défaut.
+  DOMAIN="${DOMAIN:-$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)}"
+  PORT="${PORT:-$(first_free_https)}"
+  ADMIN_EMAIL="$(admin_from "${ADMIN_EMAIL:-admin@mind-map.local}")"
+  ADMIN_NAME="${ADMIN_NAME:-Administrateur}"
+fi
+[[ -n $API_PORT ]] || API_PORT="$(first_free_api)"
+
+[[ $DOMAIN =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "nom de domaine invalide : $DOMAIN"
+DOMAIN="${DOMAIN,,}"
 valid_port "$PORT" || die "port HTTPS invalide : $PORT"
 valid_port "$API_PORT" || die "port de l'API invalide : $API_PORT"
 [[ $PORT != "$API_PORT" ]] || die "le port HTTPS et le port de l'API doivent être différents"
-[[ $PORT != 80 ]] || die "le port 80 sert à la redirection HTTP, choisissez un autre port HTTPS"
-[[ $ADMIN_EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || die "identifiant invalide : $ADMIN_EMAIL"
+if [[ $LIST_PACKAGES == 0 ]]; then
+  problem="$(https_port_problem "$PORT")"
+  [[ -z $problem ]] || die "port HTTPS $PORT impossible : $problem. Choisissez-en un autre avec --port"
+  api_port_free "$API_PORT" || die "le port $API_PORT de l'API est déjà utilisé par $(port_owner "$API_PORT") : choisissez-en un autre avec --api-port"
+fi
+if [[ $RESET_ADMIN == 1 && -z $ADMIN_EMAIL ]]; then die "--reset-admin demande --admin-email"; fi
+if [[ -n $ADMIN_EMAIL ]]; then
+  [[ $ADMIN_EMAIL =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || die "identifiant invalide : $ADMIN_EMAIL"
+fi
+ADMIN_NAME="${ADMIN_NAME:-Administrateur}"
 
 if [[ $PORT == 443 ]]; then PUBLIC_URL="https://$DOMAIN"; else PUBLIC_URL="https://$DOMAIN:$PORT"; fi
-
 # =============================================================================
 # Distribution
 # =============================================================================
@@ -369,7 +536,42 @@ if [[ $LIST_PACKAGES == 1 ]]; then
   exit 0
 fi
 
-log "Système : ${PRETTY_NAME:-$ID}, proxy : $PROXY, HTTPS : $PORT, API : 127.0.0.1:$API_PORT"
+# =============================================================================
+# Vérification du serveur
+# =============================================================================
+
+INSTALL_LOG=/var/log/mind-mapper-install.log
+( umask 077; printf '\n===== %s : Mind Mapper %s =====\n' "$(date '+%F %T')" "$BUNDLE_VERSION" >> "$INSTALL_LOG" )
+TOTAL_STEPS=7
+step() { printf '\n%s[%s/%s]%s %s%s%s\n' "$C" "$1" "$TOTAL_STEPS" "$N" "$B" "$2" "$N"; }
+ok() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+log() { printf '  · %s\n' "$*"; }
+# quiet "ce qui est fait" COMMANDE... : sortie dans le journal, affichée seulement en cas d'échec.
+quiet() {
+  local what=$1; shift
+  if ! "$@" >>"$INSTALL_LOG" 2>&1; then
+    printf '\n%s--- Dernières lignes du journal %s ---%s\n' "$R" "$INSTALL_LOG" "$N" >&2
+    tail -n 30 "$INSTALL_LOG" >&2
+    die "échec de $what (journal complet : $INSTALL_LOG)"
+  fi
+}
+
+step 1 "Vérification du serveur"
+[[ -d /run/systemd/system ]] || die "systemd n'est pas actif : Mind Mapper s'installe comme service systemd (serveur ou machine virtuelle, pas un conteneur simple)."
+free_mb() { df -Pm "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+need_tmp=300
+grep -aqx "${PAYLOAD_MARK}_HORS_LIGNE" "$SELF" && need_tmp=1500
+for spec in "/var/tmp:$need_tmp" "/opt:500" "/var/lib:500"; do
+  dir="${spec%%:*}" need="${spec##*:}"
+  mb="$(free_mb "$dir")"
+  [[ -z $mb ]] || (( mb >= need )) || die "place insuffisante dans $dir : $mb Mo libres, il en faut environ $need."
+done
+CLOCK_WARN=0
+if [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == no ]]; then
+  CLOCK_WARN=1
+  warn "l'horloge n'est pas synchronisée (NTP) : les codes de double authentification dépendent de l'heure exacte."
+fi
+ok "${PRETTY_NAME:-$ID}, reverse proxy $PROXY, HTTPS sur le port $PORT, API sur 127.0.0.1:$API_PORT"
 
 # =============================================================================
 # Contenu embarqué
@@ -390,7 +592,7 @@ if line="$(payload_line "$PAYLOAD_MARK")" && [[ -n $line ]]; then
   tail -n +"$((line + 1))" "$SELF" | base64 -d | tar -xzf - -C "$WORK" || die "contenu embarqué illisible, fichier incomplet ?"
   SRC="$WORK"
 elif line="$(payload_line "${PAYLOAD_MARK}_HORS_LIGNE")" && [[ -n $line ]]; then
-  log "Extraction du fichier hors ligne"
+  log "Extraction des paquets de cette distribution depuis le fichier hors ligne"
   # Seules l'application et les paquets de cette distribution sont extraits.
   tail -n +"$((line + 1))" "$SELF" | tar -xf - -C "$WORK" api web offline/DISTRIBUTIONS "offline/$DISTRO_KEY" 2>/dev/null \
     || { [[ -d $WORK/api ]] || die "contenu embarqué illisible, fichier incomplet ?"; }
@@ -402,65 +604,119 @@ fi
 # =============================================================================
 # Paquets
 # =============================================================================
+# Tout ce dont l'application a besoin est installé ici, y compris l'environnement Python
+# complet (python3-venv sur Debian/Ubuntu) : rien n'est à préparer à la main avant.
+# Les sorties des gestionnaires de paquets vont dans le journal d'installation ; en cas
+# d'échec, ses dernières lignes sont affichées.
 
-if [[ $OFFLINE == 1 ]]; then
-  # Installation sans réseau : les paquets viennent d'un dépôt local extrait du fichier,
-  # le gestionnaire de paquets ne prend que ce qui manque sur le système.
+if [[ $OFFLINE == 1 && $FAMILY == debian ]]; then
+  echo "deb [trusted=yes] file:$OFFDIR/repo ./" > "$WORK/offline.list"
+  APT_OFF=(-o "Dir::Etc::SourceList=$WORK/offline.list" -o "Dir::Etc::SourceParts=/dev/null"
+           -o "Dir::State::Lists=$WORK/apt-lists" -o "APT::Sandbox::User=root")
+  mkdir -p "$WORK/apt-lists/partial"
+fi
+APT_UPDATED=0
+# pkg_install PAQUET... : installe ce qui manque, depuis les dépôts de la distribution ou,
+# hors ligne, depuis le dépôt local extrait du fichier.
+pkg_install() {
   if [[ $FAMILY == debian ]]; then
     export DEBIAN_FRONTEND=noninteractive
-    echo "deb [trusted=yes] file:$OFFDIR/repo ./" > "$WORK/offline.list"
-    APT_OFF=(-o "Dir::Etc::SourceList=$WORK/offline.list" -o "Dir::Etc::SourceParts=/dev/null"
-             -o "Dir::State::Lists=$WORK/apt-lists" -o "APT::Sandbox::User=root")
-    mkdir -p "$WORK/apt-lists/partial"
-    apt-get "${APT_OFF[@]}" update -q
-    # shellcheck disable=SC2046
-    apt-get "${APT_OFF[@]}" install -y -q --no-install-recommends $(package_list "$PROXY")
-  else
-    EXTRA="" HOTFIX=()
-    command -v curl >/dev/null || EXTRA="curl"
+    # Sur un serveur tout juste installé, les mises à jour automatiques tiennent souvent le
+    # verrou d'apt : on attend qu'elles finissent au lieu d'échouer.
+    local apt=(apt-get -o DPkg::Lock::Timeout=600)
+    if [[ $OFFLINE == 1 ]]; then
+      apt+=("${APT_OFF[@]}")
+      if [[ $APT_UPDATED == 0 ]]; then "${apt[@]}" update -q || return 1; APT_UPDATED=1; fi
+      "${apt[@]}" install -y -q --no-install-recommends "$@"
+    else
+      if [[ $APT_UPDATED == 0 ]]; then "${apt[@]}" update -q || return 1; APT_UPDATED=1; fi
+      "${apt[@]}" install -y -q "$@"
+    fi
+  elif [[ $OFFLINE == 1 ]]; then
+    local hotfix=()
     # RHEL 9 : PostgreSQL 16 vient d'un module d'AppStream. Sans les métadonnées de module,
     # module_hotfixes autorise ces paquets depuis le dépôt local.
-    [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && HOTFIX=(--setopt=mm-hors-ligne.module_hotfixes=true)
-    # shellcheck disable=SC2046,SC2086
+    [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && hotfix=(--setopt=mm-hors-ligne.module_hotfixes=true)
     dnf -y -q install --disablerepo='*' --repofrompath="mm-hors-ligne,$OFFDIR/repo" --enablerepo=mm-hors-ligne \
-      --nogpgcheck --setopt=install_weak_deps=False "${HOTFIX[@]}" $(package_list "$PROXY") $EXTRA
+      --nogpgcheck --setopt=install_weak_deps=False "${hotfix[@]}" "$@"
+  else
+    dnf -y -q install "$@"
   fi
-elif [[ $FAMILY == debian ]]; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -q
-  # shellcheck disable=SC2046
-  apt-get install -y -q $(package_list "$PROXY")
-else
-  if [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
-    # RHEL 9 livre PostgreSQL 13 et Python 3.9 par défaut : on prend les versions récentes d'AppStream.
-    dnf -y -q module reset postgresql >/dev/null
-    dnf -y -q module enable postgresql:16
-  fi
-  # curl-minimal, présent sur les images RHEL, entre en conflit avec le paquet curl : on garde celui en place.
-  EXTRA=""
-  command -v curl >/dev/null || EXTRA="curl"
-  # shellcheck disable=SC2046,SC2086
-  dnf -y -q install $(package_list "$PROXY") $EXTRA
-fi
+}
 
-port_owner() { ss -Hltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1; }
-owner="$(port_owner "$PORT")"
-[[ -z $owner || $owner == caddy || $owner == nginx ]] || die "le port $PORT est déjà utilisé par $owner"
-if [[ $PORT == 443 ]]; then
-  # Sur 443, le port 80 sert à rediriger vers HTTPS : il doit être libre aussi.
-  owner="$(port_owner 80)"
-  [[ -z $owner || $owner == caddy || $owner == nginx ]] || die "le port 80 (redirection vers HTTPS) est déjà utilisé par $owner"
+step 2 "Paquets système$([[ $OFFLINE == 1 ]] && echo ', depuis le fichier hors ligne')"
+if [[ $OFFLINE == 0 && $FAMILY == rhel && $RHEL_MAJOR == 9 ]]; then
+  # RHEL 9 livre PostgreSQL 13 et Python 3.9 par défaut : on prend les versions récentes d'AppStream.
+  quiet "le choix de PostgreSQL 16" dnf -y -q module reset postgresql
+  quiet "le choix de PostgreSQL 16" dnf -y -q module enable postgresql:16
 fi
-owner="$(port_owner "$API_PORT")"
-[[ -z $owner || $owner == uvicorn || $owner == python* ]] || die "le port $API_PORT est déjà utilisé par $owner"
+# curl-minimal, présent sur les images RHEL, entre en conflit avec le paquet curl : on garde celui en place.
+EXTRA=()
+[[ $FAMILY != debian ]] && ! command -v curl >/dev/null && EXTRA=(curl)
+# shellcheck disable=SC2046
+quiet "l'installation des paquets système" pkg_install $(package_list "$PROXY") "${EXTRA[@]}"
+ok "PostgreSQL, $PROXY, Python et outils système en place"
 
-PYTHON=""
+# =============================================================================
+# Environnement Python
+# =============================================================================
+# On retient le premier Python 3.12 ou plus capable de créer un environnement virtuel avec
+# pip : un essai réel, dans un dossier temporaire, plutôt qu'une supposition. Sur Debian et
+# Ubuntu, s'il manque le paquet venv de la version trouvée (python3.13-venv, par exemple),
+# il est installé, puis l'essai est refait.
+
+step 3 "Environnement Python"
+py_recent() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; }
+py_version() { "$1" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")'; }
+venv_works() {
+  rm -rf "$WORK/venv-essai"
+  "$1" -m venv "$WORK/venv-essai" >>"$INSTALL_LOG" 2>&1 \
+    && "$WORK/venv-essai/bin/python" -m pip --version >>"$INSTALL_LOG" 2>&1
+  local rc=$?
+  rm -rf "$WORK/venv-essai"
+  return $rc
+}
+PY_CANDIDATES=()
 for candidate in python3.14 python3.13 python3.12 python3; do
-  if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
-    PYTHON="$(command -v "$candidate")"; break
-  fi
+  command -v "$candidate" >/dev/null && py_recent "$candidate" && PY_CANDIDATES+=("$(command -v "$candidate")")
 done
-[[ -n $PYTHON ]] || die "Python 3.12 ou plus est introuvable."
+(( ${#PY_CANDIDATES[@]} )) || die "Python 3.12 ou plus est introuvable après l'installation des paquets."
+find_python() {
+  local c
+  for c in "${PY_CANDIDATES[@]}"; do venv_works "$c" && { echo "$c"; return 0; }; done
+  return 1
+}
+if ! PYTHON="$(find_python)"; then
+  extra=()
+  for c in "${PY_CANDIDATES[@]}"; do
+    v="$(py_version "$c")"
+    if [[ $FAMILY == debian ]]; then extra+=("python$v-venv"); else extra+=("python$v-pip"); fi
+  done
+  log "Modules venv/pip manquants : installation de ${extra[*]}"
+  for p in "${extra[@]}"; do pkg_install "$p" >>"$INSTALL_LOG" 2>&1 || true; done
+  PYTHON="$(find_python)" || {
+    tail -n 20 "$INSTALL_LOG" >&2
+    die "impossible de créer un environnement Python avec ${PY_CANDIDATES[*]} (paquets essayés : ${extra[*]}). Journal : $INSTALL_LOG"
+  }
+fi
+
+# L'environnement de l'application est refait s'il est absent, incomplet (pip manquant après
+# une installation interrompue) ou bâti sur une autre version de Python (mise à niveau de la
+# distribution) ; sinon il est gardé et seulement mis à jour.
+venv_healthy() {
+  [[ -x $PREFIX/venv/bin/python ]] && py_recent "$PREFIX/venv/bin/python" \
+    && [[ "$(py_version "$PREFIX/venv/bin/python")" == "$(py_version "$PYTHON")" ]] \
+    && "$PREFIX/venv/bin/python" -m pip --version >/dev/null 2>&1
+}
+install -d -m 755 "$PREFIX"
+if venv_healthy; then
+  ok "environnement existant gardé ($("$PREFIX/venv/bin/python" --version))"
+else
+  [[ -e $PREFIX/venv ]] && log "Environnement Python incomplet ou d'une autre version : il est refait"
+  rm -rf "$PREFIX/venv"
+  quiet "la création de l'environnement Python" "$PYTHON" -m venv "$PREFIX/venv"
+  ok "environnement créé dans $PREFIX/venv ($("$PYTHON" --version))"
+fi
 
 # Lancé depuis le dépôt (pas de contenu embarqué) : l'interface est construite ici,
 # maintenant que les paquets sont en place.
@@ -477,6 +733,8 @@ fi
 # =============================================================================
 # Compte de service, dossiers, PostgreSQL
 # =============================================================================
+
+step 4 "Base de données"
 
 id mindmapper >/dev/null 2>&1 || useradd --system --home-dir "$PREFIX" --no-create-home --shell /usr/sbin/nologin mindmapper
 install -d -m 755 "$PREFIX"
@@ -645,15 +903,17 @@ chmod 640 "$ENV_FILE"
 # Application
 # =============================================================================
 
-log "Installation de l'API ($($PYTHON --version))"
+step 5 "Application"
 rsync -a --delete "$SRC/api/" "$PREFIX/api/"
-[[ -x $PREFIX/venv/bin/python ]] || "$PYTHON" -m venv "$PREFIX/venv"
+# L'environnement Python a été préparé (et vérifié) à l'étape 3.
+VPY="$PREFIX/venv/bin/python"
 if [[ $OFFLINE == 1 ]]; then
-  "$PREFIX/venv/bin/pip" install -q --no-index --find-links "$OFFDIR/wheels" "$PREFIX/api"
+  quiet "l'installation des dépendances Python" "$VPY" -m pip install -q --no-index --find-links "$OFFDIR/wheels" "$PREFIX/api"
 else
-  "$PREFIX/venv/bin/pip" install -q --upgrade pip
-  "$PREFIX/venv/bin/pip" install -q "$PREFIX/api"
+  quiet "la mise à jour de pip" "$VPY" -m pip install -q --upgrade pip
+  quiet "l'installation des dépendances Python" "$VPY" -m pip install -q "$PREFIX/api"
 fi
+ok "API et dépendances Python installées"
 rm -rf "$PREFIX"/api/*.egg-info "$PREFIX"/api/build
 
 chown -R root:mindmapper "$PREFIX/api" "$PREFIX/venv"
@@ -662,7 +922,8 @@ chmod -R u=rwX,g=rX,o= "$PREFIX/api" "$PREFIX/venv"
 # Les commandes tournent sous le compte de service, comme l'API elle-même.
 # shellcheck source=/dev/null
 with_env() { (cd "$PREFIX/api" && set -a && . "$ENV_FILE" && set +a && runuser -u mindmapper -- "$@"); }
-with_env "$PREFIX/venv/bin/alembic" upgrade head
+quiet "la mise à jour du schéma de la base" with_env "$PREFIX/venv/bin/alembic" upgrade head
+ok "schéma de la base à jour"
 # Pour les tests de la CI : simule une panne juste après les migrations
 if [[ ${MM_SIMULER_ECHEC:-} == apres-migrations ]]; then die "échec simulé après les migrations (test)"; fi
 
@@ -676,22 +937,25 @@ GRANT USAGE ON SEQUENCE audit_log_id_seq TO mindmapper;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM mindmapper;
 SQL
 
+# Premier administrateur : mot de passe provisoire tiré au hasard, jamais écrit sur le disque.
+# À la première connexion, il faut en choisir un autre puis configurer la double authentification.
 if [[ $RESET_ADMIN == 1 ]]; then
   ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli reset-admin "$ADMIN_EMAIL")"
 else
-  ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "$ADMIN_EMAIL" "Administrateur")"
+  ADMIN_OUT="$(with_env "$PREFIX/venv/bin/python" -m app.cli bootstrap-admin "${ADMIN_EMAIL:-admin@mind-map.local}" "$ADMIN_NAME")"
 fi
 ADMIN_TEMP="$(sed -n 's/^ADMIN_TEMP_PASSWORD=//p' <<<"$ADMIN_OUT")"
 if [[ -n $ADMIN_TEMP ]]; then
   ADMIN_EMAIL="$(sed -n 's/^ADMIN_EMAIL=//p' <<<"$ADMIN_OUT")"
-  # Affiché tout de suite, pour qu'il ne soit pas perdu si une étape suivante échoue.
-  # Tant que personne ne l'a utilisé, une nouvelle installation en génère un autre.
-  printf '\n  Administrateur : %s\n  Mot de passe provisoire : %s\n' "$ADMIN_EMAIL" "$ADMIN_TEMP"
+  ok "premier administrateur prêt : $ADMIN_EMAIL (identifiants dans le résumé final)"
+  # Si une étape suivante échoue, relancer l'installation en génère d'autres, tant que
+  # personne ne s'en est servi.
+else
+  ok "comptes existants conservés"
 fi
-
-log "Installation de l'interface"
 install -d "$PREFIX/web"
 rsync -a --delete "$SRC/web/dist/" "$PREFIX/web/dist/"
+ok "interface installée"
 echo "$BUNDLE_VERSION" > "$PREFIX/VERSION"
 
 chown -R root:mindmapper "$PREFIX"
@@ -703,7 +967,7 @@ chmod -R o+rX "$PREFIX/web/dist"
 # Services systemd
 # =============================================================================
 
-log "Services systemd"
+step 6 "Services, sauvegarde quotidienne et HTTPS"
 cat > /etc/systemd/system/mind-mapper-api.service <<'EOF'
 [Unit]
 Description=Mind Mapper - API
@@ -1253,6 +1517,7 @@ start_service() {
   systemctl restart "$1" || service_failed "$1"
 }
 
+step 7 "Démarrage"
 systemctl daemon-reload
 systemctl enable -q --now mind-mapper-backup.timer mind-mapper-tls.path
 start_service mind-mapper-api.service
@@ -1266,21 +1531,66 @@ start_service "$PROXY"
 
 for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "http://127.0.0.1:$API_PORT/api/health" >/dev/null || service_failed mind-mapper-api.service
+ok "API démarrée"
+# Dernier contrôle, de bout en bout : la page répond en HTTPS, par le nom choisi.
+https_ok=0
+for _ in $(seq 1 20); do
+  curl -fsSk --resolve "$DOMAIN:$PORT:127.0.0.1" "$PUBLIC_URL/api/health" >/dev/null 2>&1 && { https_ok=1; break; }
+  sleep 1
+done
+if [[ $https_ok == 1 ]]; then ok "$PUBLIC_URL répond"; else warn "$PUBLIC_URL ne répond pas encore en local : voir « journalctl -u $PROXY »"; fi
 
-echo
 UPGRADE_STARTED=0
 rm -rf "$ROLLBACK_DIR"
+
+# =============================================================================
+# Résumé
+# =============================================================================
+
+SCRIPT_NAME="$(basename "$SELF")"
+SERVER_IP="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
 echo
+rule
 if [[ -n $OLD_VERSION ]]; then
-  echo "Mise à jour terminée : $OLD_VERSION -> $BUNDLE_VERSION. Données, comptes, réglages et certificat conservés."
-  echo "Sauvegarde faite avant la mise à jour : $PRE_DUMP"
+  printf '  %s%sMise à jour terminée%s : %s → %s\n' "$B" "$G" "$N" "$OLD_VERSION" "$BUNDLE_VERSION"
+  printf '  Données, comptes, réglages et certificat conservés.\n'
+  printf '  Sauvegarde faite juste avant : %s\n' "$PRE_DUMP"
+else
+  printf '  %s%sMind Mapper %s est prêt.%s\n' "$B" "$G" "$BUNDLE_VERSION" "$N"
 fi
-echo "Mind Mapper $BUNDLE_VERSION est installé : $PUBLIC_URL"
+rule
+printf '  Adresse        %s%s%s\n' "$B" "$PUBLIC_URL" "$N"
 if [[ -n $ADMIN_TEMP ]]; then
-  printf '\n  Premier administrateur\n'
-  printf '    Identifiant  : %s\n' "$ADMIN_EMAIL"
-  printf '    Mot de passe : %s   (provisoire)\n\n' "$ADMIN_TEMP"
-  printf '  Il devra être changé dès la première connexion.\n'
-  printf "  Les autres comptes se créent ensuite dans l'onglet Comptes de l'interface.\n"
+  printf '  Identifiant    %s\n' "$ADMIN_EMAIL"
+  printf '  Mot de passe : %s%s%s   (provisoire, affiché une seule fois)\n' "$B" "$ADMIN_TEMP" "$N"
+elif [[ -z $OLD_VERSION ]]; then
+  printf '  Comptes        ceux de la base existante, avec leurs mots de passe habituels\n'
 fi
+rule
+if [[ -n $ADMIN_TEMP ]]; then
+  printf '  %sPour commencer%s\n' "$B" "$N"
+  printf '   1. Ouvrez %s dans un navigateur.\n' "$PUBLIC_URL"
+  if [[ $DOMAIN != localhost ]]; then
+    printf "      Le nom %s doit mener à ce serveur%s : DNS interne, ou fichier hosts du poste.\n" "$DOMAIN" "${SERVER_IP:+ ($SERVER_IP)}"
+  fi
+  printf "      Le certificat est interne au serveur : acceptez-le une fois, ou déposez le vôtre\n"
+  printf "      plus tard dans l'onglet Serveur.\n"
+  printf "   2. Connectez-vous avec l'identifiant et le mot de passe provisoire ci-dessus.\n"
+  printf "   3. Choisissez votre mot de passe, puis scannez le QR code avec une application\n"
+  printf "      d'authentification (FreeOTP, Aegis, Google Authenticator, KeePassXC...).\n"
+  printf "   4. Créez votre première intervention, ou partez d'un fichier Excel, Word ou PDF.\n"
+  printf "      Les comptes de l'équipe se créent dans l'onglet Comptes.\n"
+  if [[ $CLOCK_WARN == 1 ]]; then
+    printf "   %s!%s Synchronisez l'horloge du serveur (timedatectl set-ntp true) avant l'étape 3.\n" "$Y" "$N"
+  fi
+  rule
+fi
+printf '  %sAu quotidien%s\n' "$B" "$N"
+printf '   État             systemctl status mind-mapper-api\n'
+printf '   Journaux         journalctl -u mind-mapper-api -f\n'
+printf '   Mise à jour      sudo bash %s   (sauvegarde automatique avant)\n' "$SCRIPT_NAME"
+printf '   Accès perdu      sudo bash %s --reset-admin --admin-email ADRESSE\n' "$SCRIPT_NAME"
+printf '   Désinstallation  sudo bash %s --uninstall\n' "$SCRIPT_NAME"
+printf '   Journal de cette installation : %s\n' "$INSTALL_LOG"
+rule
 exit 0

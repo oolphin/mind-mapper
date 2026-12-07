@@ -56,7 +56,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
-| 📦 **Un seul fichier pour l'installer** | Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. Une version hors ligne existe pour les réseaux isolés. |
+| 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. Une version hors ligne existe pour les réseaux isolés. |
 
 ## En images
 
@@ -150,14 +150,22 @@ La documentation de l'API est sur http://localhost:8000/api/docs, en mode dével
 
 ## Installer sur un serveur
 
-Un seul fichier fait toute l'installation : paquets, PostgreSQL, compte de service, API, interface, service systemd durci, reverse proxy HTTPS (Caddy ou nginx), sauvegarde quotidienne, SELinux et firewalld.
+Pas de prérequis à préparer, pas de Docker, pas de fichier de configuration à écrire. On copie un fichier sur un serveur Linux tout juste installé, on le lance, on répond à trois questions :
 
 ```bash
 sha256sum -c mind-mapper-install.sh.sha256
 sudo bash mind-mapper-install.sh
 ```
 
-Le fichier est joint à chaque version sur la page Releases. Il existe aussi en version hors ligne (environ 800 Mo) pour un serveur sans accès à Internet. Le même fichier sert pour les mises à jour, avec sauvegarde de la base avant et retour automatique en cas d'échec.
+1. le nom DNS par lequel l'équipe joindra le serveur ;
+2. le port HTTPS (443 par défaut ; s'il est déjà pris, le script le dit et propose le suivant libre) ;
+3. l'identifiant du premier administrateur, `admin@mind-map.local` par défaut, ou le domaine de votre choix.
+
+Un récapitulatif s'affiche, vous confirmez, et le script s'occupe du reste : paquets système, PostgreSQL, Python et son environnement virtuel, API, interface, service systemd durci, reverse proxy HTTPS (Caddy ou nginx), sauvegarde quotidienne, SELinux et firewalld. Quelques minutes plus tard, un résumé donne l'adresse à ouvrir, l'identifiant et un mot de passe provisoire tiré au hasard, affiché une seule fois.
+
+À la première connexion, l'administrateur choisit son mot de passe puis scanne un QR code pour la double authentification. Deux écrans, et il arrive sur l'application, prêt à créer sa première intervention ou à importer son planning Excel.
+
+Le fichier est joint à chaque version sur la page Releases. Il existe aussi en version hors ligne (environ 800 Mo) pour un serveur sans accès à Internet. Relancer le même fichier fait la mise à jour sans rien redemander, avec une sauvegarde de la base avant et un retour automatique en cas d'échec. Pour un déploiement automatisé, tout se passe aussi en options (`--yes`) ou en variables d'environnement.
 
 | Distribution | Proxy par défaut |
 |---|---|

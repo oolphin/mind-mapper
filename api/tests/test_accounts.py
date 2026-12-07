@@ -114,3 +114,53 @@ async def test_domaines_internes_acceptes(ctx):
         "/api/admin/users", json={"email": "pas une adresse", "display_name": "X"}, headers={"X-CSRF-Token": csrf}
     )
     assert r.status_code == 422
+
+
+async def test_premier_administrateur_mot_de_passe_puis_double_auth(ctx):
+    """Parcours du compte créé par l'installation : mot de passe provisoire, nouveau mot de
+    passe, puis configuration du TOTP, avant de pouvoir travailler."""
+    import pyotp
+
+    from app.db import get_db
+    from app.main import app
+    from app.models import User
+    from app.security import hash_password
+
+    temp = "Provisoire-Abc-123456"  # noqa: S105
+    async for db in app.dependency_overrides[get_db]():
+        db.add(
+            User(
+                email="admin@mind-map.local",
+                display_name="Administrateur",
+                password_hash=hash_password(temp),
+                is_admin=True,
+                must_change_password=True,
+                must_enroll_mfa=True,
+            )
+        )
+        await db.commit()
+
+    c, csrf = await login("admin@mind-map.local", temp)
+    h = {"X-CSRF-Token": csrf}
+    me = (await c.get("/api/auth/me")).json()["user"]
+    assert me["must_change_password"] is True and me["mfa_required"] is True
+    # La double authentification ne se configure qu'après le nouveau mot de passe
+    assert (await c.post("/api/auth/mfa/setup", json={"password": temp}, headers=h)).status_code == 403
+
+    r = await c.post("/api/auth/password", json={"current_password": temp, "new_password": NEW_PW}, headers=h)
+    assert r.status_code == 200 and r.json()["user"]["mfa_required"] is True
+    r = await c.get("/api/projects")
+    assert r.status_code == 403 and r.json()["detail"] == "mfa_enrollment_required"
+    # Les préférences (langue, mode) restent modifiables pendant la configuration
+    assert (await c.put("/api/me/preferences", json={"lang": "en"}, headers=h)).status_code in (200, 204)
+
+    setup = (await c.post("/api/auth/mfa/setup", json={"password": NEW_PW}, headers=h)).json()
+    r = await c.post("/api/auth/mfa/enable", json={"otp": pyotp.TOTP(setup["secret"]).now()}, headers=h)
+    assert r.status_code == 200 and r.json()["mfa_enabled"] is True and r.json()["mfa_required"] is False
+    assert (await c.get("/api/projects")).status_code == 200
+
+
+async def test_comptes_existants_sans_double_auth_obligatoire(ctx):
+    c, _ = await login("chef")
+    assert (await c.get("/api/auth/me")).json()["user"]["mfa_required"] is False
+    assert (await c.get("/api/projects")).status_code == 200

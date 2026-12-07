@@ -55,7 +55,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🎨 **Your colours** | Name, logo, main colour, palette, fonts, density, state labels, intervention types and starting maps are all changed from the interface, with a live preview. |
 | 🔁 **Export, re-import** | A whole intervention fits in one versioned JSON file that you can load on another installation. |
 | 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Details in [SECURITY.md](SECURITY.md). |
-| 📦 **One file to install it** | Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. An offline version exists for isolated networks. |
+| 📦 **Up and running in minutes** | One file, three questions, and everything else happens on its own: packages, database, Python, HTTPS, administrator account. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. An offline version exists for isolated networks. |
 
 ## Screenshots
 
@@ -149,14 +149,22 @@ The API documentation is at http://localhost:8000/api/docs, in development mode 
 
 ## Install on a server
 
-A single file does the whole installation: packages, PostgreSQL, service account, API, interface, hardened systemd service, HTTPS reverse proxy (Caddy or nginx), daily backup, SELinux and firewalld.
+Nothing to prepare beforehand, no Docker, no configuration file to write. Copy one file to a freshly installed Linux server, run it, answer three questions:
 
 ```bash
 sha256sum -c mind-mapper-install.sh.sha256
 sudo bash mind-mapper-install.sh
 ```
 
-The file is attached to every version on the Releases page. There is also an offline version (about 800 MB) for servers with no Internet access. The same file handles updates, with a database backup first and an automatic rollback if anything fails.
+1. the DNS name your team will use to reach the server;
+2. the HTTPS port (443 by default; if it is already taken, the script says so and offers the next free one);
+3. the first administrator's login, `admin@mind-map.local` by default, or any domain you prefer.
+
+A summary shows up, you confirm, and the script handles the rest: system packages, PostgreSQL, Python and its virtual environment, API, interface, hardened systemd service, HTTPS reverse proxy (Caddy or nginx), daily backup, SELinux and firewalld. A few minutes later, a final summary gives you the address to open, the login and a random temporary password, shown only once.
+
+On first sign-in, the administrator picks a password, then scans a QR code to turn on two-factor authentication. Two screens, and they land in the app, ready to create a first intervention or import an Excel schedule.
+
+The file is attached to every version on the Releases page. There is also an offline version (about 800 MB) for servers with no Internet access. Running the same file again updates the app without asking anything, with a database backup first and an automatic rollback if anything fails. For automated deployments, everything can also be passed as options (`--yes`) or environment variables.
 
 | Distribution | Default proxy |
 |---|---|

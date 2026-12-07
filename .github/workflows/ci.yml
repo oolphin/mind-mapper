@@ -81,7 +81,7 @@ jobs:
           retention-days: 30
 
   install:
-    name: install (${{ matrix.image }}${{ matrix.source == 'repo' && ' · depuis le dépôt' || '' }}${{ matrix.args && ' · ' || '' }}${{ matrix.args }})
+    name: install (${{ matrix.image }}${{ matrix.source == 'repo' && ' · depuis le dépôt' || '' }}${{ matrix.answers && ' · assistant interactif' || '' }}${{ matrix.label && ' · ' || '' }}${{ matrix.label }}${{ matrix.args && ' · ' || '' }}${{ matrix.args }})
     runs-on: ubuntu-latest
     needs: [bundle]
     strategy:
@@ -95,9 +95,22 @@ jobs:
             prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
             args: --port 8443 --api-port 9100 --proxy nginx
             port: "8443"
+          # Assistant interactif, réponses tapées dans un vrai terminal : nom, port, domaine seul
+          # pour l'administrateur (admin@ ajouté), nom affiché par défaut, confirmation.
+          - image: debian:13
+            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
+            answers: 'mm.test\n9443\nmm.test\n\n\n'
+            port: "9443"
+          # Port 443 déjà pris par un autre programme : le premier port libre (8443) est retenu seul.
+          # Environnement Python laissé cassé par une tentative précédente : il est refait.
           - image: ubuntu:24.04
             prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
-            port: "443"
+            label: port 443 occupé, venv cassé
+            pre: >-
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3 &&
+              systemd-run --unit=occupant python3 -m http.server 443 && sleep 2 &&
+              mkdir -p /opt/mind-mapper/venv/bin && ln -s /usr/bin/python3.99 /opt/mind-mapper/venv/bin/python
+            port: "8443"
           - image: fedora:latest
             prep: dnf -y -q install systemd procps-ng
             args: --port 9443
@@ -128,6 +141,7 @@ jobs:
       PORT: ${{ matrix.port }}
       SOURCE: ${{ matrix.source }}
       PRE: ${{ matrix.pre }}
+      ANSWERS: ${{ matrix.answers }}
       SCRIPT: ${{ matrix.source == 'repo' && '/root/mind-mapper/install.sh' || '/root/mind-mapper-install.sh' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,9 +172,23 @@ jobs:
       - name: Installation
         run: |
           if [[ -n $PRE ]]; then docker exec mm bash -c "$PRE"; fi
-          # shellcheck disable=SC2086
-          docker exec mm bash "$SCRIPT" mm.test --yes --admin-email admin@mm.test $ARGS | tee install.log
+          if [[ -n $ANSWERS ]]; then
+            # « script » donne un vrai terminal à l'installation : l'assistant pose ses questions.
+            # shellcheck disable=SC2059
+            printf "$ANSWERS" | docker exec -i mm script -qec "bash $SCRIPT" /dev/null | tee install.log
+            sed -i 's/\x1b\[[0-9;]*m//g; s/\r//g' install.log
+            grep -q "Lancer l'installation" install.log
+            grep -q "port 9443 libre" install.log
+          else
+            # shellcheck disable=SC2086
+            docker exec mm bash "$SCRIPT" mm.test --yes --admin-email admin@mm.test $ARGS | tee install.log
+          fi
           grep -q "Mot de passe :" install.log
+          grep -q "Identifiant    admin@mm.test" install.log
+          grep -q "Adresse        https://mm.test$( [[ $PORT == 443 ]] || echo ":$PORT")" install.log
+          docker exec mm grep -q "^MM_PUBLIC_PORT=$PORT$" /etc/mind-mapper/api.env
+          # Environnement Python complet, créé par l'installation
+          docker exec mm /opt/mind-mapper/venv/bin/python -m pip --version
       - name: Vérifications
         run: |
           url="https://mm.test:$PORT"
@@ -181,9 +209,14 @@ jobs:
           docker exec mm sh -c 'echo "127.0.0.1 mm.test mm2.test" >> /etc/hosts'
           docker cp src/.github/scripts/check_server.py mm:/root/check_server.py
           docker exec mm /opt/mind-mapper/venv/bin/python /root/check_server.py mm.test "$PORT" admin@mm.test "$temp"
-      - name: Deuxième passage (mise à jour avec changement de nom DNS, ports repris)
+      - name: Deuxième passage (mise à jour avec changement de nom DNS, ports repris, venv abîmé refait)
         run: |
+          # pip effacé de l'environnement Python : la mise à jour doit le refaire d'elle-même
+          docker exec mm sh -c 'rm -rf /opt/mind-mapper/venv/bin/pip* /opt/mind-mapper/venv/lib/python3*/site-packages/pip'
           docker exec mm bash "$SCRIPT" mm2.test --yes | tee update.log
+          grep -q "il est refait" update.log
+          grep -q "Mise à jour terminée" update.log
+          docker exec mm /opt/mind-mapper/venv/bin/python -m pip --version
           # L'administrateur a choisi son mot de passe : aucun nouveau mot de passe provisoire
           ! grep -q "Mot de passe" update.log
           docker exec mm grep -q '^MM_DOMAIN=mm2.test$' /etc/mind-mapper/api.env
@@ -386,7 +419,10 @@ jobs:
           docker exec mm curl -fsSk --resolve "mm.test:443:127.0.0.1" https://mm.test/ | grep -q 'id="root"'
           temp="$(sed -n 's/.*Mot de passe : \([^ ]*\).*/\1/p' install.log)"
           docker exec mm curl -fsSk --resolve "mm.test:443:127.0.0.1" -H 'Content-Type: application/json' \
-            -d "{\"email\":\"admin@mm.test\",\"password\":\"$temp\"}" https://mm.test/api/auth/login | grep -q '"must_change_password":true'
+            -d "{\"email\":\"admin@mm.test\",\"password\":\"$temp\"}" https://mm.test/api/auth/login > login.json
+          grep -q '"must_change_password":true' login.json
+          grep -q '"mfa_required":true' login.json
+          docker exec mm /opt/mind-mapper/venv/bin/python -m pip --version
           # Les fichiers temporaires extraits (plus d'un Go) sont bien effacés
           test -z "$(docker exec mm sh -c 'ls -d /var/tmp/mind-mapper-install.* 2>/dev/null')"
       - name: Journaux en cas d'échec

@@ -28,7 +28,7 @@ Le fichier porte un numéro de format (`"format": "mind-mapper-projet", "version
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/import-document.png"><img src="captures/clair/import-document.png" alt="Aperçu d'une intervention créée à partir d'un planning Excel"></picture>
 
-**Créer une intervention depuis un document.** Dans « Nouvelle intervention », la rubrique « Créer une intervention depuis un document » accepte un classeur Excel (.xlsx), un CSV, un document Word (.docx), un fichier OpenDocument (.odt, .ods), du texte ou du Markdown, et un PDF qui contient du texte. Un PDF scanné n'est pas lu, il faudrait d'abord le passer en OCR. Tout se passe sur le serveur, sans service extérieur, donc aussi sur une installation hors ligne. Rien n'est créé tant que vous n'avez pas validé.
+**Créer une intervention depuis un document.** Dans « Nouvelle intervention », la rubrique « Créer une intervention depuis un document » accepte un classeur Excel (.xlsx), un CSV, un document Word (.docx), un fichier OpenDocument (.odt, .ods), du texte ou du Markdown, et un PDF qui contient du texte. Un PDF scanné n'est pas lu, il faudrait d'abord le passer en OCR. Tout se passe sur le serveur, sans service extérieur, donc aussi sur un serveur coupé d'Internet une fois installé. Rien n'est créé tant que vous n'avez pas validé.
 
 Ce que l'analyse en tire :
 

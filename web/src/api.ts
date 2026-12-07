@@ -81,10 +81,20 @@ export interface PlanNode {
   start_at: string | null; duration_min: number | null;
   /** Retour arrière : ce qu'on fait pour défaire la tâche, sa durée, et le point de non-retour. */
   rollback_plan: string | null; rollback_min: number | null; is_no_return: boolean;
+  /** Priorité MoSCoW (must, should, could, wont), vide tant qu'elle n'est pas choisie. */
+  moscow?: Moscow | null;
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
 }
+export type Moscow = "must" | "should" | "could" | "wont";
+/** Ligne d'un registre de pilotage ; le sens des champs dépend du registre (voir registers.ts). */
+export interface Entry {
+  id: string; kind: string; position: number; title: string; notes: string | null; owner: string | null;
+  category: string | null; state: string | null; score_a: number | null; score_b: number | null;
+  due_at: string | null; links: string[]; version: number;
+}
+export type EntryChanges = Partial<Pick<Entry, "title" | "notes" | "owner" | "category" | "state" | "score_a" | "score_b" | "due_at" | "links">>;
 /** Réglages partagés du tableau : limite de tâches par colonne de statut. */
 export interface BoardSettings { wip: Partial<Record<Status, number | null>> }
 /** Une tâche confiée à l'utilisateur connecté, avec son intervention. */
@@ -94,7 +104,7 @@ export interface MyTask {
   items_done: number; items_total: number; is_lead: boolean; can_status: boolean;
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
-  | "rollback_plan" | "rollback_min" | "is_no_return">> & {
+  | "rollback_plan" | "rollback_min" | "is_no_return" | "moscow">> & {
   user_id?: string | null; team_id?: string | null;
 };
 /** Tâche supprimée de la carte, restaurable jusqu'à purge_at. */
@@ -499,6 +509,11 @@ export const api = {
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
   actuals: (pid: string) => call<Actual[]>("GET", `/projects/${pid}/actuals`),
+  entries: (pid: string) => call<Entry[]>("GET", `/projects/${pid}/entries`),
+  addEntry: (pid: string, body: EntryChanges & { kind: string; title: string }) => call<Entry>("POST", `/projects/${pid}/entries`, body),
+  patchEntry: (pid: string, id: string, version: number, body: EntryChanges) =>
+    call<Entry>("PATCH", `/projects/${pid}/entries/${id}`, { version, ...body }),
+  deleteEntry: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/entries/${id}`),
   liveAction: (pid: string, nodeId: string, action: LiveAction, reason?: string) =>
     call<LiveTask>("POST", `/projects/${pid}/nodes/${nodeId}/live`, { action, reason: reason || null }),
   notifications: () => call<{ unread: number; items: AppNotification[] }>("GET", "/me/notifications"),

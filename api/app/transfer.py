@@ -13,7 +13,7 @@ import ipaddress
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
@@ -37,6 +37,7 @@ from .models import (
     NodeStatus,
     PlanNode,
     Project,
+    ProjectEntry,
     ProjectMember,
     ProjectRole,
     Report,
@@ -44,6 +45,8 @@ from .models import (
     SubnetPlan,
     User,
 )
+from .routers.registers import CATEGORIES, STATES
+from .routers.registers import Kind as EntryKind
 from .routers.views import BoardSettings
 
 FORMAT = "mind-mapper-projet"
@@ -109,10 +112,28 @@ class NodeX(_In):
     rollback_plan: Text | None = None
     rollback_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
     is_no_return: bool = False
+    # Priorité MoSCoW ; absente des fichiers d'avant les registres.
+    moscow: Literal["must", "should", "could", "wont"] | None = None
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
     checklist: list[ChecklistX] = Field(default_factory=list, max_length=500)
+
+
+class EntryX(_In):
+    """Ligne d'un registre de pilotage (risque, partie prenante, SWOT, changement, application)."""
+
+    ref: Ref
+    kind: EntryKind
+    title: str = Field(min_length=1, max_length=200)
+    notes: Annotated[str, Field(max_length=4000)] | None = None
+    owner: Annotated[str, Field(max_length=120)] | None = None
+    category: Annotated[str, Field(max_length=24)] | None = None
+    state: Annotated[str, Field(max_length=24)] | None = None
+    score_a: int | None = Field(default=None, ge=1, le=5)
+    score_b: int | None = Field(default=None, ge=1, le=5)
+    due_at: datetime | None = None
+    links: list[Ref] = Field(default_factory=list, max_length=100)
 
 
 class DependencyX(_In):
@@ -215,6 +236,8 @@ class ExportFile(_In):
     deliverables: list[DeliverableX] = Field(default_factory=list, max_length=MAX_ROWS)
     incidents: list[IncidentX] = Field(default_factory=list, max_length=MAX_ROWS)
     report: ReportX | None = None
+    # Registres de pilotage ; absents des fichiers d'avant les registres.
+    entries: list[EntryX] = Field(default_factory=list, max_length=MAX_ROWS)
 
     @model_validator(mode="after")
     def _links(self) -> "ExportFile":
@@ -264,6 +287,17 @@ class ExportFile(_In):
         for i in self.incidents:
             if i.node is not None and i.node not in nodes:
                 problems.append("incident rattaché à une tâche inconnue")
+        unique("ligne de registre", [e.ref for e in self.entries])
+        apps = {e.ref for e in self.entries if e.kind == "application"}
+        for e in self.entries:
+            cats, steps = CATEGORIES[e.kind], STATES[e.kind]
+            if e.category is not None and (cats is None or e.category not in cats):
+                problems.append(f"registre « {e.title} » : catégorie « {e.category} » inconnue")
+            if e.state is not None and (steps is None or e.state not in steps):
+                problems.append(f"registre « {e.title} » : étape « {e.state} » inconnue")
+            for link in e.links:
+                if link not in apps or link == e.ref or e.kind != "application":
+                    problems.append(f"registre « {e.title} » : dépendance « {link} » invalide")
         if problems:
             raise ValueError("; ".join(problems[:20]))
         return self
@@ -330,6 +364,9 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
     deliverables = (await db.execute(select(Deliverable).where(Deliverable.project_id == pid))).scalars().all()
     incidents = (await db.execute(select(Incident).where(Incident.project_id == pid))).scalars().all()
     report = (await db.execute(select(Report).where(Report.project_id == pid))).scalar_one_or_none()
+    q_entries = select(ProjectEntry).where(ProjectEntry.project_id == pid)
+    entries = (await db.execute(q_entries.order_by(ProjectEntry.kind, ProjectEntry.position))).scalars().all()
+    entry_ref = {str(e.id): f"e{i + 1}" for i, e in enumerate(entries)}
     deps = []
     if node_ref:
         q_deps = select(NodeDependency).where(NodeDependency.node_id.in_(list(node_ref)))
@@ -384,6 +421,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "rollback_plan": n.rollback_plan,
                 "rollback_min": n.rollback_min,
                 "is_no_return": n.is_no_return,
+                "moscow": n.moscow,
                 "x": n.x,
                 "y": n.y,
                 "assignees": [
@@ -482,6 +520,22 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
             "signed_at": _iso(report.signed_at),
             "locked": report.locked,
         },
+        "entries": [
+            {
+                "ref": entry_ref[str(e.id)],
+                "kind": e.kind,
+                "title": e.title,
+                "notes": e.notes,
+                "owner": e.owner,
+                "category": e.category,
+                "state": e.state,
+                "score_a": e.score_a,
+                "score_b": e.score_b,
+                "due_at": _iso(e.due_at),
+                "links": [entry_ref[str(x)] for x in (e.links or []) if str(x) in entry_ref],
+            }
+            for e in entries
+        ],
     }
 
 
@@ -587,6 +641,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 rollback_plan=n.rollback_plan,
                 rollback_min=n.rollback_min,
                 is_no_return=n.is_no_return,
+                moscow=n.moscow,
                 x=n.x,
                 y=n.y,
             )
@@ -700,6 +755,28 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 locked=r.locked,
             )
         )
+    entry_ids = {e.ref: uuid.uuid4() for e in data.entries}
+    counters: dict[str, int] = {}
+    for e in data.entries:
+        pos = counters.get(e.kind, 0)
+        counters[e.kind] = pos + 1
+        db.add(
+            ProjectEntry(
+                id=entry_ids[e.ref],
+                project_id=project.id,
+                kind=e.kind,
+                position=pos,
+                title=e.title,
+                notes=e.notes,
+                owner=e.owner,
+                category=e.category,
+                state=e.state,
+                score_a=e.score_a,
+                score_b=e.score_b,
+                due_at=e.due_at,
+                links=[str(entry_ids[x]) for x in dict.fromkeys(e.links)],
+            )
+        )
     await db.flush()
     summary = {
         "code": final_code,
@@ -713,6 +790,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
         "mappings": len(data.mappings),
         "deliverables": len(data.deliverables),
         "incidents": len(data.incidents),
+        "entries": len(data.entries),
         "notes": notes,
     }
     return project, summary

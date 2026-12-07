@@ -33,6 +33,14 @@ MESSAGES: dict[str, str] = {
     "Projet introuvable": "Project not found",
     "Action non autorisée pour ce rôle": "This role is not allowed to do that",
     "Identifiants invalides": "Invalid credentials",
+    # Registres de pilotage
+    "Catégorie inconnue pour ce registre": "Unknown category for this register",
+    "Étape inconnue pour ce registre": "Unknown step for this register",
+    "Seule une application dépend d'autres applications": "Only an application can depend on other applications",
+    "Une application ne peut pas dépendre d'elle-même": "An application cannot depend on itself",
+    "Dépendance vers une application inconnue": "Dependency on an unknown application",
+    "Trop de lignes dans les registres de cette intervention": "Too many rows in this intervention's registers",
+    "La ligne a été modifiée entre-temps, rechargez-la": "The row was changed in the meantime, reload it",
     # Comptes du domaine (RADIUS)
     "Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.": (
         "The domain authentication server is not answering. Local accounts still work."
@@ -229,6 +237,9 @@ MESSAGES: dict[str, str] = {
     "adresse {ip} : équipement ou plan inconnu": "address {ip}: unknown device or plan",
     "livrable « {t} » : responsable inconnu": "deliverable “{t}”: unknown owner",
     "incident rattaché à une tâche inconnue": "incident attached to an unknown task",
+    "registre « {t} » : catégorie « {c} » inconnue": "register “{t}”: unknown category “{c}”",
+    "registre « {t} » : étape « {c} » inconnue": "register “{t}”: unknown step “{c}”",
+    "registre « {t} » : dépendance « {c} » invalide": "register “{t}”: invalid dependency “{c}”",
     "{kind} « {ref} » présent deux fois": "{kind} “{ref}” appears twice",
     "type d'intervention « {k} » inconnu ici, remplacé par « mixte »": (
         "intervention type “{k}” is unknown here, replaced by “mixte”"

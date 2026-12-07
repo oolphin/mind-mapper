@@ -53,6 +53,7 @@ NODE_COLUMNS = (
     "rollback_plan",
     "rollback_min",
     "is_no_return",
+    "moscow",
     "version",
     "created_at",
 )
@@ -245,6 +246,7 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 rollback_plan=n.get("rollback_plan"),
                 rollback_min=n.get("rollback_min"),
                 is_no_return=bool(n.get("is_no_return", False)),
+                moscow=n.get("moscow"),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
             )

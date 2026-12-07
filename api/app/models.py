@@ -235,6 +235,36 @@ class Project(Timestamped, Base):
     board: Mapped[dict | None] = mapped_column(JSON)
 
 
+class ProjectEntry(Timestamped, Base):
+    """Registres de pilotage d'une intervention : risques, parties prenantes, SWOT,
+    changements (circuit ITIL) et applications avec leurs dépendances.
+
+    Une seule table pour les cinq registres ; le sens des champs génériques dépend du type :
+    - risque : score_a = probabilité, score_b = impact (1 à 5), state = ouvert/surveille/traite/clos,
+      owner = responsable, notes = parade ;
+    - partie_prenante : score_a = pouvoir, score_b = intérêt, category = attitude, owner = rôle ;
+    - swot : category = quadrant ;
+    - changement : category = standard/normal/urgent, state = étape du circuit, owner = demandeur,
+      due_at = date prévue, score_a = niveau de risque ;
+    - application : category = nature, score_a = criticité, owner = propriétaire, links = applications
+      dont elle dépend.
+    """
+
+    __tablename__ = "project_entry"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(200))
+    notes: Mapped[str | None] = mapped_column(Text)
+    owner: Mapped[str | None] = mapped_column(String(120))
+    category: Mapped[str | None] = mapped_column(String(24))
+    state: Mapped[str | None] = mapped_column(String(24))
+    score_a: Mapped[int | None] = mapped_column(Integer)
+    score_b: Mapped[int | None] = mapped_column(Integer)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    links: Mapped[list | None] = mapped_column(JSON)
+
+
 class ProjectMember(Base):
     __tablename__ = "project_member"
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
@@ -267,6 +297,8 @@ class PlanNode(Timestamped, Base):
     rollback_min: Mapped[int | None] = mapped_column(Integer)
     # Une fois cette tâche commencée, on ne peut plus revenir en arrière.
     is_no_return: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    # Priorité MoSCoW (must, should, could, wont) ; vide = pas encore classée.
+    moscow: Mapped[str | None] = mapped_column(String(8))
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )

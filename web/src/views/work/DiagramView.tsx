@@ -7,14 +7,16 @@ import { type KeyboardEvent, type RefObject, useEffect, useId, useMemo, useRef, 
 import { api, type PlanNode, STATUS_LABEL } from "../../api";
 import { Icon } from "../../components/Icon";
 import {
-  buildDiagram, DIAGRAMS, type DiagramFamily, type DiagramKind, FAMILY_LABEL, isDiagramKind, NEEDS, type Scene, type Shape,
+  buildDiagram, DIAGRAMS, type DiagramFamily, type DiagramKind, FAMILY_LABEL, isDiagramKind, NEEDS, REGISTER_OF, type Scene, type Shape,
 } from "../../diagrams";
+import type { RegisterKind } from "../../registers";
+import { RegisterEditor } from "./RegisterEditor";
 import { fmtDateTime, t, useLang } from "../../i18n";
 import type { Progress } from "../../progress";
 import type { Filter, WorkView } from "../../workViews";
 import { useStored } from "./shared";
 
-const FAMILIES: DiagramFamily[] = ["gantt", "planning", "suivi", "structure", "processus", "analyse", "reseau"];
+const FAMILIES: DiagramFamily[] = ["gantt", "planning", "suivi", "gouvernance", "structure", "processus", "analyse", "reseau"];
 
 /** Petits pictogrammes du catalogue, au trait, en 24 × 24. */
 const PICTO: Record<DiagramKind, string> = {
@@ -50,6 +52,12 @@ const PICTO: Record<DiagramKind, string> = {
   pareto: "M3 3v18h18M5 21V7M9 21v-9M13 21v-5M17 21v-3M5 7l4-2 4-1 6-1",
   eisenhower: "M3 3h18v18H3zM12 3v18M3 12h18",
   cycle_v: "M3 4l9 16 9-16M6 9h12",
+  matrice_risques: "M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18M17 5l2 2M5 17l2 2",
+  parties_prenantes: "M3 3v18h18M3 12h18M12 3v18M7 7m-1.5 0a1.5 1.5 0 1 0 3 0M16 6m-1.5 0a1.5 1.5 0 1 0 3 0M17 16m-1.5 0a1.5 1.5 0 1 0 3 0",
+  swot: "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z",
+  moscow: "M3 4h4v16H3zM8.5 4h4v12h-4zM14 4h4v8h-4zM19.5 4h1.5v4h-1.5z",
+  itil_changements: "M2 4h20M2 10h20M2 16h20M4 6h4v2H4zM9 12h4v2H9zM14 18h4v2h-4zM8 7l1 5M13 13l1 5",
+  carte_applicative: "M2 4h7v5H2zM15 2h7v5h-7zM15 10h7v5h-7zM8 17h7v5H8zM9 6.5h6M9 7l6 5M18.5 15v2.5h-4",
 };
 
 /** Les vues déjà présentes, rappelées dans le catalogue sous leur nom de diagramme. */
@@ -72,9 +80,10 @@ export function Picto({ kind }: { kind: DiagramKind }) {
 
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
 
-export function DiagramView({ projectId, data, prog, filter, nameOf, selected, onSelect, onView, onChrono }: {
+export function DiagramView({ projectId, data, prog, filter, nameOf, selected, onSelect, onView, onChrono, canEdit = false, onError }: {
   projectId: string; data: PlanNode[]; prog: Map<string, Progress>; filter: Filter; nameOf: (id: string) => string;
   selected: string | null; onSelect: (id: string) => void; onView: (v: WorkView) => void; onChrono?: () => void;
+  canEdit?: boolean; onError?: (e: Error) => void;
 }) {
   useLang();
   const [kind, setKind] = useStored<DiagramKind>("mm.diagramme", "organigramme", isDiagramKind);
@@ -86,7 +95,9 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
   const plans = useQuery({ queryKey: ["plans", projectId], queryFn: () => api.plans(projectId), enabled: needs.includes("network") });
   const maps = useQuery({ queryKey: ["mappings", projectId], queryFn: () => api.mappings(projectId), enabled: needs.includes("network") });
   const actuals = useQuery({ queryKey: ["actuals", projectId], queryFn: () => api.actuals(projectId), enabled: needs.includes("actuals") });
+  const entries = useQuery({ queryKey: ["entries", projectId], queryFn: () => api.entries(projectId), enabled: needs.includes("entries") });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const register = REGISTER_OF[kind] as RegisterKind | undefined;
   const project = projects.data?.find((p) => p.id === projectId);
   const title = project ? `${project.code} · ${project.title}` : t("Intervention");
   const info = DIAGRAMS.find((d) => d.id === kind)!;
@@ -100,10 +111,11 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
     plans: plans.data ?? null,
     mappings: maps.data ?? null,
     actuals: actuals.data ?? null,
+    entries: entries.data ?? null,
     t, statusLabel: (s) => STATUS_LABEL[s],
     fmtTime: (iso) => fmtDateTime(iso, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
     fmtDay: (iso) => fmtDateTime(iso, { weekday: "short", day: "numeric", month: "short" }),
-  }), [kind, data, deps.data, nameKey, title, filter, prog, sched.data, plans.data, maps.data, actuals.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [kind, data, deps.data, nameKey, title, filter, prog, sched.data, plans.data, maps.data, actuals.data, entries.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // « Ajuster » : la scène entière dans la zone visible, sans grossir au-delà de 100 % ni descendre
   // sous 50 % (au-delà, le texte ne se lit plus : on fait défiler).
@@ -126,7 +138,7 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
   const pick = (k: DiagramKind) => { setKind(k); setGallery(false); setZoom("fit"); };
   const svgRef = useRef<SVGSVGElement>(null);
   const fileName = `${project?.code ?? "intervention"}-${kind}`;
-  const loading = (needs.includes("schedule") && sched.isPending) || (needs.includes("actuals") && actuals.isPending) || (needs.includes("network") && (plans.isPending || maps.isPending));
+  const loading = (needs.includes("schedule") && sched.isPending) || (needs.includes("actuals") && actuals.isPending) || (needs.includes("entries") && entries.isPending) || (needs.includes("network") && (plans.isPending || maps.isPending));
 
   return (
     <div className="card workview diagview">
@@ -156,6 +168,9 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
           : scene.empty ? <div className="empty"><p>{scene.empty}</p></div>
             : <Drawing scene={scene} scale={scale} selected={selected} onSelect={onSelect} svgRef={svgRef} label={t(info.label)} />}
       </div>
+      {register && entries.data && (
+        <RegisterEditor key={register} projectId={projectId} kind={register} entries={entries.data} canEdit={canEdit} onError={onError ?? (() => undefined)} />
+      )}
     </div>
   );
 }

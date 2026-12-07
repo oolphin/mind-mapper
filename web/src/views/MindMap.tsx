@@ -901,7 +901,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         )}
         {view === "diagramme" && (
           <DiagramView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
-            onView={setView} onChrono={onChrono} />
+            onView={setView} onChrono={onChrono} canEdit={canEdit} onError={fail} />
         )}
         {trashOpen && canEdit && <MapTrash projectId={projectId} actions={actions} onClose={() => setTrashOpen(false)} onMessage={setMessage} />}
         {notice && <UndoToast message={notice.message} onClose={closeNotice}

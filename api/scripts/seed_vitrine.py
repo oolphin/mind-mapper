@@ -345,8 +345,9 @@ def datacenter() -> dict:
             "rollback_deadline": day(1, 3),
         },
         "people": PEOPLE,
-        "nodes": b.nodes,
+        "nodes": priorities(b.nodes),
         "dependencies": b.deps,
+        "entries": registres(),
         "plans": plans,
         "assets": assets,
         "mappings": mappings,
@@ -476,6 +477,182 @@ def wifi() -> dict:
         "nodes": b.nodes,
         "dependencies": b.deps,
     }
+
+
+MOSCOW = {
+    "Migration des VM": "must",
+    "Re-IP des serveurs": "must",
+    "Bascule du routage WAN": "must",
+    "Règles firewall": "must",
+    "Plan de retour arrière": "must",
+    "Tests avec les métiers": "should",
+    "Mise en supervision": "should",
+    "Préconfig. switchs cœur": "should",
+    "Livraison des plans": "could",
+    "Rapport d'intervention": "could",
+}
+
+
+def priorities(nodes: list[dict]) -> list[dict]:
+    """Priorité MoSCoW de quelques tâches du datacenter, pour le diagramme du même nom."""
+    for n in nodes:
+        if n["title"] in MOSCOW:
+            n["moscow"] = MOSCOW[n["title"]]
+    return nodes
+
+
+def registres() -> list[dict]:
+    """Risques, parties prenantes, SWOT, changements et applications du déménagement de Nantes."""
+
+    def e(ref, kind, title, **kw):
+        return {"ref": ref, "kind": kind, "title": title, **kw}
+
+    risk, pp, sw, ch, app = "risque", "partie_prenante", "swot", "changement", "application"
+    return [
+        e(
+            "r1",
+            risk,
+            "Coupure électrique pendant le transfert des baies",
+            category="menace",
+            state="surveille",
+            score_a=2,
+            score_b=5,
+            owner="Nicolas Petit",
+            notes="Onduleurs chargés, groupe électrogène testé la veille",
+        ),
+        e(
+            "r2",
+            risk,
+            "Session BGP non ouverte par l'opérateur",
+            category="menace",
+            state="ouvert",
+            score_a=4,
+            score_b=5,
+            owner="Karim Benali",
+            notes="Relance écrite, contact d'astreinte opérateur",
+        ),
+        e(
+            "r3",
+            risk,
+            "Disque abîmé pendant le transport",
+            category="menace",
+            state="traite",
+            score_a=2,
+            score_b=4,
+            owner="Nicolas Petit",
+            notes="Sauvegarde complète vérifiée avant départ",
+        ),
+        e(
+            "r4",
+            risk,
+            "Applications métier non testées à temps",
+            category="menace",
+            state="ouvert",
+            score_a=3,
+            score_b=4,
+            owner="Camille Durand",
+            notes="Testeurs réservés de 6 h à 8 h",
+        ),
+        e(
+            "r5",
+            risk,
+            "Licences liées à l'ancienne adresse MAC",
+            category="menace",
+            state="ouvert",
+            score_a=3,
+            score_b=2,
+            owner="Thomas Lefèvre",
+        ),
+        e(
+            "r6",
+            risk,
+            "Fenêtre de maintenance trop courte",
+            category="menace",
+            state="ouvert",
+            score_a=3,
+            score_b=3,
+            owner="Camille Durand",
+            notes="Point de non-retour à 3 h",
+        ),
+        e(
+            "r7",
+            risk,
+            "Consolidation possible de 12 VM",
+            category="opportunite",
+            state="ouvert",
+            score_a=3,
+            score_b=2,
+            owner="Julie Moreau",
+        ),
+        e(
+            "r8",
+            risk,
+            "Badge d'accès au nouveau site non prêt",
+            category="menace",
+            state="clos",
+            score_a=1,
+            score_b=3,
+            owner="Camille Durand",
+        ),
+        e("s1", pp, "Direction générale", category="favorable", score_a=5, score_b=3, owner="Sponsor"),
+        e("s2", pp, "DAF", category="reserve", score_a=5, score_b=2, owner="Budget et assurance"),
+        e("s3", pp, "Responsables métiers", category="neutre", score_a=3, score_b=5, owner="Recette"),
+        e("s4", pp, "Opérateur télécom", category="reserve", score_a=4, score_b=4, owner="Liens WAN"),
+        e("s5", pp, "Utilisateurs du siège", category="neutre", score_a=1, score_b=4, owner="Communication"),
+        e("s6", pp, "RSSI", category="favorable", score_a=4, score_b=5, owner="Règles firewall"),
+        e("s7", pp, "Hébergeur du nouveau site", category="favorable", score_a=2, score_b=2, owner="Accès, énergie"),
+        e("w1", sw, "Équipe rodée aux bascules de nuit", category="forces"),
+        e("w2", sw, "Inventaire complet des baies et des flux", category="forces"),
+        e("w3", sw, "Plan de retour arrière chiffré", category="forces"),
+        e("w4", sw, "Documentation réseau ancienne", category="faiblesses"),
+        e("w5", sw, "Un seul expert BGP", category="faiblesses"),
+        e("w6", sw, "Nouveau site mieux alimenté et climatisé", category="opportunites"),
+        e("w7", sw, "Profiter du re-IP pour segmenter", category="opportunites"),
+        e("w8", sw, "Dépendance à l'opérateur pour le BGP", category="menaces"),
+        e("w9", sw, "Météo hivernale pour le transport", category="menaces"),
+        e(
+            "c1",
+            ch,
+            "Transfert physique des baies",
+            category="normal",
+            state="approuve",
+            owner="Camille Durand",
+            due_at=day(0, 21),
+            score_a=4,
+        ),
+        e(
+            "c2",
+            ch,
+            "Bascule du routage WAN vers Nantes",
+            category="normal",
+            state="evalue",
+            owner="Karim Benali",
+            due_at=day(1, 0),
+            score_a=5,
+        ),
+        e(
+            "c3",
+            ch,
+            "Ouverture des flux firewall du nouveau site",
+            category="normal",
+            state="planifie",
+            owner="Thomas Lefèvre",
+            due_at=day(0, 22),
+            score_a=3,
+        ),
+        e("c4", ch, "Ajout des VLAN serveurs", category="standard", state="realise", owner="Karim Benali"),
+        e("c5", ch, "Correctif de sécurité des ESXi", category="urgent", state="soumis", owner="Julie Moreau"),
+        e("c6", ch, "Déménagement de l'archivage froid", category="normal", state="refuse", owner="Nicolas Petit"),
+        e("c7", ch, "Mise à jour des DNS internes", category="standard", state="clos", owner="Julie Moreau"),
+        e("a1", app, "ERP", category="application", score_a=5, owner="DAF", links=["a4", "a5", "a6"]),
+        e("a2", app, "Messagerie", category="application", score_a=4, owner="DSI", links=["a5", "a6"]),
+        e("a3", app, "Intranet", category="application", score_a=2, owner="Communication", links=["a4", "a5"]),
+        e("a4", app, "PostgreSQL", category="base", score_a=5, owner="DSI", links=["a7"]),
+        e("a5", app, "Annuaire AD", category="service", score_a=5, owner="DSI", links=["a7"]),
+        e("a6", app, "Passerelle SMTP", category="externe", score_a=3, owner="Opérateur"),
+        e("a7", app, "Cluster ESXi Nantes", category="infra", score_a=5, owner="DSI", links=["a8"]),
+        e("a8", app, "Baie de stockage", category="infra", score_a=5, owner="DSI"),
+    ]
 
 
 async def realise(db) -> None:

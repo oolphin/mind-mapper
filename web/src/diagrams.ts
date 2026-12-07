@@ -6,6 +6,7 @@
 // ne fait que dessiner la scène en SVG. Rien n'est stocké : on recalcule à chaque changement.
 // Pas de dépendance ici non plus, pour tester tel quel (tests/diagrammes.test.ts).
 
+import { PILOTAGE_BUILDERS } from "./diagramsPilotage.ts";
 import { PLANNING_BUILDERS } from "./diagramsPlanning.ts";
 import { matches, type Filter, type Status, STATUS_ORDER, type ViewNode, NO_FILTER } from "./workViews.ts";
 
@@ -19,10 +20,11 @@ export type DiagramKind =
   | "topologie"
   | "gantt_detail" | "gantt_phases" | "gantt_personnes" | "gantt_jalons" | "gantt_reel" | "roadmap"
   | "burndown" | "burnup" | "courbe_s" | "flux_cumules" | "histogramme" | "pareto"
-  | "eisenhower" | "cycle_v";
+  | "eisenhower" | "cycle_v"
+  | "matrice_risques" | "parties_prenantes" | "swot" | "moscow" | "itil_changements" | "carte_applicative";
 
 /** Familles du catalogue, dans l'ordre d'affichage. */
-export type DiagramFamily = "structure" | "processus" | "gantt" | "planning" | "suivi" | "analyse" | "reseau";
+export type DiagramFamily = "structure" | "processus" | "gantt" | "planning" | "suivi" | "gouvernance" | "analyse" | "reseau";
 
 export interface DiagramInfo {
   id: DiagramKind;
@@ -63,12 +65,18 @@ export const DIAGRAMS: DiagramInfo[] = [
   { id: "flux_cumules", family: "suivi", label: "Diagramme de flux cumulés", aka: "CFD, Kanban", tip: "Combien de tâches sont à faire, en cours et terminées à chaque instant, d'après les changements de statut" },
   { id: "histogramme", family: "suivi", label: "Histogramme de charge", aka: "Charge par tranche de temps", tip: "Les heures prévues de chaque personne par tranche de temps ; au-dessus du trait, il faut travailler à plusieurs" },
   { id: "pareto", family: "suivi", label: "Diagramme de Pareto", aka: "Loi des 80/20", tip: "Le travail qui reste par personne, du plus chargé au moins chargé, et la part cumulée" },
+  { id: "matrice_risques", family: "gouvernance", label: "Matrice des risques", aka: "Probabilité × impact, carte de chaleur", tip: "Les risques du registre placés selon leur probabilité et leur impact, du vert au rouge, avec la liste triée par criticité" },
+  { id: "parties_prenantes", family: "gouvernance", label: "Carte des parties prenantes", aka: "Grille pouvoir / intérêt, matrice de Mendelow", tip: "Chaque partie prenante placée selon son pouvoir et son intérêt, avec la conduite à tenir dans chaque quart" },
+  { id: "swot", family: "gouvernance", label: "Matrice SWOT", aka: "Forces, faiblesses, opportunités, menaces", tip: "Les forces et faiblesses internes face aux opportunités et menaces externes de l'intervention" },
+  { id: "moscow", family: "gouvernance", label: "Priorités MoSCoW", aka: "Must, Should, Could, Won't", tip: "Les tâches rangées par priorité : indispensable, importante, souhaitable, pas cette fois. La priorité se choisit dans le panneau de la tâche" },
+  { id: "itil_changements", family: "gouvernance", label: "Circuit des changements ITIL", aka: "Gestion des changements, CAB", tip: "Les étapes d'un changement de la demande à la clôture, qui en a la main, et où en est chaque changement de l'intervention" },
   { id: "eisenhower", family: "analyse", label: "Matrice d'Eisenhower", aka: "Urgent / important", tip: "Les tâches à faire rangées en quatre cases : important = point clé ou chemin critique, urgent = échéance proche ou dépassée" },
   { id: "ishikawa", family: "analyse", label: "Diagramme d'Ishikawa", aka: "Arête de poisson, causes et effet", tip: "L'intervention en tête, chaque phase est une arête et ses tâches les petites arêtes" },
   { id: "raci", family: "analyse", label: "Matrice d'affectation", aka: "RACI, matrice des responsabilités", tip: "Les tâches en lignes, les personnes en colonnes : R pour le responsable, P pour les participants" },
   { id: "charge", family: "analyse", label: "Carte de charge", aka: "Heatmap personnes × phases", tip: "Le nombre de tâches et d'heures de chaque personne dans chaque phase" },
   { id: "phases_statuts", family: "analyse", label: "Matrice phases × statuts", aka: "Tableau croisé", tip: "Pour chaque phase, combien de tâches sont à faire, en cours, bloquées ou terminées" },
   { id: "anneau", family: "analyse", label: "Diagramme en anneau", aka: "Camembert, donut", tip: "La répartition par statut des tâches à réaliser, celles qui n'ont pas de sous-tâche" },
+  { id: "carte_applicative", family: "reseau", label: "Carte des dépendances applicatives", aka: "Cartographie applicative, schéma d'architecture", tip: "Les applications, bases et services touchés par l'intervention, et ce dont chacun dépend" },
   { id: "topologie", family: "reseau", label: "Schéma réseau", aka: "Topologie, plan d'adressage", tip: "Les réseaux du plan d'adressage et leurs équipements, colorés selon l'avancement de la bascule" },
 ];
 
@@ -81,15 +89,18 @@ export const FAMILY_LABEL: Record<DiagramFamily, string> = {
   gantt: "Gantt",
   planning: "Planning",
   suivi: "Suivi et pilotage",
+  gouvernance: "Risques et gouvernance",
   analyse: "Analyse",
-  reseau: "Réseau",
+  reseau: "Réseau et applications",
 };
 
 // --- Scène ---------------------------------------------------------------------------------
 
 /** Couleur d'un élément : un statut, ou un rôle dans le dessin. */
 /** c0 à c7 : couleurs de série, pour distinguer des personnes sur un même graphique. */
-export type Tone = Status | "root" | "phase" | "neutral" | "lane" | "muted" | "plan" | "accent" | `c${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`;
+/** r0 à r3 : niveaux de risque, du vert au rouge. */
+export type Tone = Status | "root" | "phase" | "neutral" | "lane" | "muted" | "plan" | "accent" | `c${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`
+  | `r${0 | 1 | 2 | 3}`;
 export type Shape = "rect" | "round" | "pill" | "diamond" | "circle" | "note";
 
 export interface Box {
@@ -169,6 +180,15 @@ export const seg = (...pts: [number, number][]) => pts.map(([x, y], i) => `${i ?
 export interface DiagramNode extends ViewNode {
   duration_min?: number | null;
   weight?: number;
+  /** Priorité MoSCoW, si elle est choisie. */
+  moscow?: string | null;
+}
+
+/** Ligne d'un registre de pilotage (risque, partie prenante, SWOT, changement, application). */
+export interface DiagramEntry {
+  id: string; kind: string; title: string; notes: string | null; owner: string | null;
+  category: string | null; state: string | null; score_a: number | null; score_b: number | null;
+  due_at: string | null; links: string[];
 }
 
 export interface ScheduleRow {
@@ -195,6 +215,8 @@ export interface DiagramInput {
   /** Instant présent, en millisecondes (fixé dans les tests). */
   now?: number;
   mappings?: NetMapping[] | null;
+  /** Registres de pilotage de l'intervention. */
+  entries?: DiagramEntry[] | null;
   /** Traduction des quelques mots posés par le dessin. */
   t: (fr: string, vars?: Record<string, string | number>) => string;
   /** Libellé d'un statut, tel que personnalisé. */
@@ -1146,24 +1168,34 @@ function topologie(input: DiagramInput): Scene {
 
 // --- Point d'entrée ----------------------------------------------------------------------
 
-const BUILDERS: Record<DiagramKind, (input: DiagramInput) => Scene> = {
+// Construit à la demande : diagramsPlanning.ts et diagramsPilotage.ts importent ce fichier, et
+// peuvent être chargés avant lui (import circulaire).
+let BUILDERS: Record<DiagramKind, (input: DiagramInput) => Scene> | null = null;
+const builders = (): Record<DiagramKind, (input: DiagramInput) => Scene> => (BUILDERS ??= {
   organigramme, arbre, radial, treemap, soleil,
   logigramme, couloirs, sequence, etats,
   pert, precedences, frise,
   ishikawa, raci, charge, phases_statuts: phasesStatuts, anneau,
   topologie,
   ...PLANNING_BUILDERS,
-};
+  ...PILOTAGE_BUILDERS,
+});
 
 /** Dessine les données dans la forme demandée. */
 export function buildDiagram(kind: DiagramKind, input: DiagramInput): Scene {
-  return BUILDERS[kind](input);
+  return builders()[kind](input);
 }
 
 /** Ce dont un diagramme a besoin en plus des tâches, pour ne charger que l'utile. */
-export const NEEDS: Partial<Record<DiagramKind, ("schedule" | "network" | "actuals")[]>> = {
+export const NEEDS: Partial<Record<DiagramKind, ("schedule" | "network" | "actuals" | "entries")[]>> = {
   pert: ["schedule"], frise: ["schedule"], sequence: ["schedule"], topologie: ["network"],
   gantt_detail: ["schedule"], gantt_phases: ["schedule"], gantt_personnes: ["schedule"], gantt_jalons: ["schedule"], roadmap: ["schedule"],
   gantt_reel: ["schedule", "actuals"], burndown: ["schedule", "actuals"], burnup: ["schedule", "actuals"], courbe_s: ["schedule", "actuals"],
   flux_cumules: ["schedule", "actuals"], histogramme: ["schedule"], pareto: ["schedule"], eisenhower: ["schedule"],
+  matrice_risques: ["entries"], parties_prenantes: ["entries"], swot: ["entries"], itil_changements: ["entries"], carte_applicative: ["entries"],
+};
+
+/** Registre que l'on remplit sous le diagramme, pour ceux qui en dessinent un. */
+export const REGISTER_OF: Partial<Record<DiagramKind, string>> = {
+  matrice_risques: "risque", parties_prenantes: "partie_prenante", swot: "swot", itil_changements: "changement", carte_applicative: "application",
 };

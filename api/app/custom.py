@@ -296,6 +296,18 @@ class Checks(BaseModel):
         return out
 
 
+class MapMove(BaseModel):
+    """Carte : comportement par défaut quand on déplace une tâche qui a des sous-tâches.
+
+    « bloc » emporte toute la grappe, « tuile » ne déplace que la tuile saisie. Chaque utilisateur
+    peut choisir autrement pour lui-même ; la touche Alt inverse le choix le temps d'un glisser.
+    """
+
+    drag: Literal["bloc", "tuile"] = "bloc"
+    # Les sous-tâches suivent avec un léger retard élastique et les liens ondulent (effet « pieuvre »)
+    animation: bool = True
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -304,6 +316,7 @@ SECTIONS = {
     "theme": Theme,
     "trash": Trash,
     "checks": Checks,
+    "map": MapMove,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

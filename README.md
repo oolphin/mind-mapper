@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black" alt="React et TypeScript">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/installation-hors%20ligne%2C%20sans%20Docker-0d3346" alt="Installation hors ligne, sans Docker">
+  <img src="https://img.shields.io/badge/installation-native%2C%20sans%20Docker-0d3346" alt="Installation native, sans Docker">
   <img src="https://img.shields.io/badge/licence-AGPL--3.0-blue" alt="Licence AGPL-3.0">
   <img src="https://img.shields.io/badge/interface-fran%C3%A7ais%20%7C%20English-0055A4" alt="Interface en français et en anglais">
 </p>
@@ -46,7 +46,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 
 | | |
 |---|---|
-| 🗺️ **Une carte qui se manipule** | Phases, jalons et tâches en mind map. On glisse une tuile sur une autre pour la rattacher, on tire un trait pour dire « celle-ci d'abord ». Une tâche qui attend une étape pas finie le signale toute seule. |
+| 🗺️ **Une carte qui se manipule** | Phases, jalons et tâches en mind map. On glisse une tuile sur une autre pour la rattacher, on tire un trait pour dire « celle-ci d'abord ». Une tâche qui attend une étape pas finie le signale toute seule. Une phase déplacée emporte ses sous-tâches, qui suivent en ondulant (Alt pour ne bouger qu'elle). |
 | ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
 | ⚡ **Des cases qui se cochent seules** | Après un re-IP, un ping, un port TCP, une page web ou un enregistrement DNS vérifie le point de check-list et le coche au vert. Les tests partent du serveur, limités aux réseaux du plan d'adressage, et sont tous inscrits au journal. |
@@ -59,7 +59,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
-| 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. Une version hors ligne existe pour les réseaux isolés. |
+| 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. |
 
 ## En images
 
@@ -168,7 +168,7 @@ Un récapitulatif s'affiche, vous confirmez, et le script s'occupe du reste : pa
 
 À la première connexion, l'administrateur choisit son mot de passe puis scanne un QR code pour la double authentification. Deux écrans, et il arrive sur l'application, prêt à créer sa première intervention ou à importer son planning Excel.
 
-Le fichier est joint à chaque version sur la page Releases. Il existe aussi en version hors ligne (environ 800 Mo) pour un serveur sans accès à Internet. Relancer le même fichier fait la mise à jour sans rien redemander, avec une sauvegarde de la base avant et un retour automatique en cas d'échec. Pour un déploiement automatisé, tout se passe aussi en options (`--yes`) ou en variables d'environnement.
+Le fichier est joint à chaque version sur la page Releases. Relancer le même fichier fait la mise à jour sans rien redemander, avec une sauvegarde de la base avant et un retour automatique en cas d'échec. Pour un déploiement automatisé, tout se passe aussi en options (`--yes`) ou en variables d'environnement.
 
 | Distribution | Proxy par défaut |
 |---|---|
@@ -182,7 +182,7 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native en ligne et hors ligne.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
 Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

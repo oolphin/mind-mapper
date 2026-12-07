@@ -33,6 +33,7 @@ class PublicSettings(BaseModel):
     checklists: list[ChecklistLabel]
     trash_days: int
     checks_enabled: bool = True
+    map: custom.MapMove = custom.MapMove()
 
 
 class AllSettings(BaseModel):
@@ -43,6 +44,7 @@ class AllSettings(BaseModel):
     theme: custom.Theme
     trash: custom.Trash
     checks: custom.Checks
+    map: custom.MapMove
     customized: list[str]
 
 
@@ -54,6 +56,7 @@ class SettingsIn(BaseModel):
     theme: custom.Theme | None = None
     trash: custom.Trash | None = None
     checks: custom.Checks | None = None
+    map: custom.MapMove | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -79,6 +82,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         ],
         trash_days=(await custom.load(db, "trash")).days,
         checks_enabled=(await custom.load(db, "checks")).enabled,
+        map=await custom.load(db, "map"),
     )
 
 
@@ -91,6 +95,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         theme=await custom.load(db, "theme"),
         trash=await custom.load(db, "trash"),
         checks=await custom.load(db, "checks"),
+        map=await custom.load(db, "map"),
         customized=sorted(await custom.customized(db)),
     )
 

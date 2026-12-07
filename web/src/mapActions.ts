@@ -163,14 +163,22 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
       reload();
     },
 
-    /** Tuiles déplacées à la main (purement visuel). */
-    async place(moved: Pos[], all: PlanNode[]) {
+    /**
+     * Tuiles déplacées à la main (purement visuel). Une grappe entière part en une seule requête
+     * et forme une seule étape d'annulation ; label la décrit quand on la connaît mieux.
+     */
+    async place(moved: Pos[], all: PlanNode[], label?: string) {
       const ids = new Set(moved.map((m) => m.id));
       const was = positions(all, ids);
       await api.saveLayout(pid, moved);
+      // Carte en mémoire mise à jour sans la relire : pas de saut d'affichage, et le prochain
+      // déplacement part des bonnes positions pour son annulation.
+      const at = new Map(moved.map((m) => [m.id, m]));
+      qc.setQueryData<PlanNode[]>(["nodes", pid], (old) =>
+        old?.map((n) => { const m = at.get(n.id); return m ? { ...n, x: m.x, y: m.y } : n; }));
       const one = moved.length === 1 ? all.find((n) => n.id === moved[0].id) : undefined;
       record({
-        label: one ? t("déplacer {title}", { title: q(one.title) }) : t("déplacer {n} tuiles", { n: moved.length }),
+        label: label ?? (one ? t("déplacer {title}", { title: q(one.title) }) : t("déplacer {n} tuiles", { n: moved.length })),
         undo: () => putPositions(was),
         redo: () => putPositions(moved),
       });

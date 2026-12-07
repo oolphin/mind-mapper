@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Background, type Connection, Controls, type Edge, Handle, MarkerType, type Node,
-  type NodeProps, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
+  Background, BaseEdge, type Connection, Controls, type Edge, type EdgeProps, getSmoothStepPath, Handle, MarkerType,
+  type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
 } from "@xyflow/react";
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import { api, ApiError, type Dependency, type DragMode, MAP_MOVE, type Person, type PlanNode, STATUS_LABEL } from "../api";
+import { followersOf, Octopus, tentaclePath, type Vec, waves } from "../octopus";
 import { onFocusNode } from "../components/CommandPalette";
 import { initials } from "../components/ModeSwitch";
 import { UndoToast } from "../components/UndoToast";
@@ -141,6 +142,26 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
 
 const nodeTypes = { card: TaskCard };
 
+/**
+ * Lien parent → sous-tâche. Au repos c'est l'escalier habituel ; pendant un déplacement en bloc,
+ * il ondule comme un tentacule tant que la sous-tâche n'a pas rattrapé sa place.
+ */
+function TentacleEdge({ id, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, interactionWidth }: EdgeProps) {
+  const w = waves.get(target);
+  const path = w && w.amp > 0.05 ? tentaclePath(sourceX, sourceY, targetX, targetY, w)
+    : getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })[0];
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : undefined} />;
+}
+
+const edgeTypes = { tentacle: TentacleEdge };
+
+/** Pas d'animation pour qui l'a coupée dans son système, dans le thème ou dans la personnalisation. */
+function calm(): boolean {
+  if (!MAP_MOVE.animation) return true;
+  if (typeof document !== "undefined" && document.documentElement.dataset.motion === "off") return true;
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function descendantsOf(id: string, all: PlanNode[]): Set<string> {
   const out = new Set<string>([id]);
   let grew = true;
@@ -252,7 +273,8 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     onSuccess: ok, onError: fail,
   });
   const savePos = useMutation({
-    mutationFn: (positions: { id: string; x: number | null; y: number | null }[]) => actions.place(positions, data),
+    mutationFn: ({ positions, label }: { positions: { id: string; x: number | null; y: number | null }[]; label?: string }) =>
+      actions.place(positions, data, label),
     onError: fail,
   });
   const resetPos = useMutation({ mutationFn: () => actions.resetLayout(data), onSuccess: ok, onError: fail });
@@ -285,7 +307,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     }));
     const edges: Edge[] = [
       ...data.filter((n) => n.parent_id).map((n) => ({
-        id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "smoothstep",
+        id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "tentacle",
       })),
       ...depList.map((d) => ({
         id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id,
@@ -311,7 +333,36 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   }), [flow]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
-  useEffect(() => { setNodes(graph.nodes); }, [graph.nodes]);
+
+  // --- Déplacement en bloc --------------------------------------------------------------------
+  // Réglage de l'utilisateur, sinon celui de l'installation ; Alt inverse le temps d'un glisser.
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  const dragMode: DragMode = me.data?.drag_mode ?? MAP_MOVE.drag;
+  const saveMode = useMutation({
+    mutationFn: (m: DragMode) => api.savePreferences({ drag_mode: m }),
+    onSuccess: (u) => qc.setQueryData(["me"], u),
+    onError: fail,
+  });
+  /** Tuiles saisies et départ de chacune, pour calculer le décalage pendant le glisser. */
+  const grab = useRef<{ starts: Map<string, Vec>; block: boolean } | null>(null);
+  const octopus = useMemo(() => new Octopus(
+    (positions) => setNodes((prev) => prev.map((n) => {
+      const p = positions.get(n.id);
+      // Au-dessus des autres tuiles le temps du trajet, comme la tuile saisie
+      return p ? { ...n, position: p, className: "suit", zIndex: 1000 } : n;
+    })),
+    () => setNodes((prev) => prev.map((n) => (n.className ? { ...n, className: undefined, zIndex: undefined } : n))),
+  ), [setNodes]);
+  useEffect(() => () => octopus.stop(), [octopus]);
+
+  // Données relues pendant que la grappe finit de se poser : les sous-tâches gardent leur place animée.
+  useEffect(() => {
+    setNodes((prev) => {
+      if (!octopus.running) return graph.nodes;
+      const now = new Map(prev.map((n) => [n.id, n]));
+      return graph.nodes.map((n) => (octopus.has(n.id) && now.get(n.id) ? { ...n, position: now.get(n.id)!.position, className: "suit", zIndex: 1000 } : n));
+    });
+  }, [graph.nodes, octopus, setNodes]);
   const shown = useMemo(
     () => nodes.map((n) => (n.id === hoverTarget ? { ...n, data: { ...n.data, dropTarget: true } } : n)),
     [nodes, hoverTarget],
@@ -334,9 +385,32 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     return hit ? hit.id : null;
   }, [flow, data]);
 
+  function onNodeDragStart(e: MouseEvent | TouchEvent, dragged: Card, moving: Card[]) {
+    const list = moving.length ? moving : [dragged];
+    const block = (dragMode === "bloc") !== ("altKey" in e && e.altKey);
+    grab.current = { starts: new Map(list.map((n) => [n.id, { ...n.position }])), block };
+    if (!block) return;
+    const followers = followersOf(list.map((n) => n.id), new Map(data.map((n) => [n.id, n.parent_id])));
+    const at = new Map(flow.getNodes().map((n) => [n.id, n.position]));
+    octopus.start(
+      [...followers].filter(([id]) => at.has(id)).map(([id, depth]) => ({ id, depth, start: { ...at.get(id)! } })),
+      !calm(),
+    );
+  }
+
+  function onNodeDrag(_: unknown, dragged: Card) {
+    setHoverTarget(targetUnder(dragged));
+    const start = grab.current?.starts.get(dragged.id);
+    if (start && octopus.running) octopus.drag({ x: dragged.position.x - start.x, y: dragged.position.y - start.y });
+  }
+
   function onNodeDragStop(_: unknown, dragged: Card, moved: Card[]) {
     setHoverTarget(null);
+    const g = grab.current;
+    grab.current = null;
     const target = moved.length <= 1 ? targetUnder(dragged) : null;
+    if (target) octopus.stop(); // rattachement : la carte est relue, la grappe se replace avec son parent
+    const followers = target ? new Map<string, Vec>() : octopus.running ? octopus.release() : new Map<string, Vec>();
     if (target) {
       const tg = byId.get(target), n = byId.get(dragged.id);
       if (n && tg && n.parent_id !== target) {
@@ -346,7 +420,29 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
       setNodes(graph.nodes); // déjà son parent : la tuile reprend sa place
       return;
     }
-    savePos.mutate((moved.length ? moved : [dragged]).map((m) => ({ id: m.id, x: Math.round(m.position.x), y: Math.round(m.position.y) })));
+    const tiles = (moved.length ? moved : [dragged]).map((m) => ({ id: m.id, x: Math.round(m.position.x), y: Math.round(m.position.y) }));
+    const byIdNow = new Map(flow.getNodes().map((n) => [n.id, n.position]));
+    const extra: { id: string; x: number; y: number }[] = [];
+    if (g?.block) {
+      // Sous-tâches placées à la main : leur nouvelle place est enregistrée avec la tuile saisie.
+      // Celles qui suivent déjà leur parent n'ont rien à enregistrer.
+      for (const [id, p] of followers) {
+        const n = byId.get(id);
+        if (n && n.x !== null && n.y !== null) extra.push({ id, x: Math.round(p.x), y: Math.round(p.y) });
+      }
+    } else if (g) {
+      // Tuile seule : les sous-tâches qui suivaient leur parent sont épinglées là où elles sont.
+      const grabbed = followersOf(tiles.map((m) => m.id), new Map(data.map((n) => [n.id, n.parent_id])));
+      for (const id of grabbed.keys()) {
+        const n = byId.get(id), p = byIdNow.get(id);
+        if (n && p && (n.x === null || n.y === null)) extra.push({ id, x: Math.round(p.x), y: Math.round(p.y) });
+      }
+    }
+    const n = byId.get(dragged.id);
+    const carried = g?.block ? followers.size : 0;
+    const label = n && carried && tiles.length === 1
+      ? t("déplacer {title} avec {n} sous-tâche(s)", { title: t("« {title} »", { title: n.title }), n: carried }) : undefined;
+    savePos.mutate({ positions: [...tiles, ...extra], label });
   }
 
   function onConnect(c: Connection) {
@@ -390,6 +486,13 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
                   </span>
                 ))}
               </div>
+              <button className="btn ghost small" aria-pressed={dragMode === "bloc"} disabled={saveMode.isPending}
+                onClick={() => saveMode.mutate(dragMode === "bloc" ? "tuile" : "bloc")}
+                title={dragMode === "bloc"
+                  ? t("Une tâche déplacée emporte ses sous-tâches. Maintenez Alt pendant le glisser pour ne bouger que la tuile. Cliquez pour changer.")
+                  : t("Seule la tuile saisie bouge. Maintenez Alt pendant le glisser pour emporter ses sous-tâches. Cliquez pour changer.")}>
+                {dragMode === "bloc" ? t("Déplacer : avec les sous-tâches") : t("Déplacer : tuile seule")}
+              </button>
               <button className="btn ghost small" disabled={resetPos.isPending}
                 onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
                 {t("Réorganiser")}
@@ -415,7 +518,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
             nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView onNodesChange={onNodesChange}
             nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable deleteKeyCode={null}
             onNodeClick={(_, n) => setSelected(n.id)} onPaneClick={() => setSelected(null)}
-            onNodeDrag={(_, n) => setHoverTarget(targetUnder(n))} onNodeDragStop={onNodeDragStop}
+            onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} edgeTypes={edgeTypes}
             onConnect={onConnect} onEdgeClick={onEdgeClick}
             proOptions={{ hideAttribution: true }}>
             <Background gap={22} size={1.2} />

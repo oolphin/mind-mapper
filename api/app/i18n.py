@@ -406,7 +406,8 @@ class Translate:
                 body = json.dumps(translate_payload(json.loads(body), lang), ensure_ascii=False).encode()
             except ValueError:
                 pass
-            assert start is not None
+            if start is None:  # corps sans en-tête : ne devrait pas arriver avec Starlette
+                return await send({"type": "http.response.body", "body": body})
             headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
             headers.append((b"content-length", str(len(body)).encode()))
             await send({**start, "headers": headers})

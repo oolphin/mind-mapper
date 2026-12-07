@@ -226,6 +226,8 @@ class _Flow:
         if typ == EAP_MD5:
             size = data[0] if data else 0
             challenge = data[1 : 1 + size]
+            # CHAP et EAP-MD5 imposent MD5 (RFC 1994, 3748) : rien n'est stocké
+            # nosemgrep: python.lang.security.audit.md5-used-as-password.md5-used-as-password
             digest = hashlib.md5(bytes([ident]) + self.password.encode() + challenge, usedforsecurity=False).digest()
             return _eap(EAP_RESPONSE, ident, EAP_MD5, bytes([16]) + digest)
         # EAP-MSCHAPv2 (draft-kamath-pppext-eap-mschapv2)

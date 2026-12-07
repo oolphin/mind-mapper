@@ -119,6 +119,8 @@ def pap_reveal(hidden: bytes, secret: bytes, authenticator: bytes) -> bytes:
 
 
 def chap_response(ident: int, password: bytes, challenge: bytes) -> bytes:
+    # CHAP et EAP-MD5 imposent MD5 (RFC 1994, 3748) : rien n'est stocké
+    # nosemgrep: python.lang.security.audit.md5-used-as-password.md5-used-as-password
     return hashlib.md5(bytes([ident]) + password + challenge, usedforsecurity=False).digest()
 
 
@@ -140,6 +142,8 @@ def mschap_username(user: str) -> bytes:
 
 
 def challenge_hash(peer: bytes, authenticator: bytes, user: str) -> bytes:
+    # MS-CHAPv2 impose SHA-1 (RFC 2759) : rien n'est stocké
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     return hashlib.sha1(peer + authenticator + mschap_username(user), usedforsecurity=False).digest()[:8]
 
 
@@ -156,7 +160,11 @@ def mschapv2_authenticator_response(
 ) -> str:
     """Valeur « S=… » que le serveur doit renvoyer : elle prouve qu'il connaît le mot de passe."""
     hh = md4(nt_password_hash(password))
+    # MS-CHAPv2 impose SHA-1 (RFC 2759) : rien n'est stocké
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     digest = hashlib.sha1(hh + nt_response + _MAGIC1, usedforsecurity=False).digest()
+    # MS-CHAPv2 impose SHA-1 (RFC 2759) : rien n'est stocké
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     digest = hashlib.sha1(digest + challenge_hash(peer, authenticator, user) + _MAGIC2, usedforsecurity=False).digest()
     return "S=" + digest.hex().upper()
 

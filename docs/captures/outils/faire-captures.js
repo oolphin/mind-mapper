@@ -45,27 +45,26 @@ async function zoomOn(p, t, steps) {
     await p.screenshot({ path: OUT + 'carte-et-checklist.png' });
 
     // 2. Carte entière, plein écran
-    await p.click('text=Plein écran'); await p.waitForTimeout(600);
-    await p.click('text=Carte seule'); await p.waitForTimeout(600);
+    await p.click('[aria-label="Plein écran"]'); await p.waitForTimeout(600);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(600);
     await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(800);
     await p.screenshot({ path: OUT + 'carte-plein-ecran.png' });
     await p.keyboard.press('Escape'); await p.waitForTimeout(400);
-    await p.click('text=Carte seule').catch(() => {}); await p.waitForTimeout(400);
+    await p.click('[aria-label="Afficher le panneau"]').catch(() => {}); await p.waitForTimeout(400);
 
     // 3. Panneau en grand sur le Go / No go
     await tile(p, 'Go / No go').click(); await p.waitForTimeout(400);
-    await p.click('text=Panneau en grand'); await p.waitForTimeout(800);
+    await p.click('[aria-label="Panneau en grand"]'); await p.waitForTimeout(800);
     await p.screenshot({ path: OUT + 'panneau-en-grand.png' });
-    await p.click('text=Panneau en grand').catch(() => {});
 
     // 3 bis. Ce qui reste à faire par personne, et la carte filtrée sur la première
-    await p.click('text=Revenir à la carte', { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500);
-    await p.click('text=À faire par intervenant'); await p.waitForTimeout(500);
+    await p.click('[aria-label="Revenir à la carte"]', { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500);
+    await p.click('.progchip'); await p.waitForTimeout(500);
     await p.locator('.todo .who-name').first().click(); await p.waitForTimeout(300);
     await p.locator('.todo .people > li').first().locator('text=Sur la carte').click(); await p.waitForTimeout(1300);
     await p.screenshot({ path: OUT + 'a-faire-par-intervenant.png' });
     await p.click('.todo >> text=Fermer');
-    await p.selectOption('.progressbar select', ''); await p.waitForTimeout(400);
+    await p.selectOption('.mapbar select', ''); await p.waitForTimeout(400);
 
     // 3 ter. Menu de statut sur une tuile, avec deux tuiles agrandies à côté
     await tile(p, 'Préconfig').locator('.grow').click();
@@ -78,6 +77,18 @@ async function zoomOn(p, t, steps) {
     await p.keyboard.press('Escape');
     await tile(p, 'Préconfig').locator('.grow').click();
     await tile(p, 'Nuit de bascule').locator('.grow').click(); await p.waitForTimeout(300);
+
+    // 3 quater. Annuler et corbeille de la carte, sur l'intervention wifi
+    await p.selectOption('select[aria-label=Intervention]', { label: "BDX-WIFI · Wifi de l'entrepôt de Bordeaux" });
+    await p.waitForTimeout(1500);
+    p.once('dialog', (d) => d.accept());
+    await tile(p, 'Site survey prédictif').click(); await p.waitForTimeout(500);
+    await p.click('.panel .btn.danger'); await p.waitForTimeout(1200);
+    await p.click('.mapbar [aria-label="Corbeille"]'); await p.waitForTimeout(800);
+    await p.screenshot({ path: OUT + 'annuler-corbeille.png' });
+    await p.click('.mapbar [aria-label="Corbeille"]');
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(1200);
+    await p.selectOption('select[aria-label=Intervention]', { label: PROJECT }); await p.waitForTimeout(1500);
 
     // 4. Plan d'adressage
     await p.click("text=Plan d'adressage"); await p.waitForTimeout(1200);
@@ -111,12 +122,14 @@ async function zoomOn(p, t, steps) {
       viewport: { width: 1440, height: 810 },
       recordVideo: { dir: path.join(os.tmpdir(), 'mind-mapper-video-' + MODE), size: { width: 1440, height: 810 } },
     });
-    await p.click('text=Plein écran'); await p.waitForTimeout(500);
+    await p.click('[aria-label="Plein écran"]'); await p.waitForTimeout(500);
     await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1000);
     await zoomOn(p, 'Plan de retour arrière', 4);
     await p.waitForTimeout(600);
+    // Les personnes à glisser sont dans la petite fenêtre « Affecter » de la barre d'outils
+    await p.click('[aria-label="Affecter des personnes"]'); await p.waitForTimeout(600);
     // Glisser Thomas sur le plan de retour arrière
-    const chip = p.locator('.chip, button, span').filter({ hasText: /^Thomas Lefèvre$/ }).first();
+    const chip = p.locator('.pop .pill').filter({ hasText: /^Thomas Lefèvre$/ }).first();
     const cb = await chip.boundingBox();
     const tb = await tile(p, 'Plan de retour arrière').boundingBox();
     await p.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
@@ -125,6 +138,7 @@ async function zoomOn(p, t, steps) {
     await p.waitForTimeout(250);
     await p.mouse.up();
     await p.waitForTimeout(1200);
+    await p.keyboard.press('Escape');
     // Déplacer une tuile
     const rb = await tile(p, 'Règles firewall').boundingBox();
     await p.mouse.move(rb.x + 60, rb.y + 12);
@@ -137,7 +151,8 @@ async function zoomOn(p, t, steps) {
     const items = p.locator('label:has-text("Sauvegardes vérifiées") input[type=checkbox], li:has-text("Sauvegardes vérifiées") input[type=checkbox]').first();
     if (await items.count()) { await items.click(); await p.waitForTimeout(1200); }
     // Remettre la disposition et finir sur une vue d'ensemble
-    await p.click('text=Réorganiser').catch(() => {}); await p.waitForTimeout(900);
+    p.once('dialog', (d) => d.accept());
+    await p.click('[aria-label="Réorganiser"]').catch(() => {}); await p.waitForTimeout(900);
     await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1500);
     await ctx.close();
   }

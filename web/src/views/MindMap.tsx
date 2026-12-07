@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Background, BaseEdge, type Connection, Controls, type Edge, type EdgeProps, getSmoothStepPath, Handle, MarkerType,
-  type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
+  Background, BaseEdge, type Connection, Controls, type Edge, type EdgeProps, Handle, MarkerType, type NodeChangeset,
+  type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useInternalNode, useNodesState, useReactFlow,
 } from "@xyflow/react";
 import { type DragEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type DragMode, MAP_MOVE, type Person, type PlanNode, STATUS_LABEL, type Status } from "../api";
 import { followersOf, Octopus, tentaclePath, type Vec, waves } from "../octopus";
 import { onFocusNode } from "../components/CommandPalette";
 import { initials } from "../components/ModeSwitch";
+import { Icon } from "../components/Icon";
 import { ProgressRing } from "../components/ProgressRing";
 import { StatusMenu } from "../components/StatusMenu";
 import { UndoToast } from "../components/UndoToast";
@@ -20,9 +21,11 @@ import { computeProgress, overall, type Progress, workByPerson } from "../progre
 import { Workspace } from "./Workspace";
 import { fmtDateTime, t } from "../i18n";
 import { fmtDuration } from "../duration";
+import { curve, facingSides, type Rect, treePath } from "../edgeRoute";
+import { placeAll } from "../layout";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 
-const W = 220, WIDE = 300, H = 56, GX = 60, GY = 18;
+const W = 220, WIDE = 300, H = 62;
 const PERSON = "application/x-mind-mapper-person";
 const NONE: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
@@ -51,49 +54,14 @@ export function phasePercent(n: PlanNode, all: PlanNode[], byId = computeProgres
   if (!n.checklist.length && !all.some((k) => k.parent_id === n.id)) return null;
   return byId.get(n.id)?.pct ?? null;
 }
-/** Disposition en arbre horizontal : une feuille par ligne, le parent centré sur ses enfants. */
-function autoLayout(all: PlanNode[]): Map<string, { x: number; y: number }> {
-  const pos = new Map<string, { x: number; y: number }>();
-  let cursor = 0;
-  const place = (n: PlanNode, depth: number): number => {
-    const kids = all.filter((k) => k.parent_id === n.id).sort((a, b) => a.position - b.position);
-    const y = kids.length
-      ? (() => { const ys = kids.map((k) => place(k, depth + 1)); return (ys[0] + ys[ys.length - 1]) / 2; })()
-      : (() => { const y0 = cursor; cursor += H + GY + (n.assignees.length ? 22 : 0); return y0; })();
-    pos.set(n.id, { x: depth * (W + GX), y });
-    return y;
-  };
-  all.filter((n) => !n.parent_id).sort((a, b) => a.position - b.position).forEach((r) => place(r, 0));
-  return pos;
-}
-
 /**
- * Une tuile déplacée à la main garde sa place. Les autres suivent leur parent : elles gardent
- * par rapport à lui le même décalage que dans la disposition automatique.
+ * Hauteur estimée d'une tuile, pour la disposition automatique avant que le navigateur l'ait
+ * mesurée : repliée, une ligne d'infos et une personne par ligne ; agrandie, une ligne par
+ * information et deux personnes par ligne. Relevé sur styles.css (.node).
  */
-function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
-  const auto = autoLayout(all);
-  const byId = new Map(all.map((n) => [n.id, n]));
-  const out = new Map<string, { x: number; y: number }>();
-  const resolve = (n: PlanNode): { x: number; y: number } => {
-    const known = out.get(n.id);
-    if (known) return known;
-    let p: { x: number; y: number };
-    if (n.x !== null && n.y !== null) p = { x: n.x, y: n.y };
-    else {
-      const a = auto.get(n.id) ?? { x: 0, y: 0 };
-      const parent = n.parent_id ? byId.get(n.parent_id) : undefined;
-      if (!parent) p = a;
-      else {
-        const pp = resolve(parent), pa = auto.get(parent.id) ?? { x: 0, y: 0 };
-        p = { x: pp.x + a.x - pa.x, y: pp.y + a.y - pa.y };
-      }
-    }
-    out.set(n.id, p);
-    return p;
-  };
-  all.forEach(resolve);
-  return out;
+function tileHeight(open: boolean, facts: number, people: number): number {
+  if (open) return Math.round(55 + facts * 18.5 + (people ? 20 * Math.ceil(people / 2) : 0));
+  return 62 + people * 23;
 }
 
 /** Une ligne de la tuile agrandie, traduite : intitulé et valeur. */
@@ -226,18 +194,45 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
 
 const nodeTypes = { card: TaskCard };
 
+/** Cadre d'une tuile sur la carte, ou null tant qu'elle n'est pas mesurée. */
+function rectOf(n: ReturnType<typeof useInternalNode>): Rect | null {
+  if (!n) return null;
+  const { x, y } = n.internals.positionAbsolute;
+  return { x, y, w: n.measured.width ?? W, h: n.measured.height ?? H };
+}
+
 /**
- * Lien parent → sous-tâche. Au repos c'est l'escalier habituel ; pendant un déplacement en bloc,
- * il ondule comme un tentacule tant que la sous-tâche n'a pas rattrapé sa place.
+ * Lien parent → sous-tâche. Au repos c'est un arbre : un tronc commun à toutes les sous-tâches
+ * du parent, sans croisements (web/src/edgeRoute.ts). Pendant un déplacement en bloc, il ondule
+ * comme un tentacule tant que la sous-tâche n'a pas rattrapé sa place.
  */
-function TentacleEdge({ id, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, interactionWidth }: EdgeProps) {
+function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth }: EdgeProps) {
   const w = waves.get(target);
+  const a = rectOf(useInternalNode(source)), b = rectOf(useInternalNode(target));
+  // Sous-tâche posée à gauche de son parent : pas de place pour l'arbre, une courbe entre les côtés en vis-à-vis.
+  const aside = () => {
+    if (!a || !b) return curve({ x: sourceX, y: sourceY, side: "right" }, { x: targetX, y: targetY, side: "left" }).path;
+    const s = facingSides(a, b);
+    return curve(s.from, s.to).path;
+  };
   const path = w && w.amp > 0.05 ? tentaclePath(sourceX, sourceY, targetX, targetY, w)
-    : getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })[0];
+    : treePath(sourceX, sourceY, targetX, targetY) ?? aside();
   return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : undefined} />;
 }
 
-const edgeTypes = { tentacle: TentacleEdge };
+/**
+ * Lien de dépendance (pointillés) : une courbe entre les côtés des deux tuiles qui se font face,
+ * pour ne plus faire le tour de la tuile quand celle qui doit finir avant est en dessous ou à droite.
+ */
+function DependencyEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth, label }: EdgeProps) {
+  const a = rectOf(useInternalNode(source)), b = rectOf(useInternalNode(target));
+  const { path, mid } = a && b ? (() => { const s = facingSides(a, b); return curve(s.from, s.to); })()
+    : curve({ x: sourceX, y: sourceY, side: "right" }, { x: targetX, y: targetY, side: "left" });
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth}
+    label={label} labelX={mid.x} labelY={mid.y} labelBgPadding={[4, 2]} labelBgBorderRadius={4} />;
+}
+
+const edgeTypes = { tentacle: TentacleEdge, dependency: DependencyEdge };
 
 /** Pas d'animation pour qui l'a coupée dans son système, dans le thème ou dans la personnalisation. */
 function calm(): boolean {
@@ -289,6 +284,16 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   const [message, setMessage] = useState("");
   const [focus, setFocus] = useState<Focus>(null);
   const [todoOpen, setTodoOpen] = useState(false);
+  // Petite fenêtre ouverte depuis la barre d'outils : personnes à glisser ou aide.
+  const [pop, setPop] = useState<"people" | "help" | null>(null);
+  useEffect(() => {
+    if (!pop) return;
+    const out = (e: MouseEvent) => { if (!(e.target as Element).closest?.(".popwrap")) setPop(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setPop(null); };
+    document.addEventListener("mousedown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", esc); };
+  }, [pop]);
   // Phases qui viennent d'atteindre 100 % : petite fête sur la tuile et message lu par les lecteurs d'écran.
   const [party, setParty] = useState<Set<string>>(new Set());
   const [cheer, setCheer] = useState("");
@@ -402,6 +407,7 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   const statusRef = useRef(setStatus.mutate);
   statusRef.current = setStatus.mutate;
   const onStatus = useCallback((nodeId: string, status: Status) => statusRef.current({ nodeId, status }), []);
+  const [sizes, setSizes] = useState<Map<string, number>>(() => new Map());
   // Tuiles agrandies : toutes les informations visibles, gardées d'une visite à l'autre.
   const [opened, setOpened] = useState<Set<string>>(() => readOpen(localStorage.getItem(OPEN_KEY(projectId))));
   useEffect(() => { setOpened(readOpen(localStorage.getItem(OPEN_KEY(projectId)))); }, [projectId]);
@@ -440,7 +446,6 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   // Tuiles et liens calculés depuis les données ; la position suit la souris pendant un glisser.
   const graph = useMemo(() => {
     const names = new Map((directory.data ?? []).map((p: Person) => [p.id, p.display_name]));
-    const pos = placeAll(data);
     const waiting = new Map<string, string[]>();
     for (const d of depList) {
       const before = byId.get(d.depends_on_id);
@@ -448,6 +453,13 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     }
     const kidCount = new Map<string, number>();
     for (const n of data) if (n.parent_id) kidCount.set(n.parent_id, (kidCount.get(n.parent_id) ?? 0) + 1);
+    // Disposition automatique à la taille réelle des tuiles : une tuile agrandie ne recouvre plus ses voisines.
+    const heightOf = (n: PlanNode) => {
+      const open = opened.has(n.id), kids = kidCount.get(n.id) ?? 0;
+      const facts = open ? tileFacts(n, prog.get(n.id)!, { kids, waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), people: n.assignees.map((a) => ({ name: a.user_id, lead: a.is_lead })) }).length : 0;
+      return sizes.get(n.id) ?? tileHeight(open, facts, n.assignees.length);
+    };
+    const pos = placeAll(data, heightOf, (n) => (opened.has(n.id) ? WIDE : W));
     const nodes: Card[] = data.map((n) => ({
       id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
       // Une tuile agrandie passe devant ses voisines, qu'elle peut recouvrir.
@@ -467,13 +479,13 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
         className: faded(n.parent_id as string, n.id) ? "dim" : undefined,
       })),
       ...depList.map((d) => ({
-        id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id,
+        id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id, type: "dependency",
         className: faded(d.depends_on_id, d.node_id) ? "dep dim" : "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
-        label: t("avant"), labelBgPadding: [4, 2] as [number, number],
+        label: t("avant"),
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onAssign, onUnassign, prog, looks, critical, party]);
+  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onAssign, onUnassign, prog, looks, critical, party, sizes]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {
@@ -500,7 +512,30 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     center();
   }), [flow]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
+  const [nodes, setNodes, onNodesChangeRaw] = useNodesState<Card>([]);
+  // Hauteurs mesurées par le navigateur : la disposition automatique s'y ajuste, sans chevauchement.
+  const measuredRef = useRef(new Map<string, number>());
+  const sizeTimer = useRef(0);
+  const onNodesChange = useCallback((changes: NodeChangeset<Card>) => {
+    let changed = false;
+    for (const c of changes.getByType("dimensions")) {
+      if (!c.dimensions) continue;
+      const h = Math.round(c.dimensions.height);
+      if (Math.abs((measuredRef.current.get(c.id) ?? -99) - h) > 2) { measuredRef.current.set(c.id, h); changed = true; }
+    }
+    if (changed) {
+      window.clearTimeout(sizeTimer.current);
+      sizeTimer.current = window.setTimeout(() => {
+        setSizes(new Map(measuredRef.current));
+        // Premier affichage : la carte est recadrée une fois les tuiles à leur taille réelle
+        // (polices chargées comprises), tant que l'utilisateur n'a pas bougé la vue lui-même.
+        if (Date.now() < fitUntil.current) window.setTimeout(() => void flow.fitView({ padding: 0.06 }), 40);
+      }, 30);
+    }
+    onNodesChangeRaw(changes);
+  }, [onNodesChangeRaw, flow]);
+  const fitUntil = useRef(Date.now() + 2500);
+  useEffect(() => { fitUntil.current = Date.now() + 2500; measuredRef.current = new Map(); setSizes(new Map()); }, [projectId]);
 
   // --- Déplacement en bloc --------------------------------------------------------------------
   // Réglage de l'utilisateur, sinon celui de l'installation ; Alt inverse le temps d'un glisser.
@@ -638,83 +673,122 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
   if (isPending) return <p>{t("Chargement de la carte…")}</p>;
   if (error) return <p className="err">{t("Impossible de charger la carte : {error}", { error: error.message })}</p>;
 
+  const hot = total.blocked > 0 || total.late > 0;
+  const summary = [
+    t("{done}/{total} tâches terminées", { done: total.tasksDone, total: total.tasksTotal }),
+    total.itemsTotal > 0 ? t("{done}/{total} points cochés", { done: total.itemsDone, total: total.itemsTotal }) : "",
+    total.blocked > 0 ? t("{n} bloquée(s)", { n: total.blocked }) : "",
+    total.late > 0 ? t("{n} en retard", { n: total.late }) : "",
+  ].filter(Boolean).join(" · ");
+  const tip = (text: string, keys?: string) => (keys ? `${text} (${keys})` : text);
+  const tools = (
+    <div className="mapbar" role="toolbar" aria-label={t("Outils de la carte")}>
+      {data.length > 0 && (
+        <button className={`progchip${todoOpen ? " on" : ""}${hot ? " hot" : ""}`} aria-expanded={todoOpen}
+          aria-label={`${t("Avancement de l'intervention : {pct} %", { pct: total.pct })}. ${summary}. ${t("À faire par intervenant")}`}
+          title={t("Avancement de l'intervention : {pct} %. Cliquez pour voir ce qui reste à faire par intervenant.", { pct: total.pct })}
+          onClick={() => { setTodoOpen((v) => !v); setTrashOpen(false); setPop(null); }}>
+          <ProgressRing pct={total.pct} state={total.pct >= 100 ? "termine" : total.pct > 0 ? "en_cours" : "a_faire"} size={28}
+            label={t("Avancement de l'intervention : {pct} %", { pct: total.pct })} />
+          <span className="pc-txt">{summary}</span>
+          <span className="pc-short">{t("{done}/{total}", { done: total.tasksDone, total: total.tasksTotal })}{total.blocked > 0 && <b>{t(" · ⚠ {n}", { n: total.blocked })}</b>}</span>
+        </button>
+      )}
+      <span className="tsep" aria-hidden="true" />
+      <UndoRedo history={history} onRun={run} />
+      <span className="tsep" aria-hidden="true" />
+      <button className={`btn ghost small tb${showCrit ? " on" : ""}`} aria-pressed={showCrit} onClick={() => setShowCrit((v) => !v)}
+        aria-label={t("Chemin critique")}
+        title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
+        <Icon name="route" /><span className="lbl key">{t("Chemin critique")}</span>
+      </button>
+      {data.length > 0 && (
+        <button className={`btn ghost small tb${allOpen ? " on" : ""}`} aria-pressed={allOpen}
+          aria-label={allOpen ? t("Replier les tuiles") : t("Agrandir les tuiles")}
+          onClick={() => setOpened(saveOpen(allOpen ? new Set() : new Set(data.map((n) => n.id))))}
+          title={`${allOpen ? t("Replier les tuiles") : t("Agrandir les tuiles")}. ${t("Chaque tuile s'agrandit aussi seule, avec sa flèche ou un double-clic")}`}>
+          <Icon name={allOpen ? "collapse" : "expand"} /><span className="lbl">{allOpen ? t("Replier") : t("Agrandir")}</span>
+        </button>
+      )}
+      {canEdit && data.length > 0 && (
+        <>
+          <button className={`btn ghost small tb${dragMode === "bloc" ? " on" : ""}`} aria-pressed={dragMode === "bloc"} disabled={saveMode.isPending}
+            aria-label={dragMode === "bloc" ? t("Déplacer : avec les sous-tâches") : t("Déplacer : tuile seule")}
+            onClick={() => saveMode.mutate(dragMode === "bloc" ? "tuile" : "bloc")}
+            title={dragMode === "bloc"
+              ? t("Une tâche déplacée emporte ses sous-tâches. Maintenez Alt pendant le glisser pour ne bouger que la tuile. Cliquez pour changer.")
+              : t("Seule la tuile saisie bouge. Maintenez Alt pendant le glisser pour emporter ses sous-tâches. Cliquez pour changer.")}>
+            <Icon name={dragMode === "bloc" ? "block" : "tile"} />
+            <span className="lbl">{dragMode === "bloc" ? t("Avec sous-tâches") : t("Tuile seule")}</span>
+          </button>
+          <button className="btn ghost small tb" disabled={resetPos.isPending} aria-label={t("Réorganiser")}
+            title={t("Replacer toutes les tuiles en arbre, sans croisement de liens")}
+            onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
+            <Icon name="tree" /><span className="lbl key">{t("Réorganiser")}</span>
+          </button>
+          <span className="popwrap">
+            <button className={`btn ghost small tb${pop === "people" ? " on" : ""}`} aria-expanded={pop === "people"} aria-haspopup="dialog"
+              aria-label={t("Affecter des personnes")} title={t("Personnes à glisser sur une tâche pour les affecter")}
+              onClick={() => setPop((v) => (v === "people" ? null : "people"))}>
+              <Icon name="assign" /><span className="lbl">{t("Affecter")}</span>
+            </button>
+            {pop === "people" && (
+              <div className="pop card" role="dialog" aria-label={t("Personnes à glisser sur une tâche")}>
+                <p className="note small">{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</p>
+                <div className="pills">
+                  {people.map((p) => (
+                    <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={t("Glisser sur une tâche pour l'affecter à {name}", { name: p.display_name })}
+                      onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
+                      {p.display_name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </span>
+        </>
+      )}
+      {data.length > 0 && (
+        <select className="focussel" aria-label={t("Mettre en avant")} title={t("Mettre en avant les tâches d'une personne")}
+          value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
+          <option value="">{t("Toutes les tâches")}</option>
+          {work.filter((w) => w.id).map((w) => (
+            <option key={w.id} value={w.id!}>{t("{name} ({pct} %)", { name: nameOf(w.id!), pct: w.pct })}</option>
+          ))}
+          {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans personne")}</option>}
+        </select>
+      )}
+      {canEdit && (
+        <button className={`btn ghost small tb${trashOpen ? " on" : ""}`} aria-expanded={trashOpen} aria-label={t("Corbeille")}
+          onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); setPop(null); }}
+          title={t("Tâches supprimées, restaurables pendant le délai de conservation")}>
+          <Icon name="trash" /><span className="lbl">{t("Corbeille")}</span>
+        </button>
+      )}
+      <span className="popwrap">
+        <button className={`btn ghost small tb${pop === "help" ? " on" : ""}`} aria-expanded={pop === "help"} aria-haspopup="dialog"
+          aria-label={t("Aide de la carte")} title={t("Aide de la carte")} onClick={() => setPop((v) => (v === "help" ? null : "help"))}>
+          <Icon name="help" />
+        </button>
+        {pop === "help" && (
+          <div className="pop card help" role="dialog" aria-label={t("Aide de la carte")}>
+            <ul>
+              {canEdit && <li>{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer.")}</li>}
+              {canEdit && <li>{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</li>}
+              <li>{t("Double-clic sur une tuile pour l'agrandir ou la replier.")}</li>
+              {canEdit && <li>{t("Alt pendant un glisser : inverse le mode de déplacement.")}</li>}
+              <li>{tip(t("Annuler"), "Ctrl+Z")} · {tip(t("Rétablir"), "Ctrl+Y")} · {tip(t("Palette de commandes"), "Ctrl+K")}</li>
+            </ul>
+          </div>
+        )}
+      </span>
+    </div>
+  );
   const current = data.find((n) => n.id === selected) ?? null;
   const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
   return (
-    <Workspace map={
+    <Workspace tools={tools} map={
       <div className="card map">
-        {data.length > 0 && (
-          <div className="progressbar" aria-label={t("Avancement de l'intervention")}>
-            <ProgressRing pct={total.pct} state={total.pct >= 100 ? "termine" : total.pct > 0 ? "en_cours" : "a_faire"} size={52}
-              label={t("Avancement de l'intervention : {pct} %", { pct: total.pct })} />
-            <div className="figures">
-              <strong>{t("Avancement de l'intervention")}</strong>
-              <span>
-                {t("{done}/{total} tâches terminées", { done: total.tasksDone, total: total.tasksTotal })}
-                {total.itemsTotal > 0 && t(" · {done}/{total} points cochés", { done: total.itemsDone, total: total.itemsTotal })}
-                {total.blocked > 0 && <b className="hot">{t(" · {n} bloquée(s)", { n: total.blocked })}</b>}
-                {total.late > 0 && <b className="hot">{t(" · {n} en retard", { n: total.late })}</b>}
-              </span>
-            </div>
-            <label className="focus">{t("Mettre en avant")}
-              <select value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
-                <option value="">{t("Toutes les tâches")}</option>
-                {work.filter((w) => w.id).map((w) => (
-                  <option key={w.id} value={w.id!}>{t("{name} ({pct} %)", { name: nameOf(w.id!), pct: w.pct })}</option>
-                ))}
-                {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans personne")}</option>}
-              </select>
-            </label>
-            <button className={`btn ghost small${todoOpen ? " on" : ""}`} aria-expanded={todoOpen}
-              onClick={() => { setTodoOpen((v) => !v); setTrashOpen(false); }}>
-              {t("À faire par intervenant")}
-            </button>
-          </div>
-        )}
-        <div className="maptools">
-          <UndoRedo history={history} onRun={run} />
-          <button className={`btn ghost small${showCrit ? " on" : ""}`} aria-pressed={showCrit} onClick={() => setShowCrit((v) => !v)}
-            title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
-            {t("Chemin critique")}
-          </button>
-          {data.length > 0 && (
-            <button className="btn ghost small" aria-pressed={allOpen}
-              onClick={() => setOpened(saveOpen(allOpen ? new Set() : new Set(data.map((n) => n.id))))}
-              title={t("Chaque tuile s'agrandit aussi seule, avec sa flèche ou un double-clic")}>
-              {allOpen ? t("Replier les tuiles") : t("Agrandir les tuiles")}
-            </button>
-          )}
-          {canEdit && data.length > 0 && (
-            <>
-              <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>
-              <div className="pills" aria-label={t("Personnes à glisser sur une tâche")}>
-                {people.map((p) => (
-                  <span key={p.id} className="pill" data-initials={initials(p.display_name)} draggable title={t("Glisser sur une tâche pour l'affecter à {name}", { name: p.display_name })}
-                    onDragStart={(e) => { e.dataTransfer.setData(PERSON, p.id); e.dataTransfer.effectAllowed = "link"; }}>
-                    {p.display_name}
-                  </span>
-                ))}
-              </div>
-              <button className="btn ghost small" aria-pressed={dragMode === "bloc"} disabled={saveMode.isPending}
-                onClick={() => saveMode.mutate(dragMode === "bloc" ? "tuile" : "bloc")}
-                title={dragMode === "bloc"
-                  ? t("Une tâche déplacée emporte ses sous-tâches. Maintenez Alt pendant le glisser pour ne bouger que la tuile. Cliquez pour changer.")
-                  : t("Seule la tuile saisie bouge. Maintenez Alt pendant le glisser pour emporter ses sous-tâches. Cliquez pour changer.")}>
-                {dragMode === "bloc" ? t("Déplacer : avec les sous-tâches") : t("Déplacer : tuile seule")}
-              </button>
-              <button className="btn ghost small" disabled={resetPos.isPending}
-                onClick={() => { if (confirm(t("Replacer toutes les tuiles automatiquement ?"))) resetPos.mutate(); }}>
-                {t("Réorganiser")}
-              </button>
-            </>
-          )}
-          {canEdit && (
-            <button className="btn ghost small" aria-expanded={trashOpen} onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); }}
-              title={t("Tâches supprimées, restaurables pendant le délai de conservation")}>
-              {t("Corbeille")}
-            </button>
-          )}
-        </div>
         <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {data.length === 0 ? (
@@ -724,11 +798,11 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
           </div>
         ) : (
           <ReactFlow<Card>
-            nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView onNodesChange={onNodesChange}
+            nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView minZoom={0.15} onNodesChange={onNodesChange}
             nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable deleteKeyCode={null}
             onNodeClick={(_, n) => setSelected(n.id)} onNodeDoubleClick={(_, n) => onToggle(n.id)} onPaneClick={() => setSelected(null)}
             onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop} edgeTypes={edgeTypes}
-            onConnect={onConnect} onEdgeClick={onEdgeClick}
+            onConnect={onConnect} onEdgeClick={onEdgeClick} onMoveStart={(e) => { if (e) fitUntil.current = 0; }}
             proOptions={{ hideAttribution: true }}>
             <Background gap={22} size={1.2} />
             <Controls showInteractive={false} />
@@ -766,15 +840,15 @@ function UndoRedo({ history, onRun }: { history: History; onRun: (how: "undo" | 
   const u = history.nextUndo, r = history.nextRedo;
   return (
     <div className="undoredo" role="group" aria-label={t("Historique")}>
-      <button className="btn ghost small" disabled={!history.canUndo} onClick={() => onRun("undo")}
+      <button className="btn ghost small tb" disabled={!history.canUndo} onClick={() => onRun("undo")}
         title={u ? t("Annuler : {label} (Ctrl+Z)", { label: u.label }) : t("Rien à annuler")}
         aria-label={u ? t("Annuler : {label}", { label: u.label }) : t("Rien à annuler")}>
-        {t("↶ Annuler")}
+        <Icon name="undo" />
       </button>
-      <button className="btn ghost small" disabled={!history.canRedo} onClick={() => onRun("redo")}
+      <button className="btn ghost small tb" disabled={!history.canRedo} onClick={() => onRun("redo")}
         title={r ? t("Rétablir : {label} (Ctrl+Y)", { label: r.label }) : t("Rien à rétablir")}
         aria-label={r ? t("Rétablir : {label}", { label: r.label }) : t("Rien à rétablir")}>
-        {t("↷ Rétablir")}
+        <Icon name="redo" />
       </button>
     </div>
   );

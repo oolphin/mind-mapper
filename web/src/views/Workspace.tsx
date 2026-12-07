@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "../components/Icon";
 import { t } from "../i18n";
 
 /** Largeurs du panneau de détail, en pixels. */
@@ -26,12 +27,27 @@ const isView = (v: unknown): v is View => v === "both" || v === "map" || v === "
  * séparés par une poignée qu'on tire pour régler la largeur du panneau.
  * La largeur, la vue choisie et le plein écran sont retenus par le navigateur.
  */
-export function Workspace({ map, panel }: { map: ReactNode; panel: ReactNode }) {
+export function Workspace({ map, panel, tools }: { map: ReactNode; panel: ReactNode; tools?: ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => stored(KEY_WIDTH, DEFAULT, isWidth));
   const [view, setView] = useState<View>(() => stored(KEY_VIEW, "both", isView));
   const [full, setFull] = useState(false);
   const [dragging, setDragging] = useState(false);
+
+  // La carte descend jusqu'en bas de la fenêtre, quelle que soit la hauteur du bandeau au-dessus.
+  const [top, setTop] = useState(260);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = wrap.current;
+      if (el) setTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    const header = document.querySelector(".topbar");
+    if (ro && header) ro.observe(header);
+    return () => { window.removeEventListener("resize", measure); ro?.disconnect(); };
+  }, [full]);
 
   useEffect(() => { localStorage.setItem(KEY_WIDTH, JSON.stringify(width)); }, [width]);
   useEffect(() => { localStorage.setItem(KEY_VIEW, JSON.stringify(view)); }, [view]);
@@ -74,25 +90,31 @@ export function Workspace({ map, panel }: { map: ReactNode; panel: ReactNode }) 
 
   return (
     <div className={full ? "workspace full" : "workspace"}>
-      <div className="viewbar" role="toolbar" aria-label={t("Affichage de la carte")}>
-        <button className={`btn ghost small${view === "map" ? " on" : ""}`} aria-pressed={view === "map"}
-          onClick={() => toggle("map")} title={t("Masquer le panneau de détail pour donner toute la place à la carte")}>
-          {view === "map" ? t("Afficher le panneau") : t("Carte seule")}
-        </button>
-        <button className={`btn ghost small${view === "panel" ? " on" : ""}`} aria-pressed={view === "panel"}
-          onClick={() => toggle("panel")} title={t("Afficher le détail et la check-list sur toute la largeur")}>
-          {view === "panel" ? t("Revenir à la carte") : t("Panneau en grand")}
-        </button>
-        <button className="btn ghost small" onClick={() => setWidth(DEFAULT)} disabled={view !== "both" || width === DEFAULT}
-          title={t("Remettre le panneau à sa largeur d'origine")}>
-          {t("Largeur d'origine")}
-        </button>
-        <button className={`btn ghost small${full ? " on" : ""}`} aria-pressed={full} onClick={() => setFull((f) => !f)}
-          title={full ? t("Quitter le plein écran (Échap)") : t("Utiliser toute la fenêtre")}>
-          {full ? t("Quitter le plein écran") : t("Plein écran")}
-        </button>
+      <div className="viewbar">
+        {tools ?? <span className="grow" />}
+        <div className="viewbtns" role="toolbar" aria-label={t("Affichage de la carte")}>
+          <button className={`btn ghost small tb${view === "map" ? " on" : ""}`} aria-pressed={view === "map"}
+            aria-label={view === "map" ? t("Afficher le panneau") : t("Carte seule")}
+            onClick={() => toggle("map")} title={view === "map" ? t("Afficher le panneau") : t("Masquer le panneau de détail pour donner toute la place à la carte")}>
+            <Icon name="map" /><span className="lbl">{view === "map" ? t("Afficher le panneau") : t("Carte seule")}</span>
+          </button>
+          <button className={`btn ghost small tb${view === "panel" ? " on" : ""}`} aria-pressed={view === "panel"}
+            aria-label={view === "panel" ? t("Revenir à la carte") : t("Panneau en grand")}
+            onClick={() => toggle("panel")} title={view === "panel" ? t("Revenir à la carte") : t("Afficher le détail et la check-list sur toute la largeur")}>
+            <Icon name="panel" /><span className="lbl">{view === "panel" ? t("Revenir à la carte") : t("Panneau en grand")}</span>
+          </button>
+          <button className="btn ghost small tb" onClick={() => setWidth(DEFAULT)} disabled={view !== "both" || width === DEFAULT}
+            aria-label={t("Largeur d'origine")} title={t("Remettre le panneau à sa largeur d'origine")}>
+            <Icon name="width" />
+          </button>
+          <button className={`btn ghost small tb${full ? " on" : ""}`} aria-pressed={full} onClick={() => setFull((f) => !f)}
+            aria-label={full ? t("Quitter le plein écran") : t("Plein écran")}
+            title={full ? t("Quitter le plein écran (Échap)") : t("Utiliser toute la fenêtre")}>
+            <Icon name={full ? "exitfull" : "full"} /><span className="lbl">{full ? t("Quitter le plein écran") : t("Plein écran")}</span>
+          </button>
+        </div>
       </div>
-      <div ref={wrap} className={cls} style={{ ["--panelw" as string]: `${width}px` }}>
+      <div ref={wrap} className={cls} style={{ ["--panelw" as string]: `${width}px`, ["--maptop" as string]: `${top}px` }}>
         {view !== "panel" && map}
         {view === "both" && (
           <div className="splitter" role="separator" aria-orientation="vertical" tabIndex={0}

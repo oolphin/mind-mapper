@@ -4,6 +4,7 @@ import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } 
 import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
 import { Bell } from "./components/Bell";
+import { Icon } from "./components/Icon";
 import { UndoToast } from "./components/UndoToast";
 import { LANGS, setLang, t, useLang } from "./i18n";
 import { MODE_LABEL, type ModePref, setModePref } from "./theme";
@@ -149,36 +150,20 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="toprow">
-          <div className="brand grow">
+          <div className="brand">
             {BRAND.logo ? <img className="logo" src={BRAND.logo} alt="" /> : <BrandMark />}
             <span>{BRAND.name}</span>
           </div>
-          <Bell onOpenProject={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />
-          <button className="btn ghost sm kbd-hint" onClick={openPalette} title={t("Palette de commandes (Ctrl+K)")}
-            aria-label={t("Palette de commandes (Ctrl+K)")}>
-            <kbd>Ctrl</kbd><kbd>K</kbd>
-          </button>
-          <LangSwitch signedIn />
-          <ModeSwitch signedIn />
-          <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
-            <span className="avatar" aria-hidden="true">{initials(me.data.display_name)}</span>
-            {me.data.display_name}
-          </button>
-          <button className="btn ghost sm" onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
-            {t("Déconnexion")}
-          </button>
-        </div>
-        <div className="toprow">
+          {/* Plusieurs interventions : le sélecteur sert de titre, pour ne pas l'écrire deux fois. */}
           <div className="title grow">
-            <h1>{project?.title ?? t("Aucune intervention")}</h1>
+            {list.length > 1 ? (
+              <select className="titlesel" aria-label={t("Intervention")} value={project?.id} title={project?.title}
+                onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
+                {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
+              </select>
+            ) : <h1 title={project?.title}>{project?.title ?? t("Aucune intervention")}</h1>}
             {project && <span className="kindtag">{KIND_LABEL[project.kind] ?? project.kind}</span>}
           </div>
-          {list.length > 1 && (
-            <select aria-label={t("Intervention")} value={project?.id}
-              onChange={(e) => setCurrent(list.find((p) => p.id === e.target.value) ?? null)}>
-              {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
-            </select>
-          )}
           {project && (
             <button className="btn sm" title={t("Vue plein écran pour la nuit d'intervention : chrono, qui fait quoi, blocages")}
               onClick={() => setDayj(true)}>
@@ -192,11 +177,27 @@ export function App() {
             </button>
           )}
           {project?.can_edit && (
-            <button className="btn ghost sm danger-ghost" title={t("Supprimer cette intervention (créée par erreur…)")}
-              disabled={drop.isPending} onClick={() => confirmDrop(project)}>
-              {t("Supprimer l'intervention")}
+            <button className="btn ghost sm danger-ghost iconly" title={t("Supprimer cette intervention (créée par erreur…)")}
+              aria-label={t("Supprimer l'intervention")} disabled={drop.isPending} onClick={() => confirmDrop(project)}>
+              <Icon name="trash" />
             </button>
           )}
+          <span className="topsep" aria-hidden="true" />
+          <Bell onOpenProject={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />
+          <button className="btn ghost sm kbd-hint" onClick={openPalette} title={t("Palette de commandes (Ctrl+K)")}
+            aria-label={t("Palette de commandes (Ctrl+K)")}>
+            <kbd>Ctrl</kbd><kbd>K</kbd>
+          </button>
+          <LangSwitch signedIn />
+          <ModeSwitch signedIn />
+          <button className="userchip" onClick={() => setTab("motdepasse")} title={t("Mon compte et mot de passe")}>
+            <span className="avatar" aria-hidden="true">{initials(me.data.display_name)}</span>
+            <span className="uname">{me.data.display_name}</span>
+          </button>
+          <button className="btn ghost sm iconly" aria-label={t("Déconnexion")} title={t("Déconnexion")}
+            onClick={async () => { await api.logout(); qc.clear(); location.reload(); }}>
+            <Icon name="logout" />
+          </button>
         </div>
         <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("carte", "Mind map")}
@@ -214,7 +215,7 @@ export function App() {
           {me.data.is_admin && tabBtn("radius", "RADIUS")}
         </nav>
       </header>
-      <main key={tab}>
+      <main key={tab} className={tab === "carte" || tab === "chrono" ? "tight" : undefined}>
         {needsProject && !project && (
           <div className="stackv">
             <p>{t("Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.")}</p>

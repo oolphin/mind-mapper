@@ -304,34 +304,37 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
   if (sched.isPending) return <p>{t("Chargement…")}</p>;
   if (sched.error || !s) return <p className="err">{sched.error?.message}</p>;
 
+  // Réglages de la chronologie, dans la barre au-dessus du plan (même place que les outils de la carte).
+  const tools = (
+    <div className="maptools">
+      <div className="seg" role="group" aria-label={t("Base du planning")}>
+        <button aria-pressed={!fromNow} onClick={() => setFromNow(false)}
+          title={t("Le planning tel que prévu, depuis le début de la fenêtre")}>{t("Prévu")}</button>
+        <button aria-pressed={fromNow} onClick={() => setFromNow(true)}
+          title={t("Ce qui n'est pas fini repart de l'heure actuelle : on voit tout de suite si la fin glisse")}>{t("Recalé sur maintenant")}</button>
+      </div>
+      {s.window_start && (
+        <div className="seg" role="group" aria-label={t("Période affichée")}>
+          <button aria-pressed={focus} onClick={() => { setFocus(true); setZoom(1); }}
+            title={t("Seulement la fenêtre d'intervention")}>{t("Fenêtre")}</button>
+          <button aria-pressed={!focus} onClick={() => { setFocus(false); setZoom(1); }}
+            title={t("De la préparation à la clôture")}>{t("Tout")}</button>
+        </div>
+      )}
+      <div className="zoom" role="group" aria-label={t("Zoom")}>
+        <button className="btn ghost small" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label={t("Dézoomer")}>−</button>
+        <button className="btn ghost small" onClick={() => setZoom(1)} disabled={zoom === 1}>{t("Ajuster")}</button>
+        <button className="btn ghost small" onClick={() => setZoom((z) => Math.min(40, z * 1.5))} aria-label={t("Zoomer")}>+</button>
+      </div>
+      <span className="legend">
+        <i className="lg crit" />{t("chemin critique")}
+        <i className="lg est" />{t("durée estimée")}
+        <i className="lg pnr" />{t("point de non-retour")}
+      </span>
+    </div>
+  );
   const chart = (
     <div className="ganttview">
-      <div className="maptools">
-        <div className="seg" role="group" aria-label={t("Base du planning")}>
-          <button aria-pressed={!fromNow} onClick={() => setFromNow(false)}
-            title={t("Le planning tel que prévu, depuis le début de la fenêtre")}>{t("Prévu")}</button>
-          <button aria-pressed={fromNow} onClick={() => setFromNow(true)}
-            title={t("Ce qui n'est pas fini repart de l'heure actuelle : on voit tout de suite si la fin glisse")}>{t("Recalé sur maintenant")}</button>
-        </div>
-        {s.window_start && (
-          <div className="seg" role="group" aria-label={t("Période affichée")}>
-            <button aria-pressed={focus} onClick={() => { setFocus(true); setZoom(1); }}
-              title={t("Seulement la fenêtre d'intervention")}>{t("Fenêtre")}</button>
-            <button aria-pressed={!focus} onClick={() => { setFocus(false); setZoom(1); }}
-              title={t("De la préparation à la clôture")}>{t("Tout")}</button>
-          </div>
-        )}
-        <div className="zoom" role="group" aria-label={t("Zoom")}>
-          <button className="btn ghost small" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label={t("Dézoomer")}>−</button>
-          <button className="btn ghost small" onClick={() => setZoom(1)} disabled={zoom === 1}>{t("Ajuster")}</button>
-          <button className="btn ghost small" onClick={() => setZoom((z) => Math.min(40, z * 1.5))} aria-label={t("Zoomer")}>+</button>
-        </div>
-        <span className="legend">
-          <i className="lg crit" />{t("chemin critique")}
-          <i className="lg est" />{t("durée estimée")}
-          <i className="lg pnr" />{t("point de non-retour")}
-        </span>
-      </div>
       <Window projectId={projectId} s={s} canEdit={canEdit} />
       {s.warnings.length > 0 && (
         <ul className="gwarn" role="status">
@@ -346,7 +349,7 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
     </div>
   );
   return (
-    <Workspace map={chart} panel={
+    <Workspace tools={tools} map={chart} panel={
       current ? <NodePanel projectId={projectId} node={current} all={nodes} onSelect={setSelected} canEdit={canEdit}
         onError={(e) => { setMessage(e.message); qc.invalidateQueries({ queryKey: ["schedule", projectId] }); }} />
         : <aside className="card panel"><p>{t("Cliquez une barre ou un intitulé pour régler sa durée, son début au plus tôt et son retour arrière.")}</p></aside>

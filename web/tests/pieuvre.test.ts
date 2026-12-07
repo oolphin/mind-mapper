@@ -72,8 +72,8 @@ test("le lien ondule pendant le mouvement et redevient un escalier au repos", ()
   assert.match(calm, /^M0,0 /);
   assert.match(calm, /L200,100$/);
   const coords = (d: string) => [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  // Au repos, le tracé colle à l'escalier (y=0, x=100, y=100), aux coins arrondis près
-  const gap = (x: number, y: number) => Math.min(Math.abs(y), Math.abs(y - 100), Math.abs(x - 100));
+  // Au repos, le tracé colle à l'arbre de la carte (y=0, tronc en x=28, y=100), aux coins arrondis près
+  const gap = (x: number, y: number) => Math.min(Math.abs(y), Math.abs(y - 100), Math.abs(x - 28));
   for (const [x, y] of coords(calm)) assert.ok(gap(x, y) < 6, `${x},${y}`);
   const wavy = tentaclePath(0, 0, 200, 100, { amp: 20, phase: 1 });
   assert.notEqual(wavy, calm);

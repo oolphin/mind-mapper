@@ -9,6 +9,8 @@ from .routers import (
     admin,
     auth,
     checks,
+    live,
+    notifications,
     preferences,
     projects,
     schedule,
@@ -72,11 +74,14 @@ ROUTERS = (
     trash.router,
     checks.router,
     projects.router,
+    live.router,
     schedule.router,
     addressing.router,
     settings.public,
     settings.router,
     preferences.router,
+    notifications.me,
+    notifications.admin,
 )
 for r in ROUTERS:
     app.include_router(r, prefix="/api")

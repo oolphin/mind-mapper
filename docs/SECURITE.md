@@ -42,6 +42,7 @@ Après la mise à jour qui introduit le préfixe `__Host-`, chacun doit se recon
 - Toutes les requêtes SQL passent par l'ORM avec des paramètres liés. Aucune chaîne SQL n'est construite à partir d'une saisie.
 - L'API n'exécute aucune commande système. Le service root `mind-mapper-tls` lit dans la demande une action prise dans une liste fixe et, pour le port, un nombre ; le mot de passe d'un export de clé lui parvient dans un fichier, jamais en argument de commande.
 - Les documents importés sont lus en mémoire : archives Office bornées une fois décompressées, XML lu sans entités externes (defusedxml), nombre de lignes, colonnes et pages plafonné.
+- Notifications sortantes (Teams, webhook) : l'adresse est vérifiée à l'enregistrement puis, résolution DNS comprise, avant chaque envoi. Le serveur lui-même (127.0.0.1, ::1, localhost), le link-local (dont 169.254.169.254) et le multicast sont toujours refusés, le réseau privé seulement sur autorisation de l'administrateur. HTTPS obligatoire hors réseau local, pas d'identifiants dans l'adresse, redirections non suivies, délai de 10 secondes. Le mot de passe SMTP n'est jamais renvoyé par l'API, et le journal du service n'écrit que l'hôte d'une adresse de webhook. Ces canaux sont fermés par défaut.
 - L'interface affiche tout en texte : React échappe le contenu, aucun HTML fourni par un utilisateur n'est injecté dans la page, et la politique de sécurité du contenu (CSP) n'autorise que les scripts servis par Mind Mapper.
 
 ## Vérifications automatiques

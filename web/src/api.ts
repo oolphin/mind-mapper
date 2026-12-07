@@ -228,7 +228,83 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
   return data;
 }
 
+/** Rapport post-intervention : textes saisis et données calculées (mêmes que le PDF). */
+export interface ReportTexts {
+  summary: string | null; deviations: string | null; recommendations: string | null;
+  signed_by_client: string | null; signed_at: string | null; locked: boolean; version: number;
+}
+export interface ReportData {
+  can_edit: boolean;
+  project: { code: string; title: string; kind_label: string; status: Status; window_start: string | null; window_end: string | null; leads: string[] };
+  report: ReportTexts;
+  progress: {
+    tasks: number; done: number; percent: number; by_status: Record<Status, number>;
+    items: number; items_done: number; items_percent: number;
+    phases: { title: string; status: Status; tasks: number; done: number; blocked: number; percent: number }[];
+  };
+  deviations: {
+    blocked: string[]; late: { title: string; due_at: string }[]; keypoints: string[];
+    blocking_items: { task: string; label: string }[]; rollback: string[];
+  };
+  incidents: unknown[];
+  checklists: { task: string; items: { is_done: boolean }[] }[];
+  addressing: { plans: unknown[]; mappings: unknown[] };
+  journal: { total: number; entries: { at: string; who: string; action: string; target: string | null; detail: string | null }[] };
+}
+
+/** Modèle d'intervention de la bibliothèque. */
+export interface Template {
+  id: string; name: string; description: string | null; kind: string | null; kind_label: string | null;
+  source_code: string | null; created_at: string | null; created_by: string | null; can_manage: boolean;
+  has_schedule: boolean; tasks: number; checklist_items: number; dependencies: number; people: number; plans: number;
+  mappings: number; deliverables: number;
+}
+export interface TemplateCheck {
+  name: string; name_taken: boolean; description: string | null; tasks: number; checklist_items: number;
+  dependencies: number; people: number; plans: number; mappings: number; deliverables: number;
+}
+
+/** Envoie un fichier de modèle (ou un export d'intervention) ; check=true vérifie sans rien créer. */
+async function importTemplate(content: string, check: boolean, name?: string): Promise<TemplateCheck & Partial<Template>> {
+  const q = new URLSearchParams();
+  if (check) q.set("check", "true");
+  if (name) q.set("name", name);
+  const res = await fetch(`/api/templates/import?${q}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Accept-Language": lang() },
+    credentials: "same-origin",
+    body: content,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data;
+}
+
+/** Fuseau horaire du navigateur, pour écrire les heures du rapport comme l'utilisateur les lit. */
+const timeZone = () => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
+};
+
 export const api = {
+  report: (pid: string) => call<ReportData>("GET", `/projects/${pid}/report`),
+  saveReport: (pid: string, body: Omit<ReportTexts, "version"> & { version: number }) =>
+    call<ReportData>("PUT", `/projects/${pid}/report`, body),
+  reportPdf: (pid: string, l: Lang) => {
+    const q = new URLSearchParams({ lang: l });
+    const tz = timeZone();
+    if (tz) q.set("tz", tz);
+    return downloadFile(`/projects/${pid}/report.pdf?${q}`, "rapport.pdf");
+  },
+  templates: () => call<Template[]>("GET", "/templates"),
+  saveTemplate: (pid: string, body: { name: string; description: string | null; include_people: boolean; include_addressing: boolean }) =>
+    call<Template>("POST", `/projects/${pid}/template`, body),
+  updateTemplate: (id: string, body: { name?: string; description?: string | null }) =>
+    call<Template>("PATCH", `/templates/${id}`, body),
+  deleteTemplate: (id: string) => call<void>("DELETE", `/templates/${id}`),
+  useTemplate: (id: string, body: { code: string; title: string; window_start: string | null }) =>
+    call<ImportSummary>("POST", `/templates/${id}/use`, body),
+  exportTemplate: (id: string) => downloadFile(`/templates/${id}/export`, "modele.json"),
+  importTemplate,
   exportProject: downloadExport,
   importProject,
   analyseDocument,

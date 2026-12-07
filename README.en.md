@@ -54,6 +54,8 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🌍 **In English or in French** | Everyone picks their language in the top bar; on a first visit the application follows the browser. Messages, dates and the built-in templates all follow. What the team types stays as typed. |
 | 🌗 **Light, dark or system** | Everyone switches mode with one click in the top bar, and « system » follows the computer, so it turns dark on its own in the evening. Contrast stays readable whatever colour you pick. |
 | 🎨 **Your colours** | Name, logo, main colour, palette, fonts, density, state labels, intervention types and starting maps are all changed from the interface, with a live preview. |
+| 🧾 **The report in one click** | A neat PDF in your colours, ready to hand to the client: progress, deviations spotted on their own, checklists with who ticked what, addressing plan, log and sign-off box. In English or French. |
+| 📚 **A template library** | A successful intervention becomes a template in one click, and the next one starts from it, with due dates shifted to the new start. Teams share templates as files. |
 | 🔁 **Export, re-import** | A whole intervention fits in one versioned JSON file that you can load on another installation. |
 | 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Details in [SECURITY.md](SECURITY.md). |
 | 📦 **Up and running in minutes** | One file, three questions, and everything else happens on its own: packages, database, Python, HTTPS, administrator account. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. An offline version exists for isolated networks. |
@@ -108,6 +110,21 @@ All screenshots come from the demo data set that ships with the code. Companies,
       <b>Customisation</b><br>
       Name, logo, light and dark theme, task states, checklist templates, intervention types.
       <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/personnalisation.png"><img src="docs/captures/clair/personnalisation.png" alt="Customisation tab"></picture>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%">
+      <b>The PDF report, in your colours</b><br>
+      Progress, deviations spotted on their own, checklists with who ticked what, addressing plan and log.
+      <img src="docs/captures/clair/rapport-pdf.png" alt="First page of an intervention's PDF report">
+    </td>
+    <td width="50%">
+      <b>The template library</b><br>
+      A successful intervention becomes a template; the next one starts from it.
+      <img src="docs/captures/clair/modeles.png" alt="Templates tab">
     </td>
   </tr>
 </table>
@@ -179,9 +196,9 @@ The installer speaks French. Every option, updating, uninstalling, using a certi
 
 ## Where things stand
 
-Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install online and offline.
+Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, PDF report, template library, export and import, customisation, English and French interface, audit log, native install online and offline.
 
-What's next: monitoring, deliverables, post-intervention PDF report, OIDC sign-in, NetBox integration. The roadmap is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [mock-up](prototype/index.html), which opens in a browser without a server, already shows those screens.
+What's next: monitoring, deliverables, OIDC sign-in, NetBox integration. The roadmap is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [mock-up](prototype/index.html), which opens in a browser without a server, already shows those screens.
 
 ## Get involved
 

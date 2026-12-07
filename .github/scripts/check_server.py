@@ -277,3 +277,29 @@ with socket.socket() as s:
     assert s.connect_ex(("127.0.0.1", start_port)) != 0, "l'ancien port répond encore"
 st = switch(start_port)
 print("retour au port d'origine :", st["url"])
+
+# 7. Rapport PDF généré sur le serveur (Pango et polices installés par l'installateur),
+#    puis bibliothèque de modèles : enregistrer l'intervention et en recréer une depuis le modèle.
+import io  # noqa: E402
+
+from pypdf import PdfReader  # noqa: E402
+
+project = call(
+    "POST",
+    "/projects",
+    {"code": "CI-RAPPORT", "title": "Vérification du rapport", "kind": "reip", "with_template": True},
+    expect=201,
+)
+pid = project["id"]
+call("PUT", f"/projects/{pid}/report", {"summary": "Rapport généré par la CI, accents compris : éàç.", "version": 0})
+code, pdf = download(f"/projects/{pid}/report.pdf?tz=Europe/Paris")
+assert code == 200 and pdf.startswith(b"%PDF"), pdf[:200]
+text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+assert "Vérification du rapport" in text and "éàç" in text and "Europe/Paris" in text, text[:500]
+print(f"rapport PDF : ok ({len(pdf) // 1024} Ko, {len(PdfReader(io.BytesIO(pdf)).pages)} page(s))")
+
+tpl = call("POST", f"/projects/{pid}/template", {"name": "Modèle CI"}, expect=201)
+assert tpl["tasks"] > 0, tpl
+created = call("POST", f"/templates/{tpl['id']}/use", {"code": "CI-MODELE", "title": "Depuis le modèle"}, expect=201)
+assert created["tasks"] == tpl["tasks"], created
+print("modèle enregistré puis réutilisé :", tpl["tasks"], "tâches")

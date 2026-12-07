@@ -1,0 +1,900 @@
+"""Rapport post-intervention : collecte des données puis mise en page PDF.
+
+Le rapport se construit en deux temps. collect() rassemble tout ce qu'il faut savoir sur une
+intervention (avancement, écarts, check-lists avec qui a coché quoi, plan d'adressage, journal)
+dans un dictionnaire simple, que l'interface affiche aussi en aperçu. render_html() met ce
+dictionnaire en page aux couleurs de la Personnalisation, et render_pdf() le passe à WeasyPrint.
+
+WeasyPrint ne va jamais chercher de ressource extérieure : seules les images data: (le logo)
+sont acceptées, tout autre lien est refusé. Le texte saisi par les utilisateurs est échappé.
+"""
+
+import html
+import uuid
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from . import custom, kinds
+from .models import (
+    Asset,
+    AuditLog,
+    ChecklistItem,
+    Incident,
+    IpMapping,
+    IpStatus,
+    NodeStatus,
+    PlanNode,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    Report,
+    SubnetPlan,
+    User,
+)
+
+# Au-delà, le journal du rapport ne garde que les entrées les plus récentes.
+MAX_JOURNAL = 400
+
+# --- Textes du rapport ----------------------------------------------------------------
+
+TEXT: dict[str, dict[str, str]] = {
+    "fr": {
+        "title": "Rapport d'intervention",
+        "generated": "Rapport généré le {date}",
+        "times": "heures de {zone}",
+        "page": "Page",
+        "of": "sur",
+        "kind": "Type",
+        "status": "État",
+        "window": "Fenêtre d'intervention",
+        "rollback": "Point de non-retour",
+        "lead": "Chef(s) de projet",
+        "progress": "Avancement",
+        "tasks_done": "tâches terminées",
+        "items_done": "points de check-list cochés",
+        "by_phase": "Avancement par phase",
+        "phase": "Phase",
+        "tasks": "Tâches",
+        "done": "Terminées",
+        "blocked": "Bloquées",
+        "summary": "Synthèse",
+        "deviations": "Écarts",
+        "deviations_none": "Aucun écart relevé.",
+        "deviations_noted": "Écarts notés par l'équipe",
+        "auto_blocked": "Tâches bloquées",
+        "auto_late": "Tâches en retard sur leur échéance",
+        "auto_keypoints": "Points clés non terminés",
+        "auto_blocking_items": "Points bloquants de check-list non cochés",
+        "auto_rollback": "Équipements revenus à l'ancienne adresse",
+        "incidents": "Incidents",
+        "severity": "Gravité",
+        "description": "Description",
+        "resolution": "Résolution",
+        "opened": "Ouvert le",
+        "closed": "Clos le",
+        "open": "en cours",
+        "recommendations": "Recommandations",
+        "checklists": "Check-lists",
+        "checklists_none": "Aucune check-list sur cette intervention.",
+        "item": "Point",
+        "checked_by": "Coché par",
+        "checked_at": "Le",
+        "blocking": "bloquant",
+        "not_done": "non coché",
+        "addressing": "Plan d'adressage",
+        "addressing_none": "Aucun plan d'adressage sur cette intervention.",
+        "network": "Réseau",
+        "old_net": "Ancien réseau",
+        "new_net": "Nouveau réseau",
+        "vlan": "VLAN",
+        "gateway": "Passerelle",
+        "equipment": "Équipement",
+        "old_ip": "Ancienne IP",
+        "new_ip": "Nouvelle IP",
+        "switched": "Basculé le",
+        "journal": "Journal",
+        "journal_none": "Aucune action enregistrée.",
+        "journal_cut": "Le journal compte {total} entrées : seules les {kept} plus récentes figurent ici.",
+        "when": "Date",
+        "who": "Qui",
+        "what": "Action",
+        "signatures": "Validation",
+        "client": "Pour le client",
+        "provider": "Pour l'équipe d'intervention",
+        "signed_on": "Signé le {date}",
+        "signature": "Signature",
+        "locked": "Rapport verrouillé",
+        "nobody": "personne",
+        "unknown": "inconnu",
+        "not_recorded": "non renseigné",
+        "deleted": "élément supprimé",
+        "a_faire": "À faire",
+        "en_cours": "En cours",
+        "termine": "Terminé",
+        "bloque": "Bloqué",
+        "ip_a_faire": "À faire",
+        "ip_bascule": "Basculé",
+        "ip_valide": "Validé",
+        "ip_rollback": "Retour arrière",
+        "mineur": "Mineur",
+        "majeur": "Majeur",
+        "critique": "Critique",
+    },
+    "en": {
+        "title": "Intervention report",
+        "generated": "Report generated on {date}",
+        "times": "times in {zone}",
+        "page": "Page",
+        "of": "of",
+        "kind": "Type",
+        "status": "Status",
+        "window": "Intervention window",
+        "rollback": "Point of no return",
+        "lead": "Project lead(s)",
+        "progress": "Progress",
+        "tasks_done": "tasks done",
+        "items_done": "checklist items ticked",
+        "by_phase": "Progress by phase",
+        "phase": "Phase",
+        "tasks": "Tasks",
+        "done": "Done",
+        "blocked": "Blocked",
+        "summary": "Summary",
+        "deviations": "Deviations",
+        "deviations_none": "No deviation recorded.",
+        "deviations_noted": "Deviations noted by the team",
+        "auto_blocked": "Blocked tasks",
+        "auto_late": "Tasks past their due date",
+        "auto_keypoints": "Key points not done",
+        "auto_blocking_items": "Blocking checklist items not ticked",
+        "auto_rollback": "Equipment rolled back to its old address",
+        "incidents": "Incidents",
+        "severity": "Severity",
+        "description": "Description",
+        "resolution": "Resolution",
+        "opened": "Opened",
+        "closed": "Closed",
+        "open": "ongoing",
+        "recommendations": "Recommendations",
+        "checklists": "Checklists",
+        "checklists_none": "No checklist on this intervention.",
+        "item": "Item",
+        "checked_by": "Ticked by",
+        "checked_at": "On",
+        "blocking": "blocking",
+        "not_done": "not ticked",
+        "addressing": "Addressing plan",
+        "addressing_none": "No addressing plan on this intervention.",
+        "network": "Network",
+        "old_net": "Old network",
+        "new_net": "New network",
+        "vlan": "VLAN",
+        "gateway": "Gateway",
+        "equipment": "Equipment",
+        "old_ip": "Old IP",
+        "new_ip": "New IP",
+        "switched": "Switched on",
+        "journal": "Log",
+        "journal_none": "No action recorded.",
+        "journal_cut": "The log holds {total} entries: only the {kept} most recent appear here.",
+        "when": "Date",
+        "who": "Who",
+        "what": "Action",
+        "signatures": "Sign-off",
+        "client": "For the client",
+        "provider": "For the intervention team",
+        "signed_on": "Signed on {date}",
+        "signature": "Signature",
+        "locked": "Report locked",
+        "nobody": "nobody",
+        "unknown": "unknown",
+        "not_recorded": "not recorded",
+        "deleted": "deleted item",
+        "a_faire": "To do",
+        "en_cours": "In progress",
+        "termine": "Done",
+        "bloque": "Blocked",
+        "ip_a_faire": "To do",
+        "ip_bascule": "Switched",
+        "ip_valide": "Validated",
+        "ip_rollback": "Rolled back",
+        "mineur": "Minor",
+        "majeur": "Major",
+        "critique": "Critical",
+    },
+}
+
+# Libellés du journal : (type d'objet, action) -> (français, anglais)
+JOURNAL: dict[tuple[str, str], tuple[str, str]] = {
+    ("project", "create"): ("Intervention créée", "Intervention created"),
+    ("project", "import"): ("Intervention importée", "Intervention imported"),
+    ("project", "export"): ("Intervention exportée", "Intervention exported"),
+    ("project", "trash"): ("Intervention mise à la corbeille", "Intervention moved to the bin"),
+    ("project", "restore"): ("Intervention restaurée", "Intervention restored"),
+    ("project", "reset_layout"): ("Carte réorganisée", "Map rearranged"),
+    ("project", "report_update"): ("Rapport modifié", "Report edited"),
+    ("project", "report_pdf"): ("Rapport PDF généré", "PDF report generated"),
+    ("project", "template_save"): ("Enregistrée comme modèle", "Saved as a template"),
+    ("plan_node", "create"): ("Tâche ajoutée", "Task added"),
+    ("plan_node", "update"): ("Tâche modifiée", "Task edited"),
+    ("plan_node", "delete"): ("Tâche supprimée", "Task deleted"),
+    ("plan_node", "restore"): ("Tâche restaurée", "Task restored"),
+    ("plan_node", "purge"): ("Tâche effacée de la corbeille", "Task purged from the bin"),
+    ("plan_node", "assign"): ("Personne affectée", "Person assigned"),
+    ("plan_node", "unassign"): ("Personne retirée", "Person removed"),
+    ("plan_node", "move"): ("Tâche déplacée", "Task moved"),
+    ("plan_node", "add_dependency"): ("Dépendance ajoutée", "Dependency added"),
+    ("plan_node", "remove_dependency"): ("Dépendance retirée", "Dependency removed"),
+    ("checklist_item", "check"): ("Case cochée", "Item ticked"),
+    ("checklist_item", "uncheck"): ("Case décochée", "Item unticked"),
+    ("checklist_item", "create"): ("Point de check-list ajouté", "Checklist item added"),
+    ("checklist_item", "update"): ("Point de check-list modifié", "Checklist item edited"),
+    ("checklist_item", "delete"): ("Point de check-list supprimé", "Checklist item deleted"),
+    ("checklist_item", "template"): ("Modèle de check-list appliqué", "Checklist template applied"),
+    ("subnet_plan", "create"): ("Plan d'adressage ajouté", "Addressing plan added"),
+    ("subnet_plan", "update"): ("Plan d'adressage modifié", "Addressing plan edited"),
+    ("subnet_plan", "delete"): ("Plan d'adressage supprimé", "Addressing plan deleted"),
+    ("ip_mapping", "create"): ("Équipement ajouté au plan", "Equipment added to the plan"),
+    ("ip_mapping", "update"): ("Adresse modifiée", "Address edited"),
+    ("ip_mapping", "delete"): ("Équipement retiré du plan", "Equipment removed from the plan"),
+    ("ip_mapping", "import"): ("Import CSV du plan d'adressage", "Addressing plan CSV import"),
+}
+
+
+def tr(lang: str, key: str, **values: Any) -> str:
+    text = TEXT.get(lang, TEXT["fr"]).get(key, key)
+    return text.format(**values) if values else text
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    dt = _aware(dt)
+    return dt.isoformat() if dt else None
+
+
+def _pct(done: int, total: int) -> int:
+    return round(100 * done / total) if total else 0
+
+
+# --- Collecte ----------------------------------------------------------------------------
+
+
+async def collect(db: AsyncSession, project: Project, lang: str = "fr") -> dict[str, Any]:
+    """Tout ce que le rapport affiche, sous forme de données simples (JSON)."""
+    pid = project.id
+    now = datetime.now(UTC)
+    nodes = list(
+        (await db.execute(select(PlanNode).where(PlanNode.project_id == pid).order_by(PlanNode.position)))
+        .scalars()
+        .all()
+    )
+    children: dict[uuid.UUID | None, list[PlanNode]] = {}
+    for n in nodes:
+        children.setdefault(n.parent_id, []).append(n)
+    # Ordre de lecture de la carte : chaque phase suivie de ses tâches, en profondeur.
+    ordered: list[tuple[PlanNode, int]] = []
+
+    def walk(parent: uuid.UUID | None, depth: int) -> None:
+        for n in sorted(children.get(parent, []), key=lambda n: (n.position, n.title)):
+            ordered.append((n, depth))
+            walk(n.id, depth + 1)
+
+    walk(None, 0)
+    leaves = [n for n in nodes if n.id not in children]
+
+    plans = (await db.execute(select(SubnetPlan).where(SubnetPlan.project_id == pid))).scalars().all()
+    assets = {a.id: a for a in (await db.execute(select(Asset).where(Asset.project_id == pid))).scalars()}
+    mappings = (await db.execute(select(IpMapping).where(IpMapping.project_id == pid))).scalars().all()
+    incidents = (
+        (await db.execute(select(Incident).where(Incident.project_id == pid).order_by(Incident.opened_at)))
+        .scalars()
+        .all()
+    )
+    report = (await db.execute(select(Report).where(Report.project_id == pid))).scalar_one_or_none()
+
+    # Journal : les actions sur l'intervention et sur tout ce qui lui appartient encore.
+    items: list[ChecklistItem] = [c for n in nodes for c in n.checklist]
+    names: dict[str, str] = {str(pid): project.code}
+    names |= {str(n.id): n.title for n in nodes}
+    names |= {str(c.id): c.label for c in items}
+    names |= {str(p.id): p.label for p in plans}
+    names |= {str(m.id): assets[m.asset_id].hostname for m in mappings if m.asset_id in assets}
+    q_journal = select(AuditLog).where(AuditLog.object_id.in_(list(names))).order_by(AuditLog.at.desc())
+    journal_rows = list((await db.execute(q_journal.limit(MAX_JOURNAL))).scalars())
+    total_journal = len(journal_rows)
+    if total_journal == MAX_JOURNAL:
+        total_journal = (
+            await db.execute(select(func.count()).select_from(AuditLog).where(AuditLog.object_id.in_(list(names))))
+        ).scalar_one()
+    journal_rows.reverse()
+
+    # Personnes citées : affectées, ayant coché, auteurs du journal.
+    wanted = {a.user_id for n in nodes for a in n.assignees}
+    wanted |= {c.done_by for c in items if c.done_by}
+    wanted |= {r.user_id for r in journal_rows if r.user_id}
+    wanted |= {m.switched_by for m in mappings if m.switched_by}
+    leads_q = select(ProjectMember.user_id).where(
+        ProjectMember.project_id == pid, ProjectMember.role == ProjectRole.chef_projet
+    )
+    lead_ids = list((await db.execute(leads_q)).scalars())
+    wanted |= set(lead_ids)
+    people: dict[uuid.UUID, str] = {}
+    if wanted:
+        for u in (await db.execute(select(User).where(User.id.in_(wanted)))).scalars():
+            people[u.id] = u.display_name
+
+    def who(uid: uuid.UUID | None) -> str | None:
+        return people.get(uid) if uid else None
+
+    # Avancement
+    status_count = {s.value: 0 for s in NodeStatus}
+    for n in leaves:
+        status_count[n.status.value] += 1
+    items_done = sum(1 for c in items if c.is_done)
+    phases = []
+    # Une carte posée sous une seule racine (le site, la société) : les phases sont au niveau du dessous.
+    tops = children.get(None, [])
+    while len(tops) == 1 and len(children.get(tops[0].id, [])) >= 2:
+        tops = children[tops[0].id]
+    for top in sorted(tops, key=lambda n: (n.position, n.title)):
+        sub: list[PlanNode] = []
+        stack = [top]
+        while stack:
+            cur = stack.pop()
+            kids = children.get(cur.id, [])
+            if kids:
+                stack.extend(kids)
+            else:
+                sub.append(cur)
+        done = sum(1 for n in sub if n.status == NodeStatus.termine)
+        phases.append(
+            {
+                "title": top.title,
+                "status": top.status.value,
+                "tasks": len(sub),
+                "done": done,
+                "blocked": sum(1 for n in sub if n.status == NodeStatus.bloque),
+                "percent": _pct(done, len(sub)),
+            }
+        )
+
+    # Écarts relevés automatiquement
+    late = [
+        n
+        for n in nodes
+        if n.due_at is not None and n.status != NodeStatus.termine and _aware(n.due_at) < now  # type: ignore[operator]
+    ]
+    auto = {
+        "blocked": [n.title for n, _ in ordered if n.status == NodeStatus.bloque],
+        "late": [{"title": n.title, "due_at": _iso(n.due_at)} for n in late],
+        "keypoints": [n.title for n, _ in ordered if n.is_key_point and n.status != NodeStatus.termine],
+        "blocking_items": [
+            {"task": n.title, "label": c.label}
+            for n, _ in ordered
+            for c in n.checklist
+            if c.is_blocking and not c.is_done
+        ],
+        "rollback": [
+            assets[m.asset_id].hostname for m in mappings if m.status == IpStatus.rollback and m.asset_id in assets
+        ],
+    }
+
+    plan_label = {p.id: p.label for p in plans}
+    kind_label = project.kind
+    for k in (await custom.load(db, "kinds")).items:
+        if k.key == project.kind:
+            kind_label = k.label_for(lang)
+
+    def journal_entry(r: AuditLog) -> dict[str, Any]:
+        fr, en = JOURNAL.get((r.object_type, r.action), (f"{r.object_type} · {r.action}", ""))
+        label = (en or fr) if lang == "en" else fr
+        target = names.get(r.object_id or "")
+        if target is None and isinstance(r.before, dict):
+            target = r.before.get("title") or r.before.get("label")
+        detail = None
+        after = r.after if isinstance(r.after, dict) else {}
+        if r.object_type == "plan_node" and "status" in after:
+            detail = tr(lang, str(after["status"]))
+        elif r.object_type == "plan_node" and r.action == "assign":
+            detail = after.get("name")
+        return {
+            "at": _iso(r.at),
+            "who": who(r.user_id) or tr(lang, "unknown"),
+            "action": label,
+            "target": target if r.object_type != "project" else None,
+            "detail": detail,
+        }
+
+    return {
+        "lang": lang,
+        "generated_at": now.isoformat(),
+        "project": {
+            "code": project.code,
+            "title": project.title,
+            "kind": project.kind,
+            "kind_label": kind_label,
+            "status": project.status.value,
+            "window_start": _iso(project.window_start),
+            "window_end": _iso(project.window_end),
+            "rollback_deadline": _iso(project.rollback_deadline),
+            "leads": sorted(people[u] for u in lead_ids if u in people),
+        },
+        "report": {
+            "summary": report.summary if report else None,
+            "deviations": report.deviations if report else None,
+            "recommendations": report.recommendations if report else None,
+            "signed_by_client": report.signed_by_client if report else None,
+            "signed_at": _iso(report.signed_at) if report else None,
+            "locked": bool(report and report.locked),
+            "version": report.version if report else 0,
+        },
+        "progress": {
+            "tasks": len(leaves),
+            "done": status_count["termine"],
+            "percent": _pct(status_count["termine"], len(leaves)),
+            "by_status": status_count,
+            "items": len(items),
+            "items_done": items_done,
+            "items_percent": _pct(items_done, len(items)),
+            "phases": phases,
+        },
+        "deviations": auto,
+        "incidents": [
+            {
+                "severity": i.severity.value,
+                "description": i.description,
+                "resolution": i.resolution,
+                "opened_at": _iso(i.opened_at),
+                "closed_at": _iso(i.closed_at),
+                "task": next((n.title for n in nodes if n.id == i.node_id), None),
+            }
+            for i in incidents
+        ],
+        "checklists": [
+            {
+                "task": n.title,
+                "depth": depth,
+                "status": n.status.value,
+                "assignees": [people[a.user_id] for a in n.assignees if a.user_id in people],
+                "items": [
+                    {
+                        "label": c.label,
+                        "is_done": c.is_done,
+                        "is_blocking": c.is_blocking,
+                        "done_by": who(c.done_by),
+                        "done_at": _iso(c.done_at),
+                    }
+                    for c in sorted(n.checklist, key=lambda c: c.position)
+                ],
+            }
+            for n, depth in ordered
+            if n.checklist
+        ],
+        "addressing": {
+            "plans": [
+                {
+                    "label": p.label,
+                    "old_cidr": str(p.old_cidr) if p.old_cidr else None,
+                    "new_cidr": str(p.new_cidr),
+                    "old_vlan": p.old_vlan,
+                    "new_vlan": p.new_vlan,
+                    "new_gateway": str(p.new_gateway) if p.new_gateway else None,
+                }
+                for p in plans
+            ],
+            "mappings": sorted(
+                (
+                    {
+                        "hostname": assets[m.asset_id].hostname,
+                        "kind": assets[m.asset_id].kind.value,
+                        "plan": plan_label.get(m.subnet_plan_id, ""),
+                        "old_ip": str(m.old_ip) if m.old_ip else None,
+                        "new_ip": str(m.new_ip),
+                        "status": m.status.value,
+                        "switched_at": _iso(m.switched_at),
+                        "switched_by": who(m.switched_by),
+                    }
+                    for m in mappings
+                    if m.asset_id in assets
+                ),
+                key=lambda m: (m["plan"], m["hostname"].lower()),
+            ),
+        },
+        "journal": {"total": total_journal, "entries": [journal_entry(r) for r in journal_rows]},
+    }
+
+
+# --- Mise en page ------------------------------------------------------------------------
+
+CSS = """
+@page {
+  size: A4;
+  margin: 22mm 16mm 20mm 16mm;
+  @top-left { content: element(head); }
+  @bottom-left { content: "{footer}"; font-size: 7.5pt; color: #6b7280; }
+  @bottom-right { content: "{page} " counter(page) " {of} " counter(pages); font-size: 7.5pt; color: #6b7280; }
+}
+@page :first { @top-left { content: none; } }
+* { box-sizing: border-box; }
+html { font-family: "Inter", "DejaVu Sans", "Liberation Sans", Arial, sans-serif; font-size: 9pt; color: #1f2933;
+  line-height: 1.45; }
+h1, h2, h3 { font-weight: 700; color: #111827; margin: 0; }
+h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.5pt solid var(--accent);
+  break-after: avoid; }
+h3 { font-size: 10pt; margin: 10pt 0 4pt; break-after: avoid; }
+p { margin: 0 0 5pt; }
+.runhead { position: running(head); font-size: 7.5pt; color: #6b7280; display: flex; justify-content: space-between;
+  border-bottom: 0.5pt solid #d1d5db; padding-bottom: 3pt; width: 100%; }
+.runhead span:last-child { float: right; }
+.cover { background: var(--accent); color: var(--on-accent); border-radius: 8pt; padding: 16pt 18pt;
+  margin-bottom: 14pt; }
+.cover .brand { display: flex; align-items: center; gap: 8pt; font-size: 9pt; opacity: .9; margin-bottom: 14pt; }
+.cover .brand img { height: 22pt; max-width: 120pt; object-fit: contain; background: #fff; border-radius: 4pt;
+  padding: 2pt; }
+.cover .kicker { font-size: 8pt; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+.cover h1 { color: var(--on-accent); font-size: 20pt; line-height: 1.2; margin: 2pt 0 4pt; }
+.cover .code { font-size: 10pt; opacity: .9; }
+.facts { display: flex; flex-wrap: wrap; gap: 6pt; margin-bottom: 8pt; }
+.fact { flex: 1 1 30%; border: 0.75pt solid #e5e7eb; border-radius: 6pt; padding: 5pt 7pt; }
+.fact b { display: block; font-size: 7pt; text-transform: uppercase; letter-spacing: .06em; color: #6b7280;
+  font-weight: 600; }
+.kpis { display: flex; gap: 8pt; margin: 6pt 0 10pt; }
+.kpi { flex: 1; border-radius: 6pt; padding: 8pt 10pt; background: var(--soft); }
+.kpi .big { font-size: 20pt; font-weight: 700; color: var(--accent-ink); line-height: 1.1; }
+.kpi .small { font-size: 8pt; color: #4b5563; }
+.bar { height: 5pt; background: #e5e7eb; border-radius: 3pt; overflow: hidden; margin-top: 4pt; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.legend { display: flex; gap: 10pt; font-size: 8pt; color: #4b5563; margin-bottom: 6pt; }
+.dot { display: inline-block; width: 7pt; height: 7pt; border-radius: 50%; margin-right: 3pt; vertical-align: -0.5pt; }
+table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 8.3pt; }
+thead { display: table-header-group; }
+th { text-align: left; font-weight: 600; font-size: 7.3pt; text-transform: uppercase; letter-spacing: .04em;
+  color: #4b5563; border-bottom: 1pt solid #9ca3af; padding: 3pt 4pt; }
+td { border-bottom: 0.5pt solid #e5e7eb; padding: 3pt 4pt; vertical-align: top; }
+tr { break-inside: avoid; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.mono { font-family: "DejaVu Sans Mono", "Liberation Mono", monospace; font-size: 8pt; }
+.pill { display: inline-block; border-radius: 8pt; padding: 0 5pt; font-size: 7.3pt; font-weight: 600; color: #fff;
+  white-space: nowrap; }
+.muted { color: #6b7280; }
+.note { font-size: 8pt; color: #6b7280; }
+.text { white-space: pre-wrap; }
+.box { border-left: 2.5pt solid var(--accent); background: var(--soft); padding: 6pt 9pt; border-radius: 0 6pt 6pt 0;
+  margin: 4pt 0 8pt; }
+ul.flat { margin: 2pt 0 6pt; padding-left: 12pt; }
+ul.flat li { margin-bottom: 1.5pt; }
+.task { break-inside: avoid; margin-bottom: 6pt; }
+.task h3 { display: flex; justify-content: space-between; }
+.task .who { font-weight: 400; color: #6b7280; font-size: 8pt; }
+.check { font-family: "DejaVu Sans", sans-serif; width: 12pt; }
+.ok { color: #0b7a55; }
+.ko { color: #9ca3af; }
+.warn { color: #b45309; font-weight: 600; font-size: 7.3pt; }
+.sign { display: flex; gap: 12pt; margin-top: 8pt; break-inside: avoid; }
+.sign > div { flex: 1; border: 0.75pt solid #d1d5db; border-radius: 6pt; padding: 7pt 9pt; min-height: 70pt; }
+.sign b { display: block; margin-bottom: 4pt; }
+.locked { display: inline-block; border: 1pt solid var(--accent); color: var(--accent-ink); border-radius: 4pt;
+  padding: 1pt 6pt; font-size: 7.5pt; font-weight: 600; }
+"""
+
+
+def _hex(color: str) -> tuple[int, int, int]:
+    c = color.lstrip("#")
+    return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+
+
+def _lum(color: str) -> float:
+    def ch(v: int) -> float:
+        s = v / 255
+        return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = _hex(color)
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def _mix(color: str, other: str, ratio: float) -> str:
+    a, b = _hex(color), _hex(other)
+    return "#" + "".join(f"{round(x * (1 - ratio) + y * ratio):02x}" for x, y in zip(a, b, strict=True))
+
+
+def _ink(color: str) -> str:
+    """Couleur d'accent assombrie jusqu'à être lisible sur fond blanc (contraste 4,5:1)."""
+    ink = color
+    for _ in range(20):
+        if (1.05) / (_lum(ink) + 0.05) >= 4.5:
+            return ink
+        ink = _mix(ink, "#000000", 0.12)
+    return ink
+
+
+def zone(name: str | None) -> ZoneInfo | None:
+    """Fuseau horaire demandé par le navigateur (Europe/Paris...), ou None s'il est inconnu."""
+    if not name or len(name) > 64:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+_TZ: ContextVar[ZoneInfo | None] = ContextVar("report_tz", default=None)
+
+
+def _date(value: str | None, lang: str, with_time: bool = True) -> str:
+    if not value:
+        return ""
+    dt = datetime.fromisoformat(value)
+    tz = _TZ.get()
+    if tz is not None and dt.tzinfo is not None:
+        dt = dt.astimezone(tz)
+    if lang == "en":
+        return dt.strftime("%d/%m/%Y %H:%M" if with_time else "%d/%m/%Y")
+    return dt.strftime("%d/%m/%Y à %H:%M" if with_time else "%d/%m/%Y")
+
+
+def render_html(
+    data: dict[str, Any],
+    *,
+    app_name: str,
+    accent: str,
+    logo: str | None,
+    statuses: dict[str, dict[str, str]],
+    tz: ZoneInfo | None = None,
+) -> str:
+    """Page HTML du rapport, prête pour WeasyPrint. Tout texte variable est échappé.
+
+    Les heures sont écrites dans le fuseau tz (celui du navigateur), sinon en UTC.
+    """
+    token = _TZ.set(tz or ZoneInfo("UTC"))
+    try:
+        return _render(data, app_name=app_name, accent=accent, logo=logo, statuses=statuses)
+    finally:
+        _TZ.reset(token)
+
+
+def _render(
+    data: dict[str, Any], *, app_name: str, accent: str, logo: str | None, statuses: dict[str, dict[str, str]]
+) -> str:
+    lang = data["lang"]
+    e = html.escape
+    T = lambda key, **kw: e(tr(lang, key, **kw))  # noqa: E731
+    p = data["project"]
+    rep = data["report"]
+    prog = data["progress"]
+    on_accent = "#ffffff" if _lum(accent) < 0.4 else "#111827"
+
+    def status_pill(s: str) -> str:
+        st = statuses.get(s, {})
+        color = st.get("color", "#6b7280")
+        label = st.get("label", tr(lang, s))
+        fg = "#ffffff" if _lum(color) < 0.4 else "#111827"
+        return f'<span class="pill" style="background:{e(color)};color:{fg}">{e(label)}</span>'
+
+    def text_block(value: str | None) -> str:
+        return f'<div class="box text">{e(value)}</div>' if value and value.strip() else ""
+
+    def window() -> str:
+        a, b = p["window_start"], p["window_end"]
+        if a and b:
+            return f"{_date(a, lang)} → {_date(b, lang)}"
+        return _date(a or b, lang) or "—"
+
+    out: list[str] = []
+    w = out.append
+    footer = f"{app_name} · {p['code']} · {tr(lang, 'title')}"
+    css = (
+        CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
+        .replace("{page}", tr(lang, "page"))
+        .replace("{of}", tr(lang, "of"))
+    )
+    w(f'<!DOCTYPE html><html lang="{e(lang)}"><head><meta charset="utf-8"><title>{e(footer)}</title>')
+    w(
+        f"<style>:root{{--accent:{accent};--on-accent:{on_accent};--accent-ink:{_ink(accent)};"
+        f"--soft:{_mix(accent, '#ffffff', 0.92)}}}{css}</style></head><body>"
+    )
+    w(f'<div class="runhead"><span>{e(app_name)} · {e(p["code"])} · {e(p["title"])}</span></div>')
+
+    # Couverture
+    logo_html = f'<img src="{e(logo)}" alt="">' if logo else ""
+    w('<div class="cover">')
+    w(f'<div class="brand">{logo_html}<span>{e(app_name)}</span></div>')
+    w(f'<div class="kicker">{T("title")}</div><h1>{e(p["title"])}</h1>')
+    w(f'<div class="code">{e(p["code"])} · {e(p["kind_label"])}</div></div>')
+    if rep["locked"]:
+        w(f'<p><span class="locked">{T("locked")}</span></p>')
+    w('<div class="facts">')
+    w(f'<div class="fact"><b>{T("status")}</b>{status_pill(p["status"])}</div>')
+    w(f'<div class="fact"><b>{T("window")}</b>{e(window())}</div>')
+    w(f'<div class="fact"><b>{T("rollback")}</b>{e(_date(p["rollback_deadline"], lang) or "—")}</div>')
+    w(f'<div class="fact"><b>{T("lead")}</b>{e(", ".join(p["leads"]) or "—")}</div>')
+    w("</div>")
+    zone_name = str(_TZ.get() or "UTC")
+    w(f'<p class="note">{T("generated", date=_date(data["generated_at"], lang))} ({T("times", zone=zone_name)})</p>')
+
+    # Avancement
+    w(f"<h2>{T('progress')}</h2>")
+    w('<div class="kpis">')
+    w(
+        f'<div class="kpi"><div class="big">{prog["percent"]} %</div><div class="small">{prog["done"]} / '
+        f'{prog["tasks"]} {T("tasks_done")}</div><div class="bar"><i style="width:{prog["percent"]}%"></i></div></div>'
+    )
+    w(
+        f'<div class="kpi"><div class="big">{prog["items_percent"]} %</div><div class="small">{prog["items_done"]} / '
+        f"{prog['items']} {T('items_done')}</div>"
+        f'<div class="bar"><i style="width:{prog["items_percent"]}%"></i></div></div>'
+    )
+    w("</div>")
+    w('<div class="legend">')
+    for s, count in prog["by_status"].items():
+        color = statuses.get(s, {}).get("color", "#6b7280")
+        label = statuses.get(s, {}).get("label", tr(lang, s))
+        w(f'<span><span class="dot" style="background:{e(color)}"></span>{e(label)} : {count}</span>')
+    w("</div>")
+    if prog["phases"]:
+        w(f"<h3>{T('by_phase')}</h3><table><thead><tr>")
+        w(f'<th>{T("phase")}</th><th>{T("status")}</th><th class="num">{T("tasks")}</th>')
+        w(f'<th class="num">{T("done")}</th><th class="num">{T("blocked")}</th><th style="width:28%"></th>')
+        w("</tr></thead><tbody>")
+        for ph in prog["phases"]:
+            w(
+                f"<tr><td>{e(ph['title'])}</td><td>{status_pill(ph['status'])}</td>"
+                f'<td class="num">{ph["tasks"]}</td><td class="num">{ph["done"]}</td>'
+                f'<td class="num">{ph["blocked"]}</td>'
+                f'<td><div class="bar"><i style="width:{ph["percent"]}%"></i></div></td></tr>'
+            )
+        w("</tbody></table>")
+
+    if rep["summary"]:
+        w(f"<h2>{T('summary')}</h2>{text_block(rep['summary'])}")
+
+    # Écarts
+    dev = data["deviations"]
+    w(f"<h2>{T('deviations')}</h2>")
+    any_dev = False
+    if rep["deviations"] and rep["deviations"].strip():
+        any_dev = True
+        w(f"<h3>{T('deviations_noted')}</h3>{text_block(rep['deviations'])}")
+
+    def simple_list(key: str, values: list[str]) -> None:
+        nonlocal any_dev
+        if values:
+            any_dev = True
+            w(f"<h3>{T(key)}</h3><ul class='flat'>" + "".join(f"<li>{e(v)}</li>" for v in values) + "</ul>")
+
+    simple_list("auto_blocked", dev["blocked"])
+    simple_list("auto_late", [f"{d['title']} ({_date(d['due_at'], lang)})" for d in dev["late"]])
+    simple_list("auto_keypoints", dev["keypoints"])
+    simple_list("auto_blocking_items", [f"{d['task']} : {d['label']}" for d in dev["blocking_items"]])
+    simple_list("auto_rollback", dev["rollback"])
+    if data["incidents"]:
+        any_dev = True
+        w(f"<h3>{T('incidents')}</h3><table><thead><tr><th>{T('severity')}</th><th>{T('description')}</th>")
+        w(f"<th>{T('resolution')}</th><th>{T('opened')}</th><th>{T('closed')}</th></tr></thead><tbody>")
+        for i in data["incidents"]:
+            task = f'<div class="note">{e(i["task"])}</div>' if i["task"] else ""
+            w(
+                f"<tr><td>{T(i['severity'])}</td><td class='text'>{e(i['description'])}{task}</td>"
+                f"<td class='text'>{e(i['resolution'] or '')}</td><td>{e(_date(i['opened_at'], lang))}</td>"
+                f"<td>{e(_date(i['closed_at'], lang) or tr(lang, 'open'))}</td></tr>"
+            )
+        w("</tbody></table>")
+    if not any_dev:
+        w(f"<p class='muted'>{T('deviations_none')}</p>")
+
+    if rep["recommendations"]:
+        w(f"<h2>{T('recommendations')}</h2>{text_block(rep['recommendations'])}")
+
+    # Check-lists
+    w(f"<h2>{T('checklists')}</h2>")
+    if not data["checklists"]:
+        w(f"<p class='muted'>{T('checklists_none')}</p>")
+    for task in data["checklists"]:
+        people = f'<span class="who">{e(", ".join(task["assignees"]))}</span>' if task["assignees"] else ""
+        w(f'<div class="task"><h3><span>{e(task["task"])} {status_pill(task["status"])}</span>{people}</h3>')
+        w(f"<table><thead><tr><th></th><th>{T('item')}</th><th>{T('checked_by')}</th>")
+        w(f"<th>{T('checked_at')}</th></tr></thead><tbody>")
+        for it in task["items"]:
+            mark = '<span class="ok">✔</span>' if it["is_done"] else '<span class="ko">○</span>'
+            blocking = f' <span class="warn">{T("blocking")}</span>' if it["is_blocking"] else ""
+            by = e(it["done_by"] or tr(lang, "not_recorded" if it["is_done"] else "not_done"))
+            w(
+                f'<tr><td class="check">{mark}</td><td>{e(it["label"])}{blocking}</td>'
+                f'<td class="{"" if it["is_done"] else "muted"}">{by}</td>'
+                f"<td>{e(_date(it['done_at'], lang))}</td></tr>"
+            )
+        w("</tbody></table></div>")
+
+    # Plan d'adressage
+    adr = data["addressing"]
+    w(f"<h2>{T('addressing')}</h2>")
+    if not adr["plans"] and not adr["mappings"]:
+        w(f"<p class='muted'>{T('addressing_none')}</p>")
+    if adr["plans"]:
+        w(f"<table><thead><tr><th>{T('network')}</th><th>{T('old_net')}</th><th>{T('new_net')}</th>")
+        w(f"<th>{T('vlan')}</th><th>{T('gateway')}</th></tr></thead><tbody>")
+        for pl in adr["plans"]:
+            vlan = " → ".join(str(v) for v in (pl["old_vlan"], pl["new_vlan"]) if v) or ""
+            w(
+                f"<tr><td>{e(pl['label'])}</td><td class='mono'>{e(pl['old_cidr'] or '—')}</td>"
+                f"<td class='mono'>{e(pl['new_cidr'])}</td><td class='mono'>{e(vlan)}</td>"
+                f"<td class='mono'>{e(pl['new_gateway'] or '')}</td></tr>"
+            )
+        w("</tbody></table>")
+    if adr["mappings"]:
+        w(f"<table><thead><tr><th>{T('equipment')}</th><th>{T('network')}</th><th>{T('old_ip')}</th>")
+        w(f"<th>{T('new_ip')}</th><th>{T('status')}</th><th>{T('switched')}</th></tr></thead><tbody>")
+        for m in adr["mappings"]:
+            by = f'<div class="note">{e(m["switched_by"])}</div>' if m["switched_by"] else ""
+            w(
+                f"<tr><td>{e(m['hostname'])}</td><td>{e(m['plan'])}</td><td class='mono'>{e(m['old_ip'] or '—')}</td>"
+                f"<td class='mono'>{e(m['new_ip'])}</td><td>{T('ip_' + m['status'])}</td>"
+                f"<td>{e(_date(m['switched_at'], lang))}{by}</td></tr>"
+            )
+        w("</tbody></table>")
+
+    # Journal
+    j = data["journal"]
+    w(f"<h2>{T('journal')}</h2>")
+    if not j["entries"]:
+        w(f"<p class='muted'>{T('journal_none')}</p>")
+    else:
+        if j["total"] > len(j["entries"]):
+            w(f"<p class='note'>{T('journal_cut', total=j['total'], kept=len(j['entries']))}</p>")
+        w(f"<table><thead><tr><th style='width:22%'>{T('when')}</th><th style='width:20%'>{T('who')}</th>")
+        w(f"<th>{T('what')}</th></tr></thead><tbody>")
+        for entry in j["entries"]:
+            what = e(entry["action"])
+            if entry["target"]:
+                what += f" · <b>{e(entry['target'])}</b>"
+            if entry["detail"]:
+                what += f" <span class='muted'>({e(entry['detail'])})</span>"
+            w(f"<tr><td>{e(_date(entry['at'], lang))}</td><td>{e(entry['who'])}</td><td>{what}</td></tr>")
+        w("</tbody></table>")
+
+    # Validation
+    w(f"<h2>{T('signatures')}</h2><div class='sign'>")
+    signed = rep["signed_by_client"] or ""
+    when = T("signed_on", date=_date(rep["signed_at"], lang)) if rep["signed_at"] else ""
+    w(f"<div><b>{T('client')}</b>{e(signed)}<div class='note'>{when}</div></div>")
+    w(f"<div><b>{T('provider')}</b>{e(', '.join(p['leads']))}</div>")
+    w("</div></body></html>")
+    return "".join(out)
+
+
+def _only_data_urls(url: str, timeout: int = 10, ssl_context=None):
+    """Seules les images intégrées (data:) sont chargées ; aucun accès réseau ni fichier."""
+    if not url.startswith("data:"):
+        raise ValueError("ressource extérieure refusée")
+    from weasyprint.urls import default_url_fetcher
+
+    return default_url_fetcher(url, timeout=timeout, ssl_context=ssl_context)
+
+
+def render_pdf(page: str) -> bytes:
+    """Transforme la page HTML en PDF. Appel bloquant : à lancer hors de la boucle asyncio."""
+    from weasyprint import HTML
+
+    return HTML(string=page, url_fetcher=_only_data_urls).write_pdf()
+
+
+async def settings_for_pdf(db: AsyncSession, lang: str) -> dict[str, Any]:
+    """Nom, logo, couleur et libellés d'états définis dans la Personnalisation."""
+    branding = await custom.load(db, "branding")
+    theme = await custom.load(db, "theme")
+    statuses = await custom.load(db, "statuses")
+    styles = {}
+    for key in ("a_faire", "en_cours", "termine", "bloque"):
+        st = getattr(statuses, key)
+        label = (st.label_en or kinds.en(st.label)) if lang == "en" else st.label
+        styles[key] = {"label": label, "color": st.color}
+    return {"app_name": branding.app_name, "accent": theme.accent, "logo": branding.logo, "statuses": styles}

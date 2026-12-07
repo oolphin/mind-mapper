@@ -521,13 +521,16 @@ esac
 
 # Paquets système nécessaires. Pour le fichier hors ligne, on prend les deux proxys
 # quand la distribution les propose, pour laisser le choix à l'installation.
+# Pango, HarfBuzz et les polices DejaVu servent au rapport PDF (WeasyPrint).
 package_list() {  # package_list "proxy(s)"
   if [[ $FAMILY == debian ]]; then
-    echo "python3 python3-venv postgresql $1 rsync openssl curl ca-certificates iproute2 tar gzip"
+    echo "python3 python3-venv postgresql $1 rsync openssl curl ca-certificates iproute2 tar gzip" \
+      "libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core"
   else
     local py=python3
     [[ $FAMILY == rhel && $RHEL_MAJOR == 9 ]] && py=python3.12
-    echo "$py postgresql-server postgresql $1 rsync openssl iproute tar gzip policycoreutils-python-utils"
+    echo "$py postgresql-server postgresql $1 rsync openssl iproute tar gzip policycoreutils-python-utils" \
+      "pango harfbuzz dejavu-sans-fonts dejavu-sans-mono-fonts"
   fi
 }
 if [[ $LIST_PACKAGES == 1 ]]; then
@@ -980,6 +983,8 @@ User=mindmapper
 Group=mindmapper
 WorkingDirectory=/opt/mind-mapper/api
 EnvironmentFile=/etc/mind-mapper/api.env
+# Cache des polices (fontconfig) pour le rapport PDF, dans le seul dossier où le service peut écrire
+Environment=XDG_CACHE_HOME=/var/lib/mind-mapper/cache
 ExecStartPre=/opt/mind-mapper/venv/bin/alembic upgrade head
 # Écoute uniquement en local : seul le reverse proxy est exposé.
 ExecStart=/opt/mind-mapper/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${MM_API_PORT} --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1

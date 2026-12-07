@@ -18,9 +18,11 @@ import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
 import { Mfa } from "./views/Mfa";
 import { Server } from "./views/Server";
+import { Report } from "./views/Report";
+import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
+type Tab = "carte" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
@@ -83,7 +85,7 @@ export function App() {
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
   );
-  const needsProject = tab === "carte" || tab === "reip" || tab === "membres";
+  const needsProject = tab === "carte" || tab === "reip" || tab === "rapport" || tab === "membres";
 
   return (
     <div className="app">
@@ -130,8 +132,10 @@ export function App() {
         <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("carte", "Mind map")}
           {tabBtn("reip", "Plan d'adressage")}
+          {tabBtn("rapport", "Rapport")}
           {tabBtn("membres", "Membres")}
           {tabBtn("nouveau", "Nouvelle intervention")}
+          {tabBtn("modeles", "Modèles")}
           {tabBtn("corbeille", "Corbeille")}
           {me.data.is_admin && tabBtn("comptes", "Comptes")}
           {me.data.is_admin && tabBtn("perso", "Personnalisation")}
@@ -143,22 +147,26 @@ export function App() {
           <div className="stackv">
             <p>{t("Vous n'êtes membre d'aucune intervention. Créez-en une, ou demandez à un chef de projet de vous ajouter.")}</p>
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <TemplateLibrary compact onCreated={imported} />
             <FromDocument onImported={imported} />
             <ImportProject onImported={imported} />
           </div>
         )}
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "rapport" && <Report projectId={project.id} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => projectDeleted(project)} />
         )}
         {tab === "nouveau" && (
           <div className="stackv">
             <NewProject onCreated={(p) => { setCurrent(p); setTab("membres"); }} />
+            <TemplateLibrary compact onCreated={imported} />
             <FromDocument onImported={imported} />
             <ImportProject onImported={imported} />
           </div>
         )}
+        {tab === "modeles" && <Templates project={project} onCreated={imported} />}
         {tab === "corbeille" && <Trash onRestored={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}

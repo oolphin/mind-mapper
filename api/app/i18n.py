@@ -153,6 +153,30 @@ MESSAGES: dict[str, str] = {
     "fichier trop volumineux (20 Mo au maximum)": "file too large (20 MB at most)",
     "fichier vide": "empty file",
     "le fichier n'est pas un JSON lisible": "the file is not readable JSON",
+    # Rapport et bibliothèque de modèles
+    "Le rapport a été modifié entre-temps : rechargez-le avant d'enregistrer": (
+        "The report was changed in the meantime: reload it before saving"
+    ),
+    "Rapport verrouillé : déverrouillez-le pour le modifier": "Report locked: unlock it to edit it",
+    "Le moteur PDF n'est pas disponible sur ce serveur : relancez l'installateur pour le mettre en place": (
+        "The PDF engine is not available on this server: run the installer again to set it up"
+    ),
+    "Modèle introuvable": "Template not found",
+    "Un modèle porte déjà ce nom": "A template with this name already exists",
+    "Seuls l'auteur du modèle et les administrateurs peuvent le modifier": (
+        "Only the template's author and administrators can edit it"
+    ),
+    "Seuls l'auteur du modèle et les administrateurs peuvent le supprimer": (
+        "Only the template's author and administrators can delete it"
+    ),
+    "ce fichier n'est ni un modèle ni un export d'intervention Mind Mapper": (
+        "this file is neither a Mind Mapper template nor an intervention export"
+    ),
+    "modèle au format {v}, plus récent que cette installation (format {cur}) : mettez Mind Mapper à jour avant d'importer": (
+        "template in format {v}, newer than this installation (format {cur}): update Mind Mapper before importing"
+    ),
+    "contenu du modèle manquant": "template content missing",
+    "contenu du modèle illisible": "unreadable template content",
     "ce fichier n'est pas un export de projet Mind Mapper": "this file is not a Mind Mapper project export",
     "version du fichier illisible": "unreadable file version",
     "fichier au format {v}, plus récent que cette installation (format {cur}) : mettez Mind Mapper à jour avant d'importer": (

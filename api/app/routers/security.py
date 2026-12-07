@@ -36,6 +36,11 @@ EVENTS = (
     "tls_key_export_request",
     "tls_key_exported",
     "https_port",
+    "radius_config",
+    "radius_test",
+    "radius_challenge",
+    "radius_unreachable",
+    "radius_role",
 )
 
 

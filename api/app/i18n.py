@@ -33,6 +33,34 @@ MESSAGES: dict[str, str] = {
     "Projet introuvable": "Project not found",
     "Action non autorisée pour ce rôle": "This role is not allowed to do that",
     "Identifiants invalides": "Invalid credentials",
+    # Comptes du domaine (RADIUS)
+    "Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.": (
+        "The domain authentication server is not answering. Local accounts still work."
+    ),
+    "Le serveur du domaine demande un second facteur : cette vérification n'est pas possible ici": (
+        "The domain server asks for a second factor: this check cannot be done here"
+    ),
+    "Le mot de passe d'un compte du domaine se change dans l'annuaire, pas ici": (
+        "A domain account's password is changed in the directory, not here"
+    ),
+    "Clé de chiffrement des secrets absente : relancez l'installation pour la créer": (
+        "The key that encrypts secrets is missing: run the installer again to create it"
+    ),
+    "Pour activer RADIUS, indiquez au moins un serveur avec son secret partagé": (
+        "To turn RADIUS on, enter at least one server with its shared secret"
+    ),
+    "Indiquez le nom NetBIOS du domaine (CORP par exemple)": "Enter the domain NetBIOS name (CORP for example)",
+    "Indiquez le secret partagé de ce serveur": "Enter this server's shared secret",
+    "Aucun serveur RADIUS enregistré : renseignez un serveur à tester": "No RADIUS server saved: enter a server to test",
+    "aucun serveur configuré": "no server configured",
+    "injoignable": "unreachable",
+    "réponse non authentifiée (secret partagé incorrect ?)": "unauthenticated answer (wrong shared secret?)",
+    "réponse sans Message-Authenticator": "answer without Message-Authenticator",
+    "échange EAP interrompu": "EAP exchange interrupted",
+    "échange EAP trop long": "EAP exchange too long",
+    "le serveur n'a pas prouvé qu'il connaît le mot de passe (MS-CHAP2-Success)": (
+        "the server did not prove it knows the password (MS-CHAP2-Success)"
+    ),
     "Mot de passe incorrect": "Incorrect password",
     "Mot de passe ou code TOTP incorrect": "Incorrect password or TOTP code",
     "Mot de passe actuel incorrect": "Current password is incorrect",

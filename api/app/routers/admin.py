@@ -56,13 +56,15 @@ async def create_user(
     email = body.email.lower()
     if (await db.execute(select(User.id).where(User.email == email))).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Un compte existe déjà avec cette adresse")
-    temp = temporary_password()
+    radius = body.auth_source == "radius"
+    temp = "" if radius else temporary_password()
     user = User(
         email=email,
         display_name=body.display_name,
         is_admin=body.is_admin,
-        password_hash=hash_password(temp),
-        must_change_password=True,
+        auth_source=body.auth_source,
+        password_hash=None if radius else hash_password(temp),
+        must_change_password=not radius,
     )
     db.add(user)
     await db.flush()
@@ -73,7 +75,7 @@ async def create_user(
         action="user_create",
         object_type="user",
         object_id=user.id,
-        after={"email": email, "is_admin": body.is_admin},
+        after={"email": email, "is_admin": body.is_admin, "source": body.auth_source},
     )
     await db.commit()
     return UserWithPassword(user=UserOut.model_validate(user), temporary_password=temp)
@@ -123,6 +125,10 @@ async def reset_password(
     user = await _get(db, user_id)
     if not user.has_login:
         raise HTTPException(status.HTTP_409_CONFLICT, "Cet intervenant n'a pas d'accès : utilisez « Ouvrir un accès »")
+    if user.auth_source == "radius":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Le mot de passe d'un compte du domaine se change dans l'annuaire, pas ici"
+        )
     temp = temporary_password()
     user.password_hash = hash_password(temp)
     user.must_change_password = True

@@ -9,6 +9,7 @@ from ..db import get_db
 from ..deps import client_ip, require_admin
 from ..i18n import request_lang
 from ..models import User
+from ..radius import settings as rsettings
 
 public = APIRouter(prefix="/settings", tags=["settings"])
 router = APIRouter(prefix="/admin/settings", tags=["admin"])
@@ -34,6 +35,8 @@ class PublicSettings(BaseModel):
     trash_days: int
     checks_enabled: bool = True
     map: custom.MapMove = custom.MapMove()
+    # Comptes du domaine (RADIUS) actifs : l'écran de connexion l'indique, avec les domaines
+    radius_domains: list[str] | None = None
 
 
 class AllSettings(BaseModel):
@@ -66,6 +69,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
     Les libellés sont rendus dans la langue demandée (Accept-Language) quand une variante existe.
     """
     lang = request_lang(request)
+    radius = await rsettings.load(db)
     kinds = await custom.load(db, "kinds")
     statuses = await custom.load(db, "statuses")
     if lang == "en":
@@ -83,6 +87,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         trash_days=(await custom.load(db, "trash")).days,
         checks_enabled=(await custom.load(db, "checks")).enabled,
         map=await custom.load(db, "map"),
+        radius_domains=radius.domains if radius.enabled else None,
     )
 
 

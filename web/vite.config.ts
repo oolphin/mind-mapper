@@ -6,5 +6,6 @@ export default defineConfig({
   server: {
     proxy: { "/api": "http://localhost:8000" },
   },
-  build: { sourcemap: false },
+  // Aucun fichier en data: (polices comprises) : compatible avec une CSP stricte.
+  build: { sourcemap: false, assetsInlineLimit: 0 },
 });

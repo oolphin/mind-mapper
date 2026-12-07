@@ -1,4 +1,5 @@
 // Client HTTP : cookie de session HttpOnly + jeton CSRF gardé en mémoire uniquement.
+import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
 
 export class ApiError extends Error {
@@ -35,6 +36,7 @@ export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me {
   id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean;
+  theme_mode: ModePref | null;
 }
 /** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */
 export type ProjectKind = string;
@@ -228,6 +230,7 @@ export const api = {
     return r.user;
   },
   logout: () => call<void>("POST", "/auth/logout"),
+  savePreferences: (body: { theme_mode: ModePref | null }) => call<Me>("PUT", "/me/preferences", body),
   async changePassword(current_password: string, new_password: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/password", { current_password, new_password });
     csrf = r.csrf_token;
@@ -267,9 +270,8 @@ export const api = {
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
   settings: () => call<AllSettings>("GET", "/admin/settings"),
-  saveSettings: (body: Partial<Pick<AllSettings, "branding" | "statuses" | "kinds" | "checklists">>) =>
-    call<AllSettings>("PUT", "/admin/settings", body),
-  resetSettings: (section: "branding" | "statuses" | "kinds" | "checklists") => call<AllSettings>("DELETE", `/admin/settings/${section}`),
+  saveSettings: (body: Partial<Pick<AllSettings, Section>>) => call<AllSettings>("PUT", "/admin/settings", body),
+  resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   members: (pid: string) => call<Member[]>("GET", `/projects/${pid}/members`),
   setMember: (pid: string, user_id: string, role: ProjectRole) =>
@@ -321,8 +323,9 @@ export const api = {
 export interface StatusStyle { label: string; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme";
 export interface PublicSettings {
-  branding: Branding; statuses: Statuses; kinds: { key: string; label: string }[];
+  branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
 }
 export interface ChecklistTemplate { key: string; label: string; items: { label: string; is_blocking: boolean }[] }
@@ -331,15 +334,13 @@ export interface KindDef {
 }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  customized: string[];
+  theme: Theme; customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
 
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
-const DEFAULT_ACCENT = "#ff2e7e";
-
-/** Applique la personnalisation : libellés, nom, logo, couleurs. */
+/** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
   for (const k of s.kinds) KIND_LABEL[k.key] = k.label;
@@ -348,13 +349,8 @@ export function applySettings(s: PublicSettings) {
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
   document.title = s.branding.app_name;
-  const root = document.documentElement.style;
-  root.setProperty("--pink", s.branding.accent);
-  if (s.branding.accent.toLowerCase() === DEFAULT_ACCENT) root.removeProperty("--pinkink");
-  else root.setProperty("--pinkink", s.branding.accent);
-  let tag = document.getElementById("mm-status-colors");
-  if (!tag) { tag = document.createElement("style"); tag.id = "mm-status-colors"; document.head.append(tag); }
-  tag.textContent = Object.entries(s.statuses).map(([k, v]) => `.dot.s-${k}{background:${v.color}}`).join("\n");
+  // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
+  setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

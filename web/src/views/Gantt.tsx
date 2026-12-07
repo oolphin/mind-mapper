@@ -1,0 +1,355 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, type Dependency, type PlanNode, type Schedule, type ScheduleItem, type ScheduleWarning, STATUS_LABEL } from "../api";
+import { fmtDuration, fromLocalInput, toLocalInput } from "../duration";
+import { fmtDateTime, locale, t, useLang } from "../i18n";
+import { NodePanel } from "./NodePanel";
+import { Workspace } from "./Workspace";
+
+const ROW = 34, AXIS = 44, PAD_MIN = 30;
+const NO_NODES: PlanNode[] = [];
+const NO_DEPS: Dependency[] = [];
+// Pas de la graduation, en minutes : on prend le plus petit qui laisse 70 px entre deux repères.
+const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080];
+
+const ms = (iso: string) => new Date(iso).getTime();
+const hhmm = (d: Date) => d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+
+const WARNING_TEXT: Record<ScheduleWarning, string> = {
+  loop: "Des dépendances entre phases forment une boucle : une partie du planning les ignore. Vérifiez les liens en pointillés sur la carte.",
+  overrun: "L'intervention dépasse la fin de la fenêtre prévue.",
+  late: "Certaines tâches finissent après leur échéance.",
+  estimated: "Des tâches n'ont pas de durée : une heure est comptée pour chacune.",
+  no_return_after_deadline: "Le point de non-retour arrive après l'heure limite fixée pour décider d'un retour arrière.",
+  rollback_too_long: "Si on décide de revenir en arrière au point de non-retour, le retour ne tient plus dans la fenêtre.",
+  rollback_missing: "Des tâches faites avant le point de non-retour n'ont pas d'étape de retour arrière.",
+};
+
+function Window({ projectId, s, canEdit }: { projectId: string; s: Schedule; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const [err, setErr] = useState("");
+  const save = useMutation({
+    mutationFn: (body: Parameters<typeof api.setWindow>[1]) => api.setWindow(projectId, body),
+    onSuccess: () => {
+      setErr("");
+      qc.invalidateQueries({ queryKey: ["schedule", projectId] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+    },
+    onError: (e: Error) => setErr(e instanceof ApiError && e.status === 403 ? t("Votre rôle ne permet pas cette action.") : e.message),
+  });
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const v = (k: string) => fromLocalInput(String(f.get(k) || ""));
+    save.mutate({ window_start: v("start"), window_end: v("end"), rollback_deadline: v("deadline") });
+  }
+  return (
+    <form className="ganttwin" onSubmit={submit} key={`${s.window_start}${s.window_end}${s.rollback_deadline}`}>
+      <label>{t("Début de la fenêtre")}
+        <input type="datetime-local" name="start" defaultValue={toLocalInput(s.window_start)} disabled={!canEdit} />
+      </label>
+      <label>{t("Fin de la fenêtre")}
+        <input type="datetime-local" name="end" defaultValue={toLocalInput(s.window_end)} disabled={!canEdit} />
+      </label>
+      <label title={t("Heure après laquelle on ne décide plus de revenir en arrière")}>{t("Décision de retour arrière avant")}
+        <input type="datetime-local" name="deadline" defaultValue={toLocalInput(s.rollback_deadline)} disabled={!canEdit} />
+      </label>
+      {canEdit && <button className="btn sm" disabled={save.isPending}>{t("Enregistrer")}</button>}
+      {err && <p className="err" role="alert">{err}</p>}
+    </form>
+  );
+}
+
+function Summary({ s, onSelect }: { s: Schedule; onSelect: (id: string) => void }) {
+  const byId = new Map(s.items.map((i) => [i.id, i]));
+  const path = s.critical_path.map((id) => byId.get(id)).filter((i): i is ScheduleItem => !!i);
+  const nr = s.no_return;
+  const begin = s.window_start ?? s.start;
+  const total = Math.round((ms(s.work_end) - ms(begin)) / 60000);
+  const after = ms(s.end) > ms(s.work_end);
+  return (
+    <div className="ganttsum">
+      <div className={`stat${s.overrun_min ? " bad" : ""}`}>
+        <span>{t("Fin prévue")}</span>
+        <strong>{fmtDateTime(s.work_end, { dateStyle: "short", timeStyle: "short" })}</strong>
+        <small>
+          {s.overrun_min ? t("{d} après la fin de la fenêtre", { d: fmtDuration(s.overrun_min) }) : t("Durée : {d}", { d: fmtDuration(total) })}
+          {after && <><br />{t("Suite prévue jusqu'au {d}", { d: fmtDateTime(s.end, { dateStyle: "short", timeStyle: "short" }) })}</>}
+        </small>
+      </div>
+      <div className="stat">
+        <span>{t("Chemin critique")}</span>
+        <strong>{t(path.length > 1 ? "{n} tâches" : "{n} tâche", { n: path.length })}</strong>
+        <small>{t("Si l'une d'elles glisse, toute l'intervention finit plus tard.")}</small>
+      </div>
+      <div className={`stat${nr.at ? " pnr" : ""}`}>
+        <span>{t("Point de non-retour")}</span>
+        <strong>{nr.at ? fmtDateTime(nr.at, { dateStyle: "short", timeStyle: "short" }) : t("Aucun")}</strong>
+        <small>
+          {nr.at
+            ? nr.decision_limit
+              ? t("Retour arrière : {d}. Décider au plus tard à {h}.", { d: fmtDuration(nr.rollback_min), h: hhmm(new Date(nr.decision_limit)) })
+              : t("Retour arrière : {d}.", { d: fmtDuration(nr.rollback_min) })
+            : t("Cochez « Point de non-retour » sur la tâche après laquelle on ne peut plus revenir en arrière.")}
+        </small>
+      </div>
+      {path.length > 0 && (
+        <details className="stat wide">
+          <summary>{t("Ce qui fixe la fin de l'intervention")}</summary>
+          <ol className="critlist">
+            {path.map((i) => (
+              <li key={i.id}>
+                <button className="linkish" onClick={() => onSelect(i.id)}>{i.title}</button>
+                <span className="note"> · {fmtDuration(i.duration_min)}{i.estimated ? t(" (estimée)") : ""}</span>
+              </li>
+            ))}
+          </ol>
+          {s.late.length > 0 && (
+            <>
+              <strong>{t("En retard sur leur échéance")}</strong>
+              <ul className="critlist">
+                {s.late.map((l) => (
+                  <li key={l.id}><button className="linkish" onClick={() => onSelect(l.id)}>{l.title}</button>
+                    <span className="note"> · {t("{d} de retard", { d: fmtDuration(l.minutes) })}</span></li>
+                ))}
+              </ul>
+            </>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Rollback({ s, onSelect }: { s: Schedule; onSelect: (id: string) => void }) {
+  const nr = s.no_return;
+  if (!nr.at) return null;
+  return (
+    <section className="card rollback" aria-label={t("Plan de retour arrière")}>
+      <div className="row between">
+        <h2>{t("Plan de retour arrière")}</h2>
+        <span className="note">{t("Total : {d}", { d: fmtDuration(nr.rollback_min) })}</span>
+      </div>
+      <p className="note">{t("À dérouler dans cet ordre si on renonce avant le point de non-retour : on défait d'abord ce qui a été fait en dernier.")}</p>
+      {nr.rollback.length === 0 ? <p className="note">{t("Rien n'est prévu avant le point de non-retour.")}</p> : (
+        <ol>
+          {nr.rollback.map((r) => (
+            <li key={r.id} className={r.rollback_plan ? undefined : "missing"}>
+              <button className="linkish" onClick={() => onSelect(r.id)}>{r.title}</button>
+              {r.rollback_min !== null && <span className="note"> · {fmtDuration(r.rollback_min)}</span>}
+              <div>{r.rollback_plan ?? t("Étape de retour arrière à écrire")}</div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function Chart({ s, deps, selected, onSelect, zoom, focus }: {
+  s: Schedule; deps: Dependency[]; selected: string | null; onSelect: (id: string) => void; zoom: number; focus: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(800);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Vue « fenêtre » : la nuit d'intervention seule, la préparation et la clôture sortent du cadre.
+  const bounds = focus && s.window_start
+    ? [s.window_start, s.window_end ?? s.work_end, s.work_end, s.no_return.at]
+    : [s.start, s.end, s.window_start, s.window_end, s.no_return.at];
+  const times = bounds.filter((x): x is string => !!x).map(ms);
+  const from = Math.min(...times) - PAD_MIN * 60000, to = Math.max(...times) + PAD_MIN * 60000;
+  const span = Math.max(60, (to - from) / 60000);
+  const labelW = Math.min(280, Math.max(160, width * 0.28));
+  const fit = Math.max(200, width - labelW - 8) / span;
+  const ppm = fit * zoom; // pixels par minute
+  const chartW = Math.max(200, Math.round(span * ppm));
+  const x = (iso: string | number) => ((typeof iso === "number" ? iso : ms(iso)) - from) / 60000 * ppm;
+  const rows = s.items;
+  const height = AXIS + rows.length * ROW + 8;
+  const index = new Map(rows.map((r, i) => [r.id, i]));
+  const parents = new Set(rows.map((r) => r.parent_id).filter(Boolean));
+  const step = STEPS.find((st) => st * ppm >= 70) ?? STEPS[STEPS.length - 1];
+
+  const ticks: { at: number; label: string; day: string | null }[] = [];
+  const first = Math.ceil(from / (step * 60000)) * step * 60000;
+  let lastDay = "";
+  for (let at = first; at <= to; at += step * 60000) {
+    const d = new Date(at);
+    const day = d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
+    ticks.push({ at, label: step >= 1440 ? day : hhmm(d), day: step < 1440 && day !== lastDay ? day : null });
+    lastDay = day;
+  }
+
+  const y = (i: number) => AXIS + i * ROW + ROW / 2;
+  const marks: { at: string; cls: string; label: string }[] = [];
+  if (s.window_start) marks.push({ at: s.window_start, cls: "win", label: t("Début de fenêtre") });
+  if (s.window_end) marks.push({ at: s.window_end, cls: "win", label: t("Fin de fenêtre") });
+  if (s.rollback_deadline) marks.push({ at: s.rollback_deadline, cls: "deadline", label: t("Décision retour arrière") });
+  if (s.no_return.at) marks.push({ at: s.no_return.at, cls: "pnr", label: t("Point de non-retour") });
+  // Étiquettes des repères décalées d'une ligne quand deux repères sont trop proches.
+  marks.sort((a, b) => ms(a.at) - ms(b.at));
+  const lift = marks.map(() => 0);
+  marks.forEach((m, i) => { if (i && x(m.at) - x(marks[i - 1].at) < 140 && !lift[i - 1]) lift[i] = 15; });
+  const nowMs = ms(s.now);
+  const showNow = nowMs >= from && nowMs <= to;
+
+  return (
+    <div className="gantt" ref={box}>
+      <div className="ganttlabels" style={{ width: labelW, height }}>
+        <div className="ganttaxisgap" style={{ height: AXIS }} />
+        {rows.map((r) => (
+          <button key={r.id} className={`grow-${parents.has(r.id) ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""}`}
+            style={{ height: ROW, paddingLeft: 8 + r.level * 14 }} onClick={() => onSelect(r.id)}
+            title={`${r.title} · ${STATUS_LABEL[r.status]}`}>
+            <i className={`dot s-${r.status}`} aria-hidden />
+            <span>{r.title}</span>
+            {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
+          </button>
+        ))}
+      </div>
+      <div className="ganttscroll">
+        <svg width={chartW} height={height} role="img" aria-label={t("Chronologie de l'intervention")}>
+          <defs>
+            <marker id="garrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L8,4 L0,8 z" className="garrowhead" />
+            </marker>
+          </defs>
+          {rows.map((r, i) => i % 2 === 1 && <rect key={r.id} className="gstripe" x={0} y={AXIS + i * ROW} width={chartW} height={ROW} />)}
+          {s.window_start && s.window_end && (
+            <rect className="gwindow" x={x(s.window_start)} y={AXIS} width={Math.max(0, x(s.window_end) - x(s.window_start))} height={height - AXIS} />
+          )}
+          {ticks.map((tk) => (
+            <g key={tk.at}>
+              <line className="gtick" x1={x(tk.at)} x2={x(tk.at)} y1={AXIS - 6} y2={height} />
+              <text className="glabel" x={x(tk.at) + 3} y={AXIS - 10}>{tk.label}</text>
+              {tk.day && <text className="gday" x={x(tk.at) + 3} y={14}>{tk.day}</text>}
+            </g>
+          ))}
+          {deps.map((d) => {
+            const a = index.get(d.depends_on_id), b = index.get(d.node_id);
+            if (a === undefined || b === undefined) return null;
+            const x1 = x(rows[a].end), x2 = x(rows[b].start), y1 = y(a), y2 = y(b);
+            const mid = Math.max(x1 + 8, Math.min(x2 - 8, x1 + 12));
+            return <path key={`${d.depends_on_id}-${d.node_id}`} className="gdep" markerEnd="url(#garrow)"
+              d={`M${x1},${y1} H${mid} V${y2} H${x2 - 1}`} />;
+          })}
+          {rows.map((r, i) => {
+            const sum = parents.has(r.id), milestone = r.kind === "jalon" && !sum;
+            const x1 = x(r.start), w = Math.max(milestone ? 0 : 3, x(r.end) - x1), cy = y(i);
+            const cls = `gbar k-${sum ? "phase" : r.kind} s-${r.status}${r.critical ? " crit" : ""}${r.estimated ? " est" : ""}${r.id === selected ? " sel" : ""}`;
+            const tip = `${r.title}\n${fmtDateTime(r.start, { dateStyle: "short", timeStyle: "short" })} → ${hhmm(new Date(r.end))} · ${fmtDuration(r.duration_min)}`
+              + (r.critical ? `\n${t("Sur le chemin critique")}` : r.slack_min ? `\n${t("Marge : {d}", { d: fmtDuration(r.slack_min) })}` : "");
+            return (
+              <g key={r.id} className={cls} onClick={() => onSelect(r.id)}>
+                <title>{tip}</title>
+                {milestone ? (
+                  <path d={`M${x1},${cy - 8} L${x1 + 8},${cy} L${x1},${cy + 8} L${x1 - 8},${cy} z`} />
+                ) : sum ? (
+                  <path d={`M${x1},${cy + 7} V${cy - 5} H${x1 + w} V${cy + 7} L${x1 + w - 5},${cy + 1} H${x1 + 5} z`} />
+                ) : (
+                  <rect x={x1} y={cy - 9} width={w} height={18} rx={4} />
+                )}
+                {!milestone && !sum && w > 52 && (
+                  <text className="gdur" x={x1 + 6} y={cy + 4}>{fmtDuration(r.duration_min)}</text>
+                )}
+                {r.due_at && (
+                  <path className={`gdue${ms(r.due_at) < ms(r.end) && r.status !== "termine" ? " late" : ""}`}
+                    d={`M${x(r.due_at) - 5},${cy - 15} h10 l-5,6 z`}><title>{t("Échéance : {d}", { d: fmtDateTime(r.due_at, { dateStyle: "short", timeStyle: "short" }) })}</title></path>
+                )}
+                {r.is_no_return && <text className="gflag" x={x1 - 4} y={cy - 11} textAnchor="end">⛔</text>}
+              </g>
+            );
+          })}
+          {marks.map((m, i) => (
+            <g key={m.cls + m.at} className={`gmark ${m.cls}`}>
+              <line x1={x(m.at)} x2={x(m.at)} y1={AXIS - 4} y2={height} />
+              <text x={x(m.at) > chartW - 130 ? x(m.at) - 4 : x(m.at) + 4} y={height - 6 - lift[i]}
+                textAnchor={x(m.at) > chartW - 130 ? "end" : "start"}>{m.label}</text>
+            </g>
+          ))}
+          {showNow && (
+            <g className="gmark now">
+              <line x1={x(nowMs)} x2={x(nowMs)} y1={AXIS - 4} y2={height} />
+              <text x={x(nowMs) + 4} y={AXIS + 12}>{t("Maintenant")}</text>
+            </g>
+          )}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** Chronologie (Gantt) de l'intervention, calculée depuis les dépendances de la carte. */
+export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+  useLang();
+  const [fromNow, setFromNow] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [focus, setFocus] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const qc = useQueryClient();
+  const sched = useQuery({ queryKey: ["schedule", projectId, fromNow], queryFn: () => api.schedule(projectId, fromNow) });
+  const { data: nodes = NO_NODES } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
+  const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
+  const current = useMemo(() => nodes.find((n) => n.id === selected) ?? null, [nodes, selected]);
+  const s = sched.data;
+
+  if (sched.isPending) return <p>{t("Chargement…")}</p>;
+  if (sched.error || !s) return <p className="err">{sched.error?.message}</p>;
+
+  const chart = (
+    <div className="ganttview">
+      <div className="maptools">
+        <div className="seg" role="group" aria-label={t("Base du planning")}>
+          <button aria-pressed={!fromNow} onClick={() => setFromNow(false)}
+            title={t("Le planning tel que prévu, depuis le début de la fenêtre")}>{t("Prévu")}</button>
+          <button aria-pressed={fromNow} onClick={() => setFromNow(true)}
+            title={t("Ce qui n'est pas fini repart de l'heure actuelle : on voit tout de suite si la fin glisse")}>{t("Recalé sur maintenant")}</button>
+        </div>
+        {s.window_start && (
+          <div className="seg" role="group" aria-label={t("Période affichée")}>
+            <button aria-pressed={focus} onClick={() => { setFocus(true); setZoom(1); }}
+              title={t("Seulement la fenêtre d'intervention")}>{t("Fenêtre")}</button>
+            <button aria-pressed={!focus} onClick={() => { setFocus(false); setZoom(1); }}
+              title={t("De la préparation à la clôture")}>{t("Tout")}</button>
+          </div>
+        )}
+        <div className="zoom" role="group" aria-label={t("Zoom")}>
+          <button className="btn ghost small" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label={t("Dézoomer")}>−</button>
+          <button className="btn ghost small" onClick={() => setZoom(1)} disabled={zoom === 1}>{t("Ajuster")}</button>
+          <button className="btn ghost small" onClick={() => setZoom((z) => Math.min(40, z * 1.5))} aria-label={t("Zoomer")}>+</button>
+        </div>
+        <span className="legend">
+          <i className="lg crit" />{t("chemin critique")}
+          <i className="lg est" />{t("durée estimée")}
+          <i className="lg pnr" />{t("point de non-retour")}
+        </span>
+      </div>
+      <Window projectId={projectId} s={s} canEdit={canEdit} />
+      {s.warnings.length > 0 && (
+        <ul className="gwarn" role="status">
+          {s.warnings.map((w) => <li key={w} className={w === "estimated" ? "info" : undefined}>{t(WARNING_TEXT[w])}{w === "estimated" ? ` (${s.estimated_count})` : ""}</li>)}
+        </ul>
+      )}
+      <Summary s={s} onSelect={setSelected} />
+      {s.items.length === 0 ? <p className="empty">{t("La carte est vide : ajoutez des tâches pour voir la chronologie.")}</p>
+        : <Chart s={s} deps={deps.data ?? NO_DEPS} selected={selected} onSelect={setSelected} zoom={zoom} focus={focus} />}
+      <Rollback s={s} onSelect={setSelected} />
+      {message && <p className="err" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
+    </div>
+  );
+  return (
+    <Workspace map={chart} panel={
+      current ? <NodePanel projectId={projectId} node={current} all={nodes} onSelect={setSelected} canEdit={canEdit}
+        onError={(e) => { setMessage(e.message); qc.invalidateQueries({ queryKey: ["schedule", projectId] }); }} />
+        : <aside className="card panel"><p>{t("Cliquez une barre ou un intitulé pour régler sa durée, son début au plus tôt et son retour arrière.")}</p></aside>
+    } />
+  );
+}

@@ -2,8 +2,8 @@
 
 Colonnes facultatives seulement : les check-lists existantes ne changent pas.
 
-Revision ID: 0013_verifications
-Revises: 0012_deplacement_bloc
+Revision ID: 0014_verifications
+Revises: 0013_planning
 Create Date: 2026-12-07
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0013_verifications"
-down_revision = "0012_deplacement_bloc"
+revision = "0014_verifications"
+down_revision = "0013_planning"
 branch_labels = None
 depends_on = None
 

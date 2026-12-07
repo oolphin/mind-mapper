@@ -51,6 +51,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
 | ⚡ **Des cases qui se cochent seules** | Après un re-IP, un ping, un port TCP, une page web ou un enregistrement DNS vérifie le point de check-list et le coche au vert. Les tests partent du serveur, limités aux réseaux du plan d'adressage, et sont tous inscrits au journal. |
 | ⌨️ **Ctrl+K pour aller vite** | Une palette de commandes retrouve une tâche, un onglet ou une intervention en quelques lettres. Et quand une phase atteint 100 %, la carte le fête discrètement. |
+| 🕒 **Chronologie et retour arrière** | Un Gantt calculé à partir des dépendances de la carte : durées, fenêtre d'intervention, chemin critique en rouge, tâches en retard sur leur échéance. Chaque tâche a son étape de retour arrière, et le point de non-retour se voit sur la carte comme dans le Gantt. Le plan de retour arrière se lit dans l'ordre où il faut le dérouler, avec l'heure limite pour décider. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
@@ -75,6 +76,10 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 **La carte et le détail d'une tâche.** À gauche, le déménagement d'un datacenter, phase par phase. À droite, la tâche sélectionnée, ses personnes et sa check-list.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map d'un déménagement de datacenter, avec le panneau de détail d'une tâche" width="100%"></picture>
+
+**La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. En dessous, le plan de retour arrière à dérouler si on renonce.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Chronologie de la nuit de bascule avec chemin critique, point de non-retour et plan de retour arrière" width="100%"></picture>
 
 <table>
   <tr>
@@ -182,7 +187,7 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
 Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

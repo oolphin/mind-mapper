@@ -102,6 +102,11 @@ class NodeX(_In):
     status: NodeStatus = NodeStatus.a_faire
     due_at: datetime | None = None
     is_key_point: bool = False
+    start_at: datetime | None = None
+    duration_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
+    rollback_plan: Text | None = None
+    rollback_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
+    is_no_return: bool = False
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
@@ -368,6 +373,11 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "status": n.status.value,
                 "due_at": _iso(n.due_at),
                 "is_key_point": n.is_key_point,
+                "start_at": _iso(n.start_at),
+                "duration_min": n.duration_min,
+                "rollback_plan": n.rollback_plan,
+                "rollback_min": n.rollback_min,
+                "is_no_return": n.is_no_return,
                 "x": n.x,
                 "y": n.y,
                 "assignees": [
@@ -564,6 +574,11 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 status=n.status,
                 due_at=n.due_at,
                 is_key_point=n.is_key_point,
+                start_at=n.start_at,
+                duration_min=n.duration_min,
+                rollback_plan=n.rollback_plan,
+                rollback_min=n.rollback_min,
+                is_no_return=n.is_no_return,
                 x=n.x,
                 y=n.y,
             )

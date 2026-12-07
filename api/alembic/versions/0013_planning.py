@@ -2,8 +2,8 @@
 
 Colonnes facultatives seulement : les cartes existantes gardent leurs données telles quelles.
 
-Revision ID: 0012_planning
-Revises: 0011_corbeille
+Revision ID: 0013_planning
+Revises: 0012_deplacement_bloc
 Create Date: 2026-12-07
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0012_planning"
-down_revision = "0011_corbeille"
+revision = "0013_planning"
+down_revision = "0012_deplacement_bloc"
 branch_labels = None
 depends_on = None
 

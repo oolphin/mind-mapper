@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
-import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type Status, type Statuses } from "../api";
+import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type KindDef, type MapMove, type Status, type Statuses } from "../api";
 import { t } from "../i18n";
 
 const MAX_LOGO = 300 * 1024;
@@ -258,6 +258,27 @@ function TrashForm({ value, busy, save }: { value: number; busy: boolean; save: 
   );
 }
 
+/** Déplacement sur la carte : comportement par défaut et animation de la grappe. */
+function MapMoveForm({ value, busy, save }: { value: MapMove; busy: boolean; save: (v: MapMove) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const same = v.drag === value.drag && v.animation === value.animation;
+  return (
+    <form className="stackv" onSubmit={(e) => { e.preventDefault(); save(v); }}>
+      <fieldset className="stackv plain">
+        <legend>{t("Quand on déplace une tâche qui a des sous-tâches")}</legend>
+        <label className="inline"><input type="radio" name="drag" checked={v.drag === "bloc"} onChange={() => setV({ ...v, drag: "bloc" })} />
+          {t("Elle emporte ses sous-tâches (déplacement en bloc)")}</label>
+        <label className="inline"><input type="radio" name="drag" checked={v.drag === "tuile"} onChange={() => setV({ ...v, drag: "tuile" })} />
+          {t("Seule la tuile saisie bouge")}</label>
+      </fieldset>
+      <label className="inline"><input type="checkbox" checked={v.animation} onChange={(e) => setV({ ...v, animation: e.target.checked })} />
+        {t("Animer le déplacement en bloc : les sous-tâches suivent avec un petit retard et les liens ondulent")}</label>
+      <div><button className="btn sm" disabled={busy || same}>{t("Enregistrer")}</button></div>
+    </form>
+  );
+}
+
 export function Customize() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-settings"], queryFn: api.settings });
@@ -295,6 +316,10 @@ export function Customize() {
       <Section title={t("Corbeille")} custom={custom("trash")} onReset={() => reset.mutate("trash")}>
         <p className="note">{t("Une intervention ou une tâche supprimée reste restaurable pendant ce délai, puis elle est effacée pour de bon. Pendant la session, Ctrl+Z annule aussi les suppressions sur la carte.")}</p>
         <TrashForm value={s.trash.days} busy={save.isPending} save={(days) => save.mutate({ trash: { days } })} />
+      </Section>
+      <Section title={t("Déplacement sur la carte")} custom={custom("map")} onReset={() => reset.mutate("map")}>
+        <p className="note">{t("Réglage par défaut pour tout le monde. Chacun peut choisir autrement pour lui-même depuis la carte, et la touche Alt inverse le choix le temps d'un glisser.")}</p>
+        <MapMoveForm value={s.map ?? { drag: "bloc", animation: true }} busy={save.isPending} save={(map) => save.mutate({ map })} />
       </Section>
       <Section title={t("Types d'intervention et cartes de départ")} custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
         <KindsForm value={s.kinds.items} save={(items) => save.mutate({ kinds: { items } })} />

@@ -144,6 +144,8 @@ class User(Timestamped, Base):
     theme_mode: Mapped[str | None] = mapped_column(String(8))
     # Langue de l'interface choisie par l'utilisateur (fr, en) ; vide = celle du navigateur
     lang: Mapped[str | None] = mapped_column(String(5))
+    # Déplacement sur la carte (bloc, tuile) ; vide = réglage par défaut de l'installation
+    drag_mode: Mapped[str | None] = mapped_column(String(8))
 
     @property
     def mfa_enabled(self) -> bool:

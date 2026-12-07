@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black" alt="React and TypeScript">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/install-offline%2C%20no%20Docker-0d3346" alt="Offline install, no Docker">
+  <img src="https://img.shields.io/badge/install-native%2C%20no%20Docker-0d3346" alt="Native install, no Docker">
   <img src="https://img.shields.io/badge/licence-AGPL--3.0-blue" alt="AGPL-3.0 licence">
   <img src="https://img.shields.io/badge/interface-English%20%7C%20fran%C3%A7ais-0055A4" alt="English and French interface">
 </p>
@@ -45,7 +45,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 
 | | |
 |---|---|
-| 🗺️ **A map you can work with** | Phases, milestones and tasks as a mind map. Drop a tile onto another to attach it, draw a line to say "this one first". A task waiting on an unfinished step shows it on its own. |
+| 🗺️ **A map you can work with** | Phases, milestones and tasks as a mind map. Drop a tile onto another to attach it, draw a line to say "this one first". A task waiting on an unfinished step shows it on its own. Move a phase and its subtasks follow along, wobbling a little on the way (hold Alt to move it alone). |
 | ↶ **Room for mistakes** | Ctrl+Z and Ctrl+Y across the whole map: deleted tile, overwritten title, wrong attachment, checklist. A deleted task comes back with its subtasks and people. Deleted interventions go to a bin and can be restored for 30 days (adjustable). Undo never overwrites a colleague's work. |
 | ✅ **Checklists that hold up in the field** | Blocking items, reusable templates (switch, server, re-IP, cutover, acceptance), progress that rolls up to the phase. Technicians tick, the project lead sees it. |
 | 📊 **Progress at a glance** | A coloured ring on every tile, worked out from subtasks and checklists at every level, with an adjustable weight per task. Overall progress for the whole intervention at the top of the map, and a list of what is left for each person, which you can highlight on the map. |
@@ -57,7 +57,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🎨 **Your colours** | Name, logo, main colour, palette, fonts, density, state labels, intervention types and starting maps are all changed from the interface, with a live preview. |
 | 🔁 **Export, re-import** | A whole intervention fits in one versioned JSON file that you can load on another installation. |
 | 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Details in [SECURITY.md](SECURITY.md). |
-| 📦 **Up and running in minutes** | One file, three questions, and everything else happens on its own: packages, database, Python, HTTPS, administrator account. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. An offline version exists for isolated networks. |
+| 📦 **Up and running in minutes** | One file, three questions, and everything else happens on its own: packages, database, Python, HTTPS, administrator account. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. |
 
 ## Screenshots
 
@@ -170,7 +170,7 @@ A summary shows up, you confirm, and the script handles the rest: system package
 
 On first sign-in, the administrator picks a password, then scans a QR code to turn on two-factor authentication. Two screens, and they land in the app, ready to create a first intervention or import an Excel schedule.
 
-The file is attached to every version on the Releases page. There is also an offline version (about 800 MB) for servers with no Internet access. Running the same file again updates the app without asking anything, with a database backup first and an automatic rollback if anything fails. For automated deployments, everything can also be passed as options (`--yes`) or environment variables.
+The file is attached to every version on the Releases page. Running the same file again updates the app without asking anything, with a database backup first and an automatic rollback if anything fails. For automated deployments, everything can also be passed as options (`--yes`) or environment variables.
 
 | Distribution | Default proxy |
 |---|---|
@@ -184,7 +184,7 @@ The installer speaks French. Every option, updating, uninstalling, using a certi
 
 ## Where things stand
 
-Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install online and offline.
+Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install with updates and automatic rollback.
 
 What's next: monitoring, deliverables, post-intervention PDF report, OIDC sign-in, NetBox integration. The roadmap is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [mock-up](prototype/index.html), which opens in a browser without a server, already shows those screens.
 

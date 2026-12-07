@@ -139,3 +139,31 @@ async def analyse_document(
     except transfer.ImportProblem as exc:  # ne devrait pas arriver : l'analyse produit un fichier valide
         raise HTTPException(422, {"problems": exc.problems}) from None
     return analyse.localize(result, lang)
+
+
+@router.post("/{project_id}/checklist/read")
+async def read_checklist_file(
+    project_id: uuid.UUID,
+    request: Request,
+    filename: str = Query("", max_length=255, description="Nom du fichier, pour en connaître le format"),
+    user: User = Depends(require(Action.edit_structure)),
+):
+    """Lit un fichier (Excel, CSV, Word, OpenDocument, texte, PDF) pour en faire une check-list.
+
+    Rien n'est enregistré : la réponse donne les tableaux et les lignes trouvés, l'interface
+    les montre en aperçu, puis envoie la liste retenue à POST .../checklist/paste.
+    """
+    body = await _read_body(request)
+    if not body:
+        raise HTTPException(422, {"problems": ["fichier vide"]})
+    try:
+        doc = await run_in_threadpool(readers.read, bytes(body), filename)
+    except readers.ReadError as exc:
+        raise HTTPException(422, {"problems": [str(exc)]}) from None
+    sheets, lines = [], []
+    for b in doc.blocks:
+        if b.type == "table" and b.rows:
+            sheets.append({"name": b.name or "", "rows": [r[:30] for r in b.rows[:1000]]})
+        elif b.type in ("item", "para", "heading") and b.text.strip():
+            lines.append({"label": b.text.strip()[:300], "done": bool(b.checked), "heading": b.type == "heading"})
+    return {"format": doc.format, "sheets": sheets, "lines": lines[:1000]}

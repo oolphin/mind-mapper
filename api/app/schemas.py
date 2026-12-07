@@ -235,6 +235,18 @@ class ChecklistOrder(BaseModel):
     ids: list[uuid.UUID] = Field(max_length=500)
 
 
+class ChecklistPasteItem(BaseModel):
+    label: str = Field(min_length=1, max_length=300)
+    is_blocking: bool = False
+    is_done: bool = False
+
+
+class ChecklistPaste(BaseModel):
+    """Liste collée depuis un tableau ou un texte, déjà relue dans l'aperçu."""
+
+    items: list[ChecklistPasteItem] = Field(min_length=1, max_length=500)
+
+
 class ChecklistFromTemplate(BaseModel):
     template: str = Field(pattern=r"^[a-z0-9_-]{2,32}$")
 

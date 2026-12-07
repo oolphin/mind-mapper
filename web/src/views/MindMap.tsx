@@ -23,6 +23,7 @@ import { fmtDateTime, t } from "../i18n";
 import { fmtDuration } from "../duration";
 import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute";
 import { placeAll } from "../layout";
+import { newlyCleared } from "../pasteList";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
 import { BoardView } from "./work/BoardView";
@@ -45,8 +46,11 @@ type Who = { id: string; name: string; lead: boolean };
 type CardData = {
   node: PlanNode; prog: Progress; kids: number; who: Who[]; waiting: string[]; critical: boolean;
   canEdit: boolean; canStatus: boolean; open: boolean; dropTarget: boolean; look: "" | "dim" | "trail" | "focus"; celebrate: boolean;
+  /** Check-list qui vient d'être entièrement cochée : la comète traverse la tuile. */
+  cleared: boolean;
   onStatus: (nodeId: string, status: Status) => void;
   onToggle: (nodeId: string) => void;
+  onCheck: (nodeId: string, itemId: string, done: boolean) => void;
   onAssign: (nodeId: string, personId: string) => void;
   onUnassign: (nodeId: string, personId: string) => void;
 };
@@ -65,10 +69,13 @@ export function phasePercent(n: PlanNode, all: PlanNode[], byId = computeProgres
  * mesurée : repliée, une ligne d'infos et une personne par ligne ; agrandie, une ligne par
  * information et deux personnes par ligne. Relevé sur styles.css (.node).
  */
-function tileHeight(open: boolean, facts: number, people: number): number {
-  if (open) return Math.round(55 + facts * 18.5 + (people ? 20 * Math.ceil(people / 2) : 0));
-  return 62 + people * 23;
+function tileHeight(open: boolean, facts: number, people: number, checks = 0): number {
+  const list = checks ? 8 + 21 * (open ? checks : Math.min(checks, TILE_CHECKS + 1)) : 0;
+  if (open) return Math.round(55 + facts * 18.5 + (people ? 20 * Math.ceil(people / 2) : 0) + list);
+  return 62 + people * 23 + list;
 }
+/** Points de check-list montrés sur une tuile repliée ; les autres apparaissent en l'agrandissant. */
+const TILE_CHECKS = 4;
 
 /** Une ligne de la tuile agrandie, traduite : intitulé et valeur. */
 function factRow(f: Fact): [string, string] {
@@ -93,7 +100,9 @@ function factRow(f: Fact): [string, string] {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, onStatus, onToggle, onAssign, onUnassign } = data;
+  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
+  const checks = open ? node.checklist : node.checklist.slice(0, TILE_CHECKS);
+  const hidden = node.checklist.length - checks.length;
   const [over, setOver] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenuAt(null), []);
@@ -129,7 +138,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
     : label;
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate ? " celebrate" : ""}${open ? " open" : ""}`}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate || cleared ? " celebrate" : ""}${cleared ? " cleared" : ""}${open ? " open" : ""}`}
       style={{ width: open ? WIDE : W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
@@ -170,6 +179,27 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
           {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
         </div>
       )}
+      {node.checklist.length > 0 && (
+        <ul className="tchecks nodrag nowheel" aria-label={t("Check-list de « {title} »", { title: node.title })}>
+          {checks.map((c) => (
+            <li key={c.id} className={c.is_done ? "done" : undefined}>
+              <label title={c.label} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={c.is_done} disabled={!canStatus}
+                  onChange={(e) => onCheck(node.id, c.id, e.target.checked)} />
+                <span>{c.label}</span>
+                {c.is_blocking && <em className="blk" title={t("bloquant")}>!</em>}
+              </label>
+            </li>
+          ))}
+          {hidden > 0 && (
+            <li className="more">
+              <button className="nodrag" onClick={(e) => { e.stopPropagation(); onToggle(node.id); }}>
+                {t("+ {n} autre(s)…", { n: hidden })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
       {who.length > 0 && (
         <div className="whos">
           {who.map((p) => (
@@ -188,8 +218,14 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
         title={open ? t("Replier la tuile") : t("Agrandir la tuile pour tout voir (double-clic aussi)")}
         onClick={(e) => { e.stopPropagation(); onToggle(node.id); }}>{open ? "▴" : "▾"}</button>
       <div className={`bar r-${prog.state}`}><b style={{ width: `${prog.pct}%` }} /></div>
-      {celebrate && (
+      {(celebrate || cleared) && (
         <span className="burst" aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} />)}</span>
+      )}
+      {cleared && (
+        <span className="comet" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" /><path d="M14 25l7 7 14-15" /></svg>
+          <i />
+        </span>
       )}
       <Handle type="source" position={Position.Right} isConnectable={canEdit} />
       {menuAt && <StatusMenu anchor={menuAt} current={node.status} title={node.title} onClose={closeMenu}
@@ -333,6 +369,25 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
     return () => window.clearTimeout(timer);
   }, [data, isPending]);
   useEffect(() => { lastPct.current = null; }, [projectId]);
+  // Check-list d'une tâche entièrement cochée (depuis la tuile, le panneau ou un collègue) : la comète passe.
+  const [cleared, setCleared] = useState<Set<string>>(new Set());
+  const lastDone = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    if (isPending) return;
+    const { now, ids } = newlyCleared(lastDone.current, data);
+    lastDone.current = now;
+    if (!ids.length) return;
+    setCleared((c) => new Set([...c, ...ids]));
+    const first = data.find((n) => n.id === ids[0]);
+    setCheer(ids.length === 1 ? t("Check-list de « {title} » terminée. Bravo !", { title: first?.title ?? "" })
+      : t("{n} check-lists terminées. Bravo !", { n: ids.length }));
+    const timer = window.setTimeout(() => {
+      setCleared((c) => { const next = new Set(c); ids.forEach((id) => next.delete(id)); return next; });
+      setCheer("");
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [data, isPending]);
+  useEffect(() => { lastDone.current = null; }, [projectId]);
   const reload = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["nodes", projectId] });
     qc.invalidateQueries({ queryKey: ["deps", projectId] });
@@ -423,6 +478,20 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const statusRef = useRef(setStatus.mutate);
   statusRef.current = setStatus.mutate;
   const onStatus = useCallback((nodeId: string, status: Status) => statusRef.current({ nodeId, status }), []);
+  // Case cochée sur la tuile : affichée tout de suite, enregistrée ensuite (une étape Ctrl+Z).
+  const check = useMutation({
+    mutationFn: async ({ nodeId, itemId, done }: { nodeId: string; itemId: string; done: boolean }) => {
+      const n = byId.get(nodeId), item = n?.checklist.find((c) => c.id === itemId);
+      if (!n || !item || item.is_done === done) return;
+      qc.setQueryData<PlanNode[]>(["nodes", projectId], (all) => all?.map((x) => (x.id !== nodeId ? x
+        : { ...x, checklist: x.checklist.map((c) => (c.id === itemId ? { ...c, is_done: done } : c)) })));
+      await actions.toggleItem(n, item, done);
+    },
+    onSuccess: ok, onError: fail,
+  });
+  const checkRef = useRef(check.mutate);
+  checkRef.current = check.mutate;
+  const onCheck = useCallback((nodeId: string, itemId: string, done: boolean) => checkRef.current({ nodeId, itemId, done }), []);
   const [sizes, setSizes] = useState<Map<string, number>>(() => new Map());
   // Tuiles agrandies : toutes les informations visibles, gardées d'une visite à l'autre.
   const [opened, setOpened] = useState<Set<string>>(() => readOpen(localStorage.getItem(OPEN_KEY(projectId))));
@@ -473,7 +542,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
     const heightOf = (n: PlanNode) => {
       const open = opened.has(n.id), kids = kidCount.get(n.id) ?? 0;
       const facts = open ? tileFacts(n, prog.get(n.id)!, { kids, waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), people: n.assignees.map((a) => ({ name: a.user_id, lead: a.is_lead })) }).length : 0;
-      return sizes.get(n.id) ?? tileHeight(open, facts, n.assignees.length);
+      return sizes.get(n.id) ?? tileHeight(open, facts, n.assignees.length, n.checklist.length);
     };
     const pos = placeAll(data, heightOf, (n) => (opened.has(n.id) ? WIDE : W));
     const nodes: Card[] = data.map((n) => ({
@@ -484,7 +553,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         node: n, prog: prog.get(n.id)!, kids: kidCount.get(n.id) ?? 0, look: looks.get(n.id) ?? "",
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
         waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, canStatus, open: opened.has(n.id), dropTarget: false, celebrate: party.has(n.id),
-        onStatus, onToggle, onAssign, onUnassign,
+        cleared: cleared.has(n.id), onStatus, onToggle, onCheck, onAssign, onUnassign,
       },
     }));
     // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
@@ -504,7 +573,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onAssign, onUnassign, prog, looks, critical, party, sizes]);
+  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {

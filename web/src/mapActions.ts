@@ -357,6 +357,26 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
       reload();
     },
 
+    /** Liste collée (tableau ou texte), ajoutée d'un coup : une seule étape Ctrl+Z. */
+    async pasteItems(node: PlanNode, items: { label: string; is_done: boolean; is_blocking: boolean }[]) {
+      const known = new Set(node.checklist.map((c) => c.id));
+      const out = await api.pasteItems(pid, node.id, items);
+      const added = out.checklist.map((c, position) => ({ c, position })).filter(({ c }) => !known.has(c.id));
+      if (added.length) {
+        record({
+          label: t("coller {n} élément(s) dans la check-list de {title}", { n: added.length, title: q(node.title) }),
+          undo: async () => { for (const { c } of added) await api.deleteItem(pid, c.id); },
+          redo: async () => {
+            for (const { c, position } of added) {
+              await api.addItem(pid, node.id, c.label, { id: c.id, is_blocking: c.is_blocking, is_done: c.is_done, position });
+            }
+          },
+        });
+      }
+      reload();
+      return added.length;
+    },
+
     async applyTemplate(node: PlanNode, key: string, name: string) {
       const known = new Set(node.checklist.map((c) => c.id));
       const out = await api.applyTemplate(pid, node.id, key);

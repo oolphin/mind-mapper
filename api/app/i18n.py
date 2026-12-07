@@ -140,6 +140,7 @@ MESSAGES: dict[str, str] = {
     ),
     "Élément introuvable": "Item not found",
     "Modèle de check-list introuvable": "Checklist template not found",
+    "Une check-list ne peut pas dépasser 1000 éléments": "A checklist cannot have more than 1000 items",
     "La liste doit contenir chaque élément de la check-list une fois": (
         "The list must contain each checklist item exactly once"
     ),

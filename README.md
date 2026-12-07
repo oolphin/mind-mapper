@@ -50,6 +50,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
 | 📊 **L'avancement d'un coup d'œil** | Un anneau coloré sur chaque tuile, calculé à partir des sous-tâches et des check-lists, à tous les niveaux, avec un poids réglable par tâche. L'avancement de toute l'intervention en tête de carte, et la liste de ce qui reste à faire pour chaque personne, qu'on peut mettre en avant sur la carte. |
+| 🕒 **Chronologie et retour arrière** | Un Gantt calculé à partir des dépendances de la carte : durées, fenêtre d'intervention, chemin critique en rouge, tâches en retard sur leur échéance. Chaque tâche a son étape de retour arrière, et le point de non-retour se voit sur la carte comme dans le Gantt. Le plan de retour arrière se lit dans l'ordre où il faut le dérouler, avec l'heure limite pour décider. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
@@ -78,6 +79,10 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 **Ce qui reste à faire, par personne.** Chaque tuile porte son anneau d'avancement, l'intervention entière a le sien en tête de carte. La liste « À faire par intervenant » donne les tâches et les points restants de chacun ; ici, la carte ne fait ressortir que les tâches de Camille.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="Liste de ce qui reste à faire par personne, avec la carte filtrée sur une personne" width="100%"></picture>
+
+**La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. En dessous, le plan de retour arrière à dérouler si on renonce.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Chronologie de la nuit de bascule avec chemin critique, point de non-retour et plan de retour arrière" width="100%"></picture>
 
 <table>
   <tr>
@@ -185,7 +190,7 @@ Toutes les options, la mise à jour, la désinstallation, le certificat de votre
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
 Ce qui arrive : supervision, livrables, rapport d'après intervention en PDF, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

@@ -4,7 +4,7 @@ Une seule colonne ajoutée, à 1 pour toutes les tâches existantes : l'avanceme
 reste celui d'une moyenne simple tant que personne ne change un poids.
 
 Revision ID: 0017_poids_avancement
-Revises: 0012_deplacement_bloc
+Revises: 0013_planning
 Create Date: 2026-12-07
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0017_poids_avancement"
-down_revision = "0012_deplacement_bloc"
+down_revision = "0013_planning"
 branch_labels = None
 depends_on = None
 

@@ -4,6 +4,7 @@ import { api, ApiError, CHECKLIST_TEMPLATES, type ChecklistItem, type NodeChange
 import { t } from "../i18n";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
+import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
 import { type MapActions, useMapActions } from "../mapActions";
 
 function descendants(id: string, all: PlanNode[]): number {
@@ -101,6 +102,65 @@ function Checklist({ node, canEdit, onError, actions }: {
 
 /** Poids proposés : 0 sort la tâche du calcul, 1 est la valeur normale. */
 const WEIGHTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+/** Champ de durée : accepte « 90 », « 1h30 », « 1:30 »… et enregistre en minutes à la sortie du champ. */
+function DurationInput({ value, label, placeholder, disabled, onSave }: {
+  value: number | null; label: string; placeholder: string; disabled: boolean; onSave: (v: number | null) => void;
+}) {
+  const [bad, setBad] = useState(false);
+  return (
+    <label>{label}
+      <input key={String(value)} defaultValue={value === null ? "" : fmtDuration(value)} placeholder={placeholder}
+        disabled={disabled} aria-invalid={bad} inputMode="text"
+        title={t("Exemples : 45, 1h30, 1:30, 2 h, 1 j")}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        onBlur={(e) => {
+          const v = parseDuration(e.target.value);
+          if (v !== null && (Number.isNaN(v) || v > 60 * 24 * 60)) { setBad(true); return; }
+          setBad(false);
+          if (v !== value) onSave(v);
+        }} />
+      {bad && <span className="err small">{t("Durée illisible. Exemples : 45, 1h30, 2 h.")}</span>}
+    </label>
+  );
+}
+
+/** Planning et retour arrière de la tâche. Le technicien les voit sans pouvoir les changer. */
+function Planning({ node, canEdit, onSave }: { node: PlanNode; canEdit: boolean; onSave: (body: NodeChanges) => void }) {
+  const ro = !canEdit;
+  const byDefault = node.kind === "jalon" ? t("0 (jalon)") : node.kind === "phase" ? t("selon ses tâches") : t("1 h par défaut");
+  return (
+    <>
+      <fieldset className="nodeplan">
+        <legend>{t("Planning")}</legend>
+        <label>{t("Début au plus tôt")}
+          <input type="datetime-local" value={toLocalInput(node.start_at)} disabled={ro}
+            onChange={(e) => onSave({ start_at: fromLocalInput(e.target.value) })} />
+        </label>
+        <DurationInput value={node.duration_min} label={t("Durée prévue")} placeholder={byDefault} disabled={ro}
+          onSave={(v) => onSave({ duration_min: v })} />
+      </fieldset>
+      <fieldset className={`nodeplan${node.is_no_return ? " pnr" : ""}`}>
+        <legend>{t("Retour arrière")}</legend>
+        <label>{t("Comment revenir à l'état d'avant")}
+          <textarea key={node.id + node.version} rows={3} maxLength={4000} disabled={ro} defaultValue={node.rollback_plan ?? ""}
+            placeholder={t("Ex. : remettre l'ancienne configuration sauvegardée, rebrancher l'ancien lien…")}
+            onBlur={(e) => {
+              const v = e.target.value.trim() || null;
+              if (v !== (node.rollback_plan ?? null)) onSave({ rollback_plan: v });
+            }} />
+        </label>
+        <DurationInput value={node.rollback_min} label={t("Durée du retour arrière")} placeholder={t("ex. 30 min")} disabled={ro}
+          onSave={(v) => onSave({ rollback_min: v })} />
+        <label className="inline">
+          <input type="checkbox" checked={node.is_no_return} disabled={ro} onChange={(e) => onSave({ is_no_return: e.target.checked })} />
+          {t("Point de non-retour")}
+        </label>
+        <p className="note">{t("Une fois cette tâche commencée, on ne peut plus revenir en arrière. Elle est signalée sur la carte et dans la chronologie.")}</p>
+      </fieldset>
+    </>
+  );
+}
 
 export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, onError: report }: {
   projectId: string; node: PlanNode; all: PlanNode[]; progress?: Progress; onSelect: (id: string | null) => void; canEdit: boolean;
@@ -246,6 +306,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, o
         <input type="date" value={node.due_at ? node.due_at.slice(0, 10) : ""}
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
+      <Planning node={node} canEdit={canEdit} onSave={(body) => patch.mutate(body)} />
       <Checklist node={node} canEdit={canEdit} onError={onError} actions={actions} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>

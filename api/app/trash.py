@@ -48,6 +48,11 @@ NODE_COLUMNS = (
     "due_at",
     "is_key_point",
     "weight",
+    "start_at",
+    "duration_min",
+    "rollback_plan",
+    "rollback_min",
+    "is_no_return",
     "version",
     "created_at",
 )
@@ -220,6 +225,12 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 is_key_point=n["is_key_point"],
                 # Les tâches mises à la corbeille avant l'arrivée du poids n'en ont pas.
                 weight=n.get("weight", 1),
+                # .get : les tâches mises à la corbeille avant le planning n'ont pas ces champs.
+                start_at=_date(n.get("start_at")),
+                duration_min=n.get("duration_min"),
+                rollback_plan=n.get("rollback_plan"),
+                rollback_min=n.get("rollback_min"),
+                is_no_return=bool(n.get("is_no_return", False)),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
             )

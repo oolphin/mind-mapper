@@ -49,6 +49,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | ↶ **Room for mistakes** | Ctrl+Z and Ctrl+Y across the whole map: deleted tile, overwritten title, wrong attachment, checklist. A deleted task comes back with its subtasks and people. Deleted interventions go to a bin and can be restored for 30 days (adjustable). Undo never overwrites a colleague's work. |
 | ✅ **Checklists that hold up in the field** | Blocking items, reusable templates (switch, server, re-IP, cutover, acceptance), progress that rolls up to the phase. Technicians tick, the project lead sees it. |
 | 📊 **Progress at a glance** | A coloured ring on every tile, worked out from subtasks and checklists at every level, with an adjustable weight per task. Overall progress for the whole intervention at the top of the map, and a list of what is left for each person, which you can highlight on the map. |
+| 🕒 **Timeline and rollback** | A Gantt chart built from the dependencies on the map: durations, intervention window, critical path in red, tasks running past their due date. Every task has its rollback step, and the point of no return shows on the map as well as in the Gantt. The rollback plan reads in the order you run it, with the latest time to decide. |
 | 👥 **Several people per task** | Drag people's badges onto tiles, a star marks the task lead. The cabling contractor can be on the map without having an account. |
 | 🌐 **An addressing plan that checks for you** | Old and new network, VLAN, gateway. Duplicates, out-of-range addresses, a device sitting on the gateway's address and overlapping networks are flagged straight away. All-or-nothing CSV import. |
 | 📄 **Your Excel schedule becomes a map** | Drop an Excel, Word, PDF or CSV file: phases, tasks, owners, dates, checklists and the addressing plan are proposed. You review, fix, create. The analysis runs locally, with no AI and no outside service. |
@@ -77,6 +78,10 @@ All screenshots come from the demo data set that ships with the code. Companies,
 **What is left, person by person.** Every tile carries its progress ring, and the whole intervention has its own at the top of the map. The “To do by person” list shows each person's remaining tasks and checklist items; here the map highlights only Camille’s tasks.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="List of what is left for each person, with the map filtered on one person" width="100%"></picture>
+
+**Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Below, the rollback plan to run if you call it off.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Timeline of the cut-over night with critical path, point of no return and rollback plan" width="100%"></picture>
 
 <table>
   <tr>
@@ -184,7 +189,7 @@ The installer speaks French. Every option, updating, uninstalling, using a certi
 
 ## Where things stand
 
-Version 0.1. What works today: accounts and permissions, interactive mind map, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install with updates and automatic rollback.
+Version 0.1. What works today: accounts and permissions, interactive mind map, timeline with critical path and rollback plan, checklists and templates, several people per task, checked addressing plan, creation from a document, export and import, customisation, English and French interface, audit log, native install with updates and automatic rollback.
 
 What's next: monitoring, deliverables, post-intervention PDF report, OIDC sign-in, NetBox integration. The roadmap is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [mock-up](prototype/index.html), which opens in a browser without a server, already shows those screens.
 

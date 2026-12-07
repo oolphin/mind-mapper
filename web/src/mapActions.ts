@@ -14,7 +14,7 @@ type Kind = PlanNode["kind"];
 const q = (title: string) => t("« {title} »", { title });
 
 function sameValue(key: string, a: unknown, b: unknown): boolean {
-  if (key === "due_at") {
+  if (key === "due_at" || key === "start_at") {
     const ta = a ? new Date(String(a)).getTime() : null, tb = b ? new Date(String(b)).getTime() : null;
     return ta === tb;
   }
@@ -29,6 +29,11 @@ function patchLabel(node: PlanNode, changes: NodeChanges): string {
   }
   if (keys.length === 1 && changes.is_key_point !== undefined) return t("point clé de {title}", { title: q(node.title) });
   if (keys.length === 1 && "due_at" in changes) return t("échéance de {title}", { title: q(node.title) });
+  if (keys.length === 1 && ("start_at" in changes || "duration_min" in changes)) return t("planning de {title}", { title: q(node.title) });
+  if (keys.length === 1 && ("rollback_plan" in changes || "rollback_min" in changes)) {
+    return t("retour arrière de {title}", { title: q(node.title) });
+  }
+  if (keys.length === 1 && changes.is_no_return !== undefined) return t("point de non-retour de {title}", { title: q(node.title) });
   return t("modifier {title}", { title: q(node.title) });
 }
 
@@ -39,6 +44,7 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
     qc.invalidateQueries({ queryKey: ["nodes", pid] });
     qc.invalidateQueries({ queryKey: ["deps", pid] });
     qc.invalidateQueries({ queryKey: ["trash", pid] });
+    qc.invalidateQueries({ queryKey: ["schedule", pid] });
   };
   /** Carte relue sur le serveur, pour travailler sur l'état réel et pas sur l'affichage. */
   const fresh = () => qc.fetchQuery({ queryKey: ["nodes", pid], queryFn: () => api.nodes(pid), staleTime: 0 });

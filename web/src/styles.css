@@ -394,3 +394,5 @@ img.logo.big{height:56px;margin:0 0 var(--s2);justify-self:start}
 .theme-grid details>summary{cursor:pointer;list-style:none}
 .theme-grid details[open]>summary{margin-bottom:var(--s3)}
 .stackv>p,.field>p,.field>.note{margin:0}
+.login.card{margin:var(--s5) auto;padding:var(--s5)}
+.login.card img{max-width:100%;height:auto;justify-self:center;background:#fff;padding:8px;border-radius:var(--radius-sm)}

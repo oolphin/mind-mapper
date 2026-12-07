@@ -126,6 +126,10 @@ class User(Timestamped, Base):
     auth_source: Mapped[str] = mapped_column(String(16), default="local")
     password_hash: Mapped[str | None] = mapped_column(String(255))
     mfa_secret: Mapped[str | None] = mapped_column(String(255))
+    # Secret proposé pendant l'activation du TOTP, confirmé par un premier code
+    mfa_pending: Mapped[str | None] = mapped_column(String(255))
+    # Dernier pas de temps TOTP accepté : un code déjà utilisé est refusé (rejeu)
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -135,6 +139,10 @@ class User(Timestamped, Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Mode d'affichage choisi par l'utilisateur (light, dark, system) ; vide = celui de l'installation
     theme_mode: Mapped[str | None] = mapped_column(String(8))
+
+    @property
+    def mfa_enabled(self) -> bool:
+        return bool(self.mfa_secret)
 
 
 class UserSession(Base):
@@ -147,7 +155,25 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(45))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped[User] = relationship(lazy="joined")
+
+
+class LoginAttempt(Base):
+    """Tentatives de connexion, pour bloquer la force brute par identifiant et par adresse IP.
+
+    L'identifiant est gardé tel que saisi (en minuscules), qu'un compte existe ou non : un
+    attaquant ne peut pas savoir si une adresse existe en observant le verrouillage.
+    Ce n'est pas le journal d'audit : les lignes de plus de 30 jours sont effacées.
+    """
+
+    __tablename__ = "login_attempt"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    ip: Mapped[str | None] = mapped_column(String(45), index=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    # ok, failed, blocked (refusée sans vérifier le mot de passe)
+    result: Mapped[str] = mapped_column(String(16))
 
 
 class Team(Timestamped, Base):

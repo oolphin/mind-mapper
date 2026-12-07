@@ -1,10 +1,13 @@
 """Mots de passe, sessions et autorisations."""
 
 import hashlib
+import hmac
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -59,6 +62,25 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return _ph.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
     except (VerificationError, InvalidHashError):
         return False
+
+
+def totp_step(secret: str, code: str | None, last_step: int | None, at: float | None = None) -> int | None:
+    """Pas de temps du code TOTP s'il est valable (un pas d'écart toléré), sinon None.
+
+    Un code déjà accepté (pas inférieur ou égal au dernier utilisé) est refusé : un code
+    intercepté ne peut pas être rejoué dans les 30 à 90 secondes où il reste valable.
+    """
+    if not code or not code.isdigit() or len(code) != 6:
+        return None
+    totp = pyotp.TOTP(secret)
+    now = time.time() if at is None else at
+    current = int(now // totp.interval)
+    for step in (current, current - 1, current + 1):
+        if hmac.compare_digest(totp.generate_otp(step), code):
+            if last_step is not None and step <= last_step:
+                return None
+            return step
+    return None
 
 
 def new_token() -> tuple[str, str]:

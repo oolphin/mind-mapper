@@ -47,6 +47,7 @@ export function Accounts({ meId }: { meId: string }) {
     if (confirm(msg)) remove.mutate(a.id);
   }
   const unlock = useMutation({ mutationFn: api.unlock, onSuccess: refresh, onError: fail });
+  const resetMfa = useMutation({ mutationFn: api.resetMfa, onSuccess: refresh, onError: fail });
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -87,6 +88,7 @@ export function Accounts({ meId }: { meId: string }) {
                     : !a.is_active ? <span className="err">Désactivé</span>
                     : locked(a) ? <span className="err">Verrouillé</span>
                     : a.must_change_password ? "Mot de passe provisoire" : <span className="ok">Actif</span>}
+                  {a.mfa_enabled && <span className="note"> · TOTP</span>}
                 </td>
                 <td>{a.has_login ? fmt(a.last_login_at) : "—"}</td>
                 <td className="row">
@@ -107,6 +109,12 @@ export function Accounts({ meId }: { meId: string }) {
                     <button className="btn ghost sm" onClick={() => reset.mutate(a.id)}>Réinitialiser le mot de passe</button>
                   )}
                   {locked(a) && <button className="btn ghost sm" onClick={() => unlock.mutate(a.id)}>Déverrouiller</button>}
+                  {a.mfa_enabled && a.id !== meId && (
+                    <button className="btn ghost sm" title="Téléphone perdu : la personne pourra se reconnecter avec son seul mot de passe"
+                      onClick={() => { if (confirm(`Retirer la double authentification de ${a.display_name} ?`)) resetMfa.mutate(a.id); }}>
+                      Retirer le TOTP
+                    </button>
+                  )}
                   {a.id !== meId && (
                     <button className="btn danger sm" onClick={() => confirmRemove(a)}>Supprimer</button>
                   )}

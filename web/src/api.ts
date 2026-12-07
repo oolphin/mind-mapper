@@ -35,7 +35,7 @@ export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
 export type Kind = "phase" | "jalon" | "tache";
 
 export interface Me {
-  id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean;
+  id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean;
   theme_mode: ModePref | null;
 }
 /** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */
@@ -83,7 +83,7 @@ export interface MappingInput { hostname: string; kind: string; subnet_plan_id: 
 export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
 export interface Account {
   id: string; email: string | null; display_name: string; has_login: boolean; is_admin: boolean; is_active: boolean;
-  must_change_password: boolean; locked_until: string | null; last_login_at: string | null;
+  must_change_password: boolean; locked_until: string | null; last_login_at: string | null; mfa_enabled: boolean;
 }
 export interface Member { user_id: string; email: string | null; display_name: string; role: ProjectRole }
 export interface Person { id: string; email: string | null; display_name: string; has_login: boolean }
@@ -93,6 +93,7 @@ export interface CertInfo {
 }
 export interface TlsStatus {
   domain: string; port: number; url: string; mode: "internal" | "custom"; certificate: CertInfo | null; pending: boolean;
+  chain: CertInfo[];
   last_result: { ok: boolean; message: string; at: string | null } | null;
 }
 
@@ -121,6 +122,35 @@ async function downloadExport(pid: string): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Télécharge un fichier servi par l'API (certificat, PFX…). Renvoie false si le serveur répond 202 (pas prêt). */
+async function downloadFile(path: string, fallback: string): Promise<boolean> {
+  const res = await fetch(`/api${path}`, { credentials: "same-origin" });
+  if (res.status === 202) return false;
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.detail ?? data);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallback;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+export type CertPart = "cert" | "chain" | "fullchain";
+export interface TlsUploadBody {
+  certificate?: string; private_key?: string; chain?: string; key_password?: string; pfx?: string; pfx_password?: string;
+}
+export interface Blocked { value: string; seconds: number }
+export interface SecurityEvent { at: string; action: string; ip: string | null; who: string | null; detail: Record<string, unknown> | null }
+export interface SecurityOverview {
+  policy: Record<string, number>;
+  blocked_emails: Blocked[]; blocked_ips: Blocked[]; events: SecurityEvent[]; admins_without_mfa: string[];
 }
 
 /** Envoie un fichier d'export tel quel ; check=true vérifie sans rien créer. */
@@ -226,8 +256,17 @@ export const api = {
   unlock: (id: string) => call<Account>("POST", `/admin/users/${id}/unlock`),
   directory: () => call<Person[]>("GET", "/users"),
   tls: () => call<TlsStatus>("GET", "/admin/tls"),
-  uploadTls: (body: { certificate: string; private_key: string; chain: string }) =>
-    call<TlsStatus>("POST", "/admin/tls", body),
+  uploadTls: (body: TlsUploadBody) => call<TlsStatus>("POST", "/admin/tls", body),
+  exportCert: (part: CertPart) => downloadFile(`/admin/tls/export/${part}`, `${part}.pem`),
+  requestKeyExport: (body: { password: string; otp: string | null; passphrase: string }) =>
+    call<{ state: string }>("POST", "/admin/tls/export-key", body),
+  fetchKeyExport: () => downloadFile("/admin/tls/export-key", "mind-mapper.pfx"),
+  security: () => call<SecurityOverview>("GET", "/admin/security"),
+  unblock: (kind: "email" | "ip", value: string) => call<void>("POST", "/admin/security/unblock", { kind, value }),
+  resetMfa: (id: string) => call<Account>("POST", `/admin/users/${id}/reset-mfa`),
+  mfaSetup: (password: string) => call<{ secret: string; uri: string; qr_svg: string }>("POST", "/auth/mfa/setup", { password }),
+  mfaEnable: (otp: string) => call<Me>("POST", "/auth/mfa/enable", { otp }),
+  mfaDisable: (password: string, otp: string) => call<Me>("POST", "/auth/mfa/disable", { password, otp }),
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
   settings: () => call<AllSettings>("GET", "/admin/settings"),

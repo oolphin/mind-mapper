@@ -1,7 +1,7 @@
 """Mode d'affichage choisi par chaque utilisateur (clair, sombre ou système).
 
 Revision ID: 0008_theme
-Revises: 0007
+Revises: 0008
 Create Date: 2026-12-06
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0008_theme"
-down_revision = "0007"
+down_revision = "0008"
 branch_labels = None
 depends_on = None
 

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from .. import audit, bruteforce
 from ..db import get_db
 from ..deps import client_ip, current_user, require_admin
 from ..models import Assignment, NodeAssignee, ProjectMember, TeamMember, User, UserSession
@@ -119,6 +119,9 @@ async def reset_password(
     user.must_change_password = True
     user.failed_logins = 0
     user.locked_until = None
+    user.mfa_last_step = None
+    if user.email:
+        await bruteforce.record(db, bruteforce.normalize(user.email), None, "reset")
     await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     await audit.record(
         db, user_id=admin.id, ip=client_ip(request), action="password_reset", object_type="user", object_id=user.id
@@ -134,8 +137,28 @@ async def unlock(
     user = await _get(db, user_id)
     user.failed_logins = 0
     user.locked_until = None
+    if user.email:
+        await bruteforce.record(db, bruteforce.normalize(user.email), None, "reset")
     await audit.record(
         db, user_id=admin.id, ip=client_ip(request), action="user_unlock", object_type="user", object_id=user.id
+    )
+    await db.commit()
+    return user
+
+
+@router.post("/{user_id}/reset-mfa", response_model=UserOut)
+async def reset_mfa(
+    user_id: uuid.UUID, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Téléphone perdu : retire la double authentification et ferme les sessions du compte."""
+    user = await _get(db, user_id)
+    if user.id == admin.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Désactivez votre propre TOTP depuis « Mon compte »")
+    user.mfa_secret = user.mfa_pending = None
+    user.mfa_last_step = None
+    await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    await audit.record(
+        db, user_id=admin.id, ip=client_ip(request), action="mfa_reset", object_type="user", object_id=user.id
     )
     await db.commit()
     return user

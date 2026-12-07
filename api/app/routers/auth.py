@@ -1,50 +1,114 @@
+import io
 import secrets
 from datetime import UTC, datetime, timedelta
 
 import pyotp
+import segno
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from .. import audit, bruteforce
 from ..config import get_settings
 from ..db import get_db
-from ..deps import _aware, client_ip, current_session, current_user_any
+from ..deps import client_ip, current_session, current_user, current_user_any, session_cookie_name
 from ..models import User, UserSession
-from ..schemas import LoginIn, LoginOut, MeOut, PasswordChange
-from ..security import expiry, hash_password, new_token, password_problems, verify_password
+from ..schemas import LoginIn, LoginOut, MeOut, MfaCode, MfaSetupOut, PasswordChange, Reauth
+from ..security import expiry, hash_password, new_token, password_problems, totp_step, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 GENERIC = "Identifiants invalides"
 
 
+def too_many(seconds: int) -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        bruteforce.wait_message(seconds),
+        headers={"Retry-After": str(max(1, seconds))},
+    )
+
+
+async def _failed(db: AsyncSession, request: Request, email: str, user: User | None, action: str) -> None:
+    """Inscrit un échec et, s'il déclenche un blocage, le note au journal d'audit."""
+    ip = client_ip(request)
+    was_ip_blocked = await bruteforce.ip_wait(db, ip) > 0
+    await bruteforce.record(db, email, ip, "failed")
+    await audit.record(
+        db,
+        user_id=user.id if user else None,
+        ip=ip,
+        action=action,
+        object_type="login",
+        object_id=user.id if user else None,
+        after={"email": email},
+    )
+    email_wait = await bruteforce.email_wait(db, email)
+    if email_wait:
+        if user:
+            user.locked_until = datetime.now(UTC) + timedelta(seconds=email_wait)
+        await audit.record(
+            db,
+            user_id=user.id if user else None,
+            ip=ip,
+            action="login_locked",
+            object_type="login",
+            after={"email": email, "minutes": -(-email_wait // 60)},
+        )
+    if not was_ip_blocked and await bruteforce.ip_wait(db, ip):
+        await audit.record(db, user_id=None, ip=ip, action="ip_blocked", object_type="login", after={"ip": ip})
+
+
 @router.post("/login", response_model=LoginOut)
 async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     cfg = get_settings()
-    user = (await db.execute(select(User).where(User.email == body.email.lower()))).scalar_one_or_none()
+    ip = client_ip(request)
+    email = bruteforce.normalize(body.email)
+    await bruteforce.prune(db)
+
+    # Bloqué : on refuse sans même vérifier le mot de passe, avec la même réponse
+    # que le compte existe ou non.
+    wait = await bruteforce.wait(db, email, ip)
+    if wait:
+        await bruteforce.record(db, email, ip, "blocked")
+        await db.commit()
+        raise too_many(wait)
+
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     now = datetime.now(UTC)
-
-    if user and user.locked_until and _aware(user.locked_until) > now:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Compte temporairement verrouillé")
-
     ok = verify_password(body.password, user.password_hash if user else None)
+    step = None
     if ok and user and user.mfa_secret:
-        ok = bool(body.otp) and pyotp.TOTP(user.mfa_secret).verify(body.otp, valid_window=1)
+        step = totp_step(user.mfa_secret, body.otp, user.mfa_last_step)
+        ok = step is not None
 
     if not ok or not user or not user.is_active or not user.has_login:
-        if user:
-            user.failed_logins += 1
-            if user.failed_logins >= cfg.login_max_failures:
-                user.locked_until = now + timedelta(minutes=cfg.login_lock_minutes)
-                user.failed_logins = 0
-            await audit.record(
-                db, user_id=user.id, ip=client_ip(request), action="login_failed", object_type="user", object_id=user.id
-            )
-            await db.commit()
+        await _failed(db, request, email, user, "login_failed")
+        await db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC)
 
+    await bruteforce.record(db, email, ip, "ok")
     user.failed_logins = 0
+    user.locked_until = None
     user.last_login_at = now
+    if step is not None:
+        user.mfa_last_step = step
+    # Sessions expirées effacées, et pas plus de max_sessions_per_user sessions ouvertes par compte.
+    await db.execute(delete(UserSession).where(UserSession.expires_at < now))
+    open_sessions = (
+        (
+            await db.execute(
+                select(UserSession.token_hash)
+                .where(UserSession.user_id == user.id)
+                .order_by(UserSession.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    extra = open_sessions[max(cfg.max_sessions_per_user - 1, 0) :]
+    if extra:
+        await db.execute(delete(UserSession).where(UserSession.token_hash.in_(extra)))
+
     token, digest = new_token()
     csrf = secrets.token_urlsafe(32)
     db.add(
@@ -53,16 +117,15 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
             user_id=user.id,
             csrf_token=csrf,
             expires_at=expiry(cfg.session_ttl_hours),
-            ip=client_ip(request),
+            last_seen_at=now,
+            ip=ip,
         )
     )
-    await audit.record(
-        db, user_id=user.id, ip=client_ip(request), action="login", object_type="user", object_id=user.id
-    )
+    await audit.record(db, user_id=user.id, ip=ip, action="login", object_type="user", object_id=user.id)
     await db.commit()
 
     response.set_cookie(
-        cfg.session_cookie,
+        session_cookie_name(),
         token,
         httponly=True,
         secure=cfg.cookie_secure,
@@ -77,12 +140,37 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
 async def logout(response: Response, sess: UserSession = Depends(current_session), db: AsyncSession = Depends(get_db)):
     await db.execute(delete(UserSession).where(UserSession.token_hash == sess.token_hash))
     await db.commit()
-    response.delete_cookie(get_settings().session_cookie, path="/")
+    response.delete_cookie(session_cookie_name(), path="/", secure=get_settings().cookie_secure, httponly=True)
 
 
 @router.get("/me", response_model=LoginOut)
 async def me(sess: UserSession = Depends(current_session), user: User = Depends(current_user_any)):
     return LoginOut(user=MeOut.model_validate(user), csrf_token=sess.csrf_token)
+
+
+async def reauthenticate(db: AsyncSession, request: Request, user: User, password: str, otp: str | None) -> None:
+    """Vérifie de nouveau l'identité avant une action sensible (changement de mot de passe,
+    TOTP, export de clé privée). Les échecs comptent comme des échecs de connexion : trop
+    d'erreurs bloquent le compte et ferment toutes ses sessions."""
+    email = bruteforce.normalize(user.email or "")
+    ip = client_ip(request)
+    wait = await bruteforce.wait(db, email, ip)
+    if wait:
+        raise too_many(wait)
+    ok = verify_password(password, user.password_hash)
+    step = None
+    if ok and user.mfa_secret:
+        step = totp_step(user.mfa_secret, otp, user.mfa_last_step)
+        ok = step is not None
+    if not ok:
+        await _failed(db, request, email, user, "reauth_failed")
+        if await bruteforce.email_wait(db, email):
+            await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        await db.commit()
+        msg = "Mot de passe ou code TOTP incorrect" if user.mfa_secret else "Mot de passe incorrect"
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, msg)
+    if step is not None:
+        user.mfa_last_step = step
 
 
 @router.post("/password", response_model=LoginOut)
@@ -94,7 +182,15 @@ async def change_password(
 ):
     """Changement par l'utilisateur lui-même. Obligatoire après un mot de passe provisoire."""
     user = await db.get(User, sess.user_id)
+    email = bruteforce.normalize(user.email or "")
+    wait = await bruteforce.wait(db, email, client_ip(request))
+    if wait:
+        raise too_many(wait)
     if not verify_password(body.current_password, user.password_hash):
+        await _failed(db, request, email, user, "reauth_failed")
+        if await bruteforce.email_wait(db, email):
+            await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        await db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mot de passe actuel incorrect")
     if body.new_password == body.current_password:
         raise HTTPException(422, {"problems": ["différent du mot de passe actuel"]})
@@ -114,3 +210,60 @@ async def change_password(
     )
     await db.commit()
     return LoginOut(user=MeOut.model_validate(user), csrf_token=sess.csrf_token)
+
+
+# --- Double authentification (TOTP) ------------------------------------------------------
+
+
+@router.post("/mfa/setup", response_model=MfaSetupOut)
+async def mfa_setup(
+    body: Reauth, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    """Prépare un nouveau secret TOTP. Il n'est actif qu'après confirmation par un premier code."""
+    if user.mfa_secret:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La double authentification est déjà active")
+    await reauthenticate(db, request, user, body.password, None)
+    secret = pyotp.random_base32(32)
+    user.mfa_pending = secret
+    await db.commit()
+    issuer = "Mind Mapper"
+    uri = pyotp.TOTP(secret).provisioning_uri(name=user.email or "", issuer_name=issuer)
+    buf = io.BytesIO()
+    segno.make(uri, error="m").save(
+        buf, kind="svg", scale=5, border=2, dark="#000000", light="#ffffff", xmldecl=False, svgns=True
+    )
+    return MfaSetupOut(secret=secret, uri=uri, qr_svg=buf.getvalue().decode())
+
+
+@router.post("/mfa/enable", response_model=MeOut)
+async def mfa_enable(
+    body: MfaCode, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    if not user.mfa_pending:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Commencez par générer un secret")
+    step = totp_step(user.mfa_pending, body.otp, None)
+    if step is None:
+        await _failed(db, request, bruteforce.normalize(user.email or ""), user, "mfa_enable_failed")
+        await db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code incorrect : vérifiez l'heure de votre téléphone")
+    user.mfa_secret, user.mfa_pending, user.mfa_last_step = user.mfa_pending, None, step
+    await audit.record(
+        db, user_id=user.id, ip=client_ip(request), action="mfa_enable", object_type="user", object_id=user.id
+    )
+    await db.commit()
+    return user
+
+
+@router.post("/mfa/disable", response_model=MeOut)
+async def mfa_disable(
+    body: Reauth, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    if not user.mfa_secret:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La double authentification n'est pas active")
+    await reauthenticate(db, request, user, body.password, body.otp)
+    user.mfa_secret, user.mfa_pending, user.mfa_last_step = None, None, None
+    await audit.record(
+        db, user_id=user.id, ip=client_ip(request), action="mfa_disable", object_type="user", object_id=user.id
+    )
+    await db.commit()
+    return user

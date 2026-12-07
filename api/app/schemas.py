@@ -27,6 +27,23 @@ class LoginIn(BaseModel):
     otp: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
+class Reauth(BaseModel):
+    """Ressaisie du mot de passe (et du code TOTP s'il est activé) avant une action sensible."""
+
+    password: str = Field(min_length=1, max_length=256)
+    otp: str | None = Field(default=None, pattern=r"^\d{6}$")
+
+
+class MfaCode(BaseModel):
+    otp: str = Field(pattern=r"^\d{6}$")
+
+
+class MfaSetupOut(BaseModel):
+    secret: str
+    uri: str
+    qr_svg: str
+
+
 class MeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -34,6 +51,7 @@ class MeOut(BaseModel):
     display_name: str
     is_admin: bool
     must_change_password: bool
+    mfa_enabled: bool = False
     theme_mode: Literal["light", "dark", "system"] | None = None
 
 
@@ -244,6 +262,7 @@ class UserOut(BaseModel):
     must_change_password: bool
     locked_until: datetime | None
     last_login_at: datetime | None
+    mfa_enabled: bool = False
 
 
 class UserWithPassword(BaseModel):

@@ -27,6 +27,7 @@ from ..schemas import (
     ChecklistItemIn,
     ChecklistItemPatch,
     ChecklistOrder,
+    ChecklistPaste,
     ChecklistToggle,
     DependencyIn,
     DependencyOut,
@@ -711,6 +712,45 @@ async def apply_template(
         object_type="plan_node",
         object_id=node.id,
         after={"template": template.key, "added": added},
+    )
+    return await _done(db, node)
+
+
+@router.post("/{project_id}/nodes/{node_id}/checklist/paste", response_model=NodeOut, status_code=201)
+async def paste_items(
+    project_id: uuid.UUID,
+    node_id: uuid.UUID,
+    body: ChecklistPaste,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ajoute d'un coup une liste collée (tableau ou texte), à la fin, sans doublon de libellé."""
+    node = await _node(db, project_id, node_id)
+    present = {c.label.strip().lower() for c in node.checklist}
+    if len(present) + len(body.items) > 1000:
+        raise HTTPException(422, "Une check-list ne peut pas dépasser 1000 éléments")
+    pos = max((c.position for c in node.checklist), default=-1) + 1
+    now = datetime.now(UTC)
+    added = 0
+    for it in body.items:
+        label = " ".join(it.label.split())
+        if not label or label.lower() in present:
+            continue
+        present.add(label.lower())
+        item = ChecklistItem(label=label, is_blocking=it.is_blocking, position=pos + added)
+        if it.is_done:
+            item.is_done, item.done_by, item.done_at = True, user.id, now
+        node.checklist.append(item)
+        added += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="paste_checklist",
+        object_type="plan_node",
+        object_id=node.id,
+        after={"received": len(body.items), "added": added},
     )
     return await _done(db, node)
 

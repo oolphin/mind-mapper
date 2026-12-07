@@ -1,5 +1,6 @@
 // Client HTTP : cookie de session HttpOnly + jeton CSRF gardé en mémoire uniquement.
 import { type Lang, lang, t } from "./i18n";
+import type { Source } from "./pasteList";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
 
@@ -277,6 +278,19 @@ async function analyseDocument(file: File, kind?: string, complete?: boolean): P
 }
 
 
+/** Lit un fichier (Excel, CSV, Word, texte…) pour en faire une check-list ; rien n'est enregistré. */
+async function readChecklistFile(pid: string, file: File): Promise<Source & { format: string }> {
+  const res = await fetch(`/api/projects/${pid}/checklist/read?${new URLSearchParams({ filename: file.name })}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf, "Accept-Language": lang() },
+    credentials: "same-origin",
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data;
+}
+
 /** Tableau du jour J (GET /projects/{id}/live), relu toutes les quelques secondes. */
 export interface LiveTask {
   id: string; title: string; kind: Kind; status: Status; phase: string | null; due_at: string | null; is_key_point: boolean;
@@ -526,6 +540,9 @@ export const api = {
     call<void>("DELETE", `/projects/${pid}/dependencies/${d.node_id}/${d.depends_on_id}`),
   addItem: (pid: string, nodeId: string, label: string, extra?: Partial<Omit<ChecklistItem, "label">> & { position?: number }) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist`, { label, ...extra }),
+  pasteItems: (pid: string, nodeId: string, items: { label: string; is_done: boolean; is_blocking: boolean }[]) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/paste`, { items }),
+  readChecklistFile,
   applyTemplate: (pid: string, nodeId: string, template: string) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${nodeId}/checklist/template`, { template }),
   reorderItems: (pid: string, nodeId: string, ids: string[]) =>

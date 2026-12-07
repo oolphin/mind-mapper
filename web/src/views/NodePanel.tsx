@@ -5,6 +5,7 @@ import {
   type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
+import { PasteList } from "../components/PasteList";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
@@ -117,6 +118,7 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const fresh = (n: PlanNode) => qc.setQueryData<PlanNode[]>(["nodes", projectId], (all) => all?.map((x) => (x.id === n.id ? n : x)));
   const items = node.checklist;
   const item = (id: string) => items.find((c) => c.id === id) as ChecklistItem;
@@ -148,6 +150,11 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
     mutationFn: (key: string) => actions.applyTemplate(node, key, CHECKLIST_TEMPLATES.find((c) => c.key === key)?.label ?? key),
     onError,
   });
+  const paste = useMutation({
+    mutationFn: (list: { label: string; is_done: boolean; is_blocking: boolean }[]) => actions.pasteItems(node, list),
+    onSuccess: () => setPasting(false), onError,
+  });
+  useEffect(() => setPasting(false), [node.id]);
   const done = items.filter((c) => c.is_done).length;
   function move(c: ChecklistItem, delta: number) {
     const ids = items.map((x) => x.id);
@@ -231,12 +238,21 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
               value={label} onChange={(e) => setLabel(e.target.value)} />
             <button className="btn sm" disabled={!label.trim() || add.isPending}>{t("Ajouter")}</button>
           </form>
-          {CHECKLIST_TEMPLATES.length > 0 && (
-            <select aria-label={t("Appliquer un modèle de check-list")} value="" disabled={tpl.isPending}
-              onChange={(e) => e.target.value && tpl.mutate(e.target.value)}>
-              <option value="">{t("Partir d'un modèle…")}</option>
-              {CHECKLIST_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label} ({t.count})</option>)}
-            </select>
+          <div className="row">
+            {CHECKLIST_TEMPLATES.length > 0 && (
+              <select className="grow" aria-label={t("Appliquer un modèle de check-list")} value="" disabled={tpl.isPending}
+                onChange={(e) => e.target.value && tpl.mutate(e.target.value)}>
+                <option value="">{t("Partir d'un modèle…")}</option>
+                {CHECKLIST_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label} ({t.count})</option>)}
+              </select>
+            )}
+            <button type="button" className={`btn ghost sm${pasting ? " on" : ""}`} aria-expanded={pasting}
+              title={t("Coller une liste depuis un tableau ou un texte : une ligne = un élément")}
+              onClick={() => setPasting((p) => !p)}>{t("Coller une liste…")}</button>
+          </div>
+          {pasting && (
+            <PasteList projectId={projectId} node={node} busy={paste.isPending}
+              onAdd={(list) => paste.mutate(list)} onClose={() => setPasting(false)} onError={onError} />
           )}
         </>
       )}

@@ -1020,3 +1020,49 @@ svg.diagram{--st:var(--line-strong);display:block;font-family:var(--font-body);o
 .diagram path.dg-area.link:hover{filter:brightness(1.08)}
 .diagram path.dg-area.sel{stroke:var(--accent-ink);stroke-width:3}
 @container (max-width:900px){.diagtip{display:none}}
+
+/* Check-list sur la tuile : cases cliquables, texte barré une fois coché. */
+.node .tchecks{list-style:none;margin:6px 0 2px;padding:5px 0 0;border-top:1px dashed var(--line);display:grid;gap:1px;font:12.5px/1.35 var(--font-body)}
+.node .tchecks label{display:flex;align-items:center;gap:6px;min-width:0;cursor:pointer;padding:1px 2px;border-radius:5px}
+.node .tchecks label:hover{background:var(--raised)}
+.node .tchecks input{margin:0;flex:none;width:14px;height:14px;accent-color:var(--st-termine);cursor:pointer}
+.node .tchecks input:disabled{cursor:default}
+.node .tchecks input:checked{animation:tick calc(.25s*var(--motion)) var(--ease)}
+.node .tchecks span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color var(--mid)}
+.node .tchecks .done span{text-decoration:line-through;text-decoration-color:var(--muted);color:var(--muted)}
+.node .tchecks .blk{font-style:normal;font-weight:700;color:var(--accent-ink);padding:0 4px}
+.node .tchecks .more button{border:0;background:none;padding:1px 2px 1px 22px;color:var(--accent-ink);font:600 12px var(--font-body);cursor:pointer}
+.node .tchecks .more button:hover{text-decoration:underline}
+
+/* Check-list finie : une comète traverse la tuile en laissant sa traîne, puis une coche se dessine.
+   Même règle que les phases : rien ne bouge si l'utilisateur a demandé moins d'animations. */
+.node .comet{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center}
+.node .comet svg{width:44px;height:44px;opacity:0;animation:comet-stamp calc(1.9s*var(--motion)) var(--ease) .35s forwards}
+.node .comet circle{fill:var(--surface);stroke:var(--st-termine);stroke-width:3}
+.node .comet path{fill:none;stroke:var(--st-termine);stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:36;stroke-dashoffset:36;animation:comet-draw calc(.45s*var(--motion)) var(--ease) .6s forwards}
+.node .comet i{position:absolute;left:-30%;top:70%;width:26%;height:4px;border-radius:999px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 60%,transparent) 60%,var(--st-termine));
+  box-shadow:0 0 10px var(--st-termine);transform:rotate(-14deg);animation:comet-fly calc(.8s*var(--motion)) cubic-bezier(.3,.6,.4,1) forwards}
+.node .comet i::after{content:"";position:absolute;right:-4px;top:50%;width:9px;height:9px;border-radius:50%;
+  transform:translateY(-50%);background:var(--st-termine);box-shadow:0 0 8px 2px color-mix(in srgb,var(--st-termine) 70%,transparent)}
+@keyframes comet-fly{0%{left:-30%;top:78%;opacity:1}80%{opacity:1}100%{left:110%;top:8%;opacity:0}}
+@keyframes comet-stamp{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:scale(1.12)}35%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:scale(.95)}}
+@keyframes comet-draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.node .comet i{display:none}.node .comet svg{animation:none;opacity:1}.node .comet path{animation:none;stroke-dashoffset:0}}
+:root[data-motion=off] .node .comet i{display:none}
+:root[data-motion=off] .node .comet svg{animation:none;opacity:1}
+:root[data-motion=off] .node .comet path{animation:none;stroke-dashoffset:0}
+
+/* Coller une liste : zone de collage, réglages de colonnes, aperçu modifiable. */
+.pastebox{gap:var(--s2);padding:var(--s3);border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:var(--raised)}
+.pastebox textarea{width:100%;font:13px/1.4 var(--font-mono,monospace);resize:vertical}
+.pastebox .pastecfg{flex-wrap:wrap;gap:var(--s2) var(--s3);align-items:flex-end}
+.pastebox .pastecfg label{display:grid;gap:2px;font-size:12px}
+.pastebox .pastecfg label.inline{display:flex}
+.pasteprev{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;display:grid;gap:2px}
+.pasteprev li{display:flex;align-items:center;gap:var(--s2);padding:2px 4px;border-radius:5px}
+.pasteprev li.off .grow{color:var(--muted);text-decoration:line-through}
+.pasteprev input.grow:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]){flex:1;min-width:0;min-height:0;height:30px;padding:3px 8px;font-size:13px}
+.pastebox .pastecfg select.pc{min-height:0;height:32px;font-size:13px;padding:0 28px 0 8px}
+.pasteprev label.inline.sm{font-size:12px;gap:4px;white-space:nowrap}

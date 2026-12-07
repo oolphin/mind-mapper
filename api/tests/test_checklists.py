@@ -125,3 +125,52 @@ async def test_liste_depuis_un_fichier(ctx):
     tech, csrf_t = await login("tech")
     r = await tech.post(url, params={"filename": "a.txt"}, content=b"a", headers={**h, "X-CSRF-Token": csrf_t})
     assert r.status_code == 403
+
+
+async def test_liste_collee_en_tableau(ctx):
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    _, task, _ = await _tree(chef, csrf, pid)
+    url = f"/api/projects/{pid}/nodes/{task['id']}/checklist"
+    body = {
+        "columns": ["Server Name", "IP"],
+        "items": [
+            {"label": "SRV-FIC-01", "cells": ["SRV-FIC-01", "10.1.0.12"]},
+            {"label": "SRV-GIT-02", "cells": ["SRV-GIT-02"], "is_done": True},  # cellule manquante complétée
+            {"label": "SRV-ERP", "cells": ["SRV-ERP", "10.1.0.30", "en trop"]},
+        ],
+    }
+    r = await chef.post(f"{url}/paste", json=body, headers=h)
+    assert r.status_code == 201
+    node = r.json()
+    assert node["checklist_columns"] == ["Server Name", "IP"]
+    assert [c["cells"] for c in node["checklist"]] == [
+        ["SRV-FIC-01", "10.1.0.12"],
+        ["SRV-GIT-02", ""],
+        ["SRV-ERP", "10.1.0.30"],
+    ]
+
+    # Revenir à une simple liste garde les cellules ; remettre les colonnes réaffiche le tableau.
+    r = await chef.put(f"{url}/columns", json={"columns": None}, headers=h)
+    assert r.json()["checklist_columns"] is None and r.json()["checklist"][0]["cells"] == ["SRV-FIC-01", "10.1.0.12"]
+    r = await chef.put(f"{url}/columns", json={"columns": ["Serveur", "Adresse"]}, headers=h)
+    assert r.json()["checklist_columns"] == ["Serveur", "Adresse"]
+    tech, csrf_t = await login("tech")
+    assert (
+        await tech.put(f"{url}/columns", json={"columns": None}, headers={"X-CSRF-Token": csrf_t})
+    ).status_code == 403
+
+    # L'export garde le tableau, l'import le recrée.
+    exported = (await chef.get(f"/api/projects/{pid}/export")).json()
+    n = next(x for x in exported["nodes"] if x["title"] == task["title"])
+    assert n["checklist_columns"] == ["Serveur", "Adresse"]
+    assert n["checklist"][0]["cells"] == ["SRV-FIC-01", "10.1.0.12"]
+    exported["project"]["code"] = "COPIE-TAB"
+    r = await chef.post("/api/projects/import", json=exported, headers=h)
+    assert r.status_code in (200, 201), r.text
+    new = r.json()["id"]
+    nodes = (await chef.get(f"/api/projects/{new}/nodes")).json()
+    copy = next(x for x in nodes if x["title"] == task["title"])
+    assert copy["checklist_columns"] == ["Serveur", "Adresse"]
+    assert copy["checklist"][2]["cells"] == ["SRV-ERP", "10.1.0.30"]

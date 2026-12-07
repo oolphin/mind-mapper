@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import {
   api, ApiError, CHECKLIST_TEMPLATES, CHECKS, type CheckConfig, type CheckKind, type ChecklistItem, type CheckResult,
-  type Moscow, type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
+  type Moscow, type NodeChanges, type PasteItem, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
 import { PasteList } from "../components/PasteList";
@@ -152,10 +152,12 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
     onError,
   });
   const paste = useMutation({
-    mutationFn: (list: { label: string; is_done: boolean; is_blocking: boolean }[]) => actions.pasteItems(node, list),
+    mutationFn: ({ list, columns }: { list: PasteItem[]; columns: string[] | null }) => actions.pasteItems(node, list, columns),
     onSuccess: () => setPasting(false), onError,
   });
   useEffect(() => setPasting(false), [node.id]);
+  const cols = node.checklist_columns?.length ? node.checklist_columns : null;
+  const unTable = useMutation({ mutationFn: () => actions.setChecklistColumns(node, null), onError });
   const done = items.filter((c) => c.is_done).length;
   function move(c: ChecklistItem, delta: number) {
     const ids = items.map((x) => x.id);
@@ -187,6 +189,17 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
           </label>
         </div>
       )}
+      {cols && (
+        <div className="row between tablebar">
+          <span className="note">{t("Tableau : {list}", { list: cols.join(" · ") })}</span>
+          {canEdit && (
+            <button type="button" className="btn ghost sm" disabled={unTable.isPending} onClick={() => unTable.mutate()}
+              title={t("La tuile montre alors une simple liste de cases ; les colonnes reviennent en collant à nouveau le tableau")}>
+              {t("Revenir à une simple liste")}
+            </button>
+          )}
+        </div>
+      )}
       {items.length === 0 && <p className="note">{t("Aucun élément.")}{canEdit ? " " + t("Ajoutez-en ci-dessous ou partez d'un modèle.") : ""}</p>}
       <ul>
         {items.map((c, i) => (
@@ -205,6 +218,11 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
             ) : (
               <span className="grow" onDoubleClick={() => canEdit && setEditing(c.id)} title={canEdit ? t("Double-cliquez pour renommer") : undefined}>
                 {c.label}{c.is_blocking && <em className="blocking"> {t("bloquant")}</em>}
+                {cols && c.cells && (
+                  <span className="cells">
+                    {c.cells.map((v, k) => (v && v !== c.label ? <span key={k} title={cols[k]}>{v}</span> : null))}
+                  </span>
+                )}
               </span>
             )}
             {canEdit && editing !== c.id && (
@@ -253,7 +271,7 @@ function Checklist({ projectId, node, canEdit, canCheck, onError, actions }: {
           </div>
           {pasting && (
             <PasteList projectId={projectId} node={node} busy={paste.isPending}
-              onAdd={(list) => paste.mutate(list)} onClose={() => setPasting(false)} onError={onError} />
+              onAdd={(list, columns) => paste.mutate({ list, columns })} onClose={() => setPasting(false)} onError={onError} />
           )}
         </>
       )}

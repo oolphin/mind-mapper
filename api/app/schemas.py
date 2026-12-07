@@ -119,6 +119,7 @@ class ChecklistOut(BaseModel):
     is_done: bool
     is_blocking: bool
     check: CheckOut | None = None
+    cells: list[str] | None = None
 
 
 class AssignmentOut(BaseModel):
@@ -186,6 +187,7 @@ class NodeOut(BaseModel):
     version: int
     x: float | None = None
     y: float | None = None
+    checklist_columns: list[str] | None = None
     checklist: list[ChecklistOut]
     assignment: AssignmentOut | None  # équipe affectée
     assignees: list[AssigneeOut] = []
@@ -226,6 +228,7 @@ class ChecklistItemIn(BaseModel):
     id: uuid.UUID | None = None
     is_done: bool = False
     position: int | None = Field(default=None, ge=0, le=10_000)
+    cells: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=30)
 
 
 class ChecklistItemPatch(BaseModel):
@@ -237,16 +240,27 @@ class ChecklistOrder(BaseModel):
     ids: list[uuid.UUID] = Field(max_length=500)
 
 
+Cell = Annotated[str, Field(max_length=300)]
+
+
 class ChecklistPasteItem(BaseModel):
     label: str = Field(min_length=1, max_length=300)
     is_blocking: bool = False
     is_done: bool = False
+    # Toutes les colonnes de la ligne, quand on garde le tableau collé.
+    cells: list[Cell] | None = Field(default=None, max_length=30)
 
 
 class ChecklistPaste(BaseModel):
     """Liste collée depuis un tableau ou un texte, déjà relue dans l'aperçu."""
 
     items: list[ChecklistPasteItem] = Field(min_length=1, max_length=500)
+    # En-têtes du tableau ; remplacent ceux déjà sur la tâche. Absent = simple liste.
+    columns: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=30)
+
+
+class ChecklistColumns(BaseModel):
+    columns: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=30)
 
 
 class ChecklistFromTemplate(BaseModel):

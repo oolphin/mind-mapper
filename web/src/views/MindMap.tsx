@@ -69,13 +69,21 @@ export function phasePercent(n: PlanNode, all: PlanNode[], byId = computeProgres
  * mesurée : repliée, une ligne d'infos et une personne par ligne ; agrandie, une ligne par
  * information et deux personnes par ligne. Relevé sur styles.css (.node).
  */
-function tileHeight(open: boolean, facts: number, people: number, checks = 0): number {
-  const list = checks ? 8 + 21 * (open ? checks : Math.min(checks, TILE_CHECKS + 1)) : 0;
+function tileHeight(open: boolean, facts: number, people: number, checks = 0, table = false): number {
+  // Agrandie, la liste défile au-delà d'une quinzaine de lignes (voir .scroll dans styles.css).
+  const rows = open ? Math.min(checks, 14) : Math.min(checks, TILE_CHECKS + 1);
+  const list = checks ? 8 + (table ? 20 : 0) + 21 * rows : 0;
   if (open) return Math.round(55 + facts * 18.5 + (people ? 20 * Math.ceil(people / 2) : 0) + list);
   return 62 + people * 23 + list;
 }
 /** Points de check-list montrés sur une tuile repliée ; les autres apparaissent en l'agrandissant. */
 const TILE_CHECKS = 4;
+/** Largeur d'une tuile : plus large quand sa check-list est un tableau à plusieurs colonnes. */
+function tileWidth(n: PlanNode, open: boolean): number {
+  const cols = n.checklist.length ? n.checklist_columns?.length ?? 0 : 0;
+  if (cols > 1) return open ? Math.min(640, 300 + 110 * (cols - 1)) : Math.min(420, WIDE + 60 * (cols - 1));
+  return open ? WIDE : W;
+}
 
 /** Une ligne de la tuile agrandie, traduite : intitulé et valeur. */
 function factRow(f: Fact): [string, string] {
@@ -103,6 +111,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
   const checks = open ? node.checklist : node.checklist.slice(0, TILE_CHECKS);
   const hidden = node.checklist.length - checks.length;
+  const cols = node.checklist_columns?.length ? node.checklist_columns : null;
   const [over, setOver] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenuAt(null), []);
@@ -139,7 +148,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   return (
     <div
       className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate || cleared ? " celebrate" : ""}${cleared ? " cleared" : ""}${open ? " open" : ""}`}
-      style={{ width: open ? WIDE : W }}
+      style={{ width: tileWidth(node, open) }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
     >
@@ -179,8 +188,41 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
           {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
         </div>
       )}
-      {node.checklist.length > 0 && (
-        <ul className="tchecks nodrag nowheel" aria-label={t("Check-list de « {title} »", { title: node.title })}>
+      {node.checklist.length > 0 && cols && (
+        <div className={`ttable nodrag nowheel${open ? " scroll" : ""}`}>
+          <table aria-label={t("Check-list de « {title} »", { title: node.title })}>
+            <thead>
+              <tr>
+                <th scope="col" title={t("{done}/{total} cochés", { done: prog.itemsDone, total: prog.itemsTotal })}>✓</th>
+                {cols.map((h, k) => <th key={k} scope="col" title={h}>{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {checks.map((c) => (
+                <tr key={c.id} className={c.is_done ? "done" : undefined}
+                  onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                  <td>
+                    <input type="checkbox" checked={c.is_done} disabled={!canStatus}
+                      aria-label={t("{label} : traité", { label: c.label })}
+                      onChange={(e) => onCheck(node.id, c.id, e.target.checked)} />
+                  </td>
+                  {cols.map((_, k) => {
+                    const v = c.cells ? (c.cells[k] ?? "") : k === 0 ? c.label : "";
+                    return <td key={k} title={v}>{v}{k === 0 && c.is_blocking && <em className="blk" title={t("bloquant")}>!</em>}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {hidden > 0 && (
+            <button className="nodrag more" onClick={(e) => { e.stopPropagation(); onToggle(node.id); }}>
+              {t("+ {n} autre(s)…", { n: hidden })}
+            </button>
+          )}
+        </div>
+      )}
+      {node.checklist.length > 0 && !cols && (
+        <ul className={`tchecks nodrag nowheel${open ? " scroll" : ""}`} aria-label={t("Check-list de « {title} »", { title: node.title })}>
           {checks.map((c) => (
             <li key={c.id} className={c.is_done ? "done" : undefined}>
               <label title={c.label} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -542,9 +584,9 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
     const heightOf = (n: PlanNode) => {
       const open = opened.has(n.id), kids = kidCount.get(n.id) ?? 0;
       const facts = open ? tileFacts(n, prog.get(n.id)!, { kids, waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), people: n.assignees.map((a) => ({ name: a.user_id, lead: a.is_lead })) }).length : 0;
-      return sizes.get(n.id) ?? tileHeight(open, facts, n.assignees.length, n.checklist.length);
+      return sizes.get(n.id) ?? tileHeight(open, facts, n.assignees.length, n.checklist.length, !!n.checklist_columns?.length);
     };
-    const pos = placeAll(data, heightOf, (n) => (opened.has(n.id) ? WIDE : W));
+    const pos = placeAll(data, heightOf, (n) => tileWidth(n, opened.has(n.id)));
     const nodes: Card[] = data.map((n) => ({
       id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
       // Une tuile agrandie passe devant ses voisines, qu'elle peut recouvrir.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanLabel, duplicates, fromLines, fromTable, guessTable, parsePasted, splitDelimited } from "../src/pasteList.ts";
+import { tableColumns, cleanLabel, duplicates, fromLines, fromTable, guessTable, parsePasted, splitDelimited } from "../src/pasteList.ts";
 
 test("puces, numéros et cases retirés", () => {
   assert.deepEqual(cleanLabel("- Prévenir le support"), { label: "Prévenir le support", done: null });
@@ -31,8 +31,8 @@ test("cellules copiées depuis Excel : en-tête, colonne Fait et Bloquant devin�
   const src = parsePasted("N°\tAction\tFait\tBloquant\n1\tCâbler le switch\tx\t\n2\tTester le ping\t\toui\n");
   const rows = src.sheets[0].rows;
   const choice = guessTable(rows);
-  assert.deepEqual(choice, { column: 1, header: true, doneCol: 2, blockCol: 3 });
-  assert.deepEqual(fromTable(rows, choice), [
+  assert.deepEqual(choice, { column: 1, header: true, doneCol: 2, blockCol: 3, table: true });
+  assert.deepEqual(fromTable(rows, { ...choice, table: false }), [
     { label: "Câbler le switch", done: true, blocking: false },
     { label: "Tester le ping", done: false, blocking: true },
   ]);
@@ -58,7 +58,7 @@ test("cellule Excel sur plusieurs lignes, guillemets", () => {
 test("CSV à points-virgules et tableau Markdown", () => {
   assert.deepEqual(parsePasted("Action;Fait\nCâbler;x\nTester;\n").sheets[0].rows, [["Action", "Fait"], ["Câbler", "x"], ["Tester", ""]]);
   const md = parsePasted("| Tâche | OK |\n|---|:-:|\n| Câbler | ✓ |\n| Tester | |").sheets[0].rows;
-  assert.deepEqual(fromTable(md, guessTable(md)), [
+  assert.deepEqual(fromTable(md, { ...guessTable(md), table: false }), [
     { label: "Câbler", done: true, blocking: false },
     { label: "Tester", done: false, blocking: false },
   ]);
@@ -84,4 +84,22 @@ test("fête : seulement les check-lists qui passent à tout coché", async () =>
   ]);
   assert.deepEqual(step.ids, ["x"]);
   assert.equal(newlyCleared(step.now, [{ id: "y", checklist: [] }]).ids.length, 0);
+});
+
+test("en-tête sans mot connu (Server Name, IP) et tableau gardé", () => {
+  const rows = parsePasted("Server Name\tIP\tFait\nSRV-FIC-01\t10.1.0.12\tx\nSRV-GIT-02\t10.1.0.20\t\n").sheets[0].rows;
+  const choice = guessTable(rows);
+  assert.equal(choice.header, true);
+  assert.equal(choice.column, 0);
+  assert.equal(choice.doneCol, 2);
+  assert.deepEqual(tableColumns(rows, choice), { idx: [0, 1], names: ["Server Name", "IP"] });
+  assert.deepEqual(fromTable(rows, choice), [
+    { label: "SRV-FIC-01", done: true, blocking: false, cells: ["SRV-FIC-01", "10.1.0.12"] },
+    { label: "SRV-GIT-02", done: false, blocking: false, cells: ["SRV-GIT-02", "10.1.0.20"] },
+  ]);
+  // Sans en-tête, les colonnes prennent la lettre du tableur ; une colonne vide est écartée.
+  const plain = [["a", "", "1"], ["b", "", "2"]];
+  assert.deepEqual(tableColumns(plain, { column: 0, header: false, doneCol: null, blockCol: null, table: true }).names, ["A", "C"]);
+  // Une première ligne de données (avec chiffres) n'est pas prise pour un en-tête.
+  assert.equal(guessTable([["SRV-01", "10.0.0.1"], ["SRV-02", "10.0.0.2"]]).header, false);
 });

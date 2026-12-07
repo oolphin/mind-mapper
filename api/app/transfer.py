@@ -89,6 +89,8 @@ class ChecklistX(_In):
     done_at: datetime | None = None
     # Vérification automatique (réglage seulement, pas le dernier résultat)
     check: CheckConfig | None = None
+    # Cellules du tableau collé ; absentes des fichiers d'avant les colonnes.
+    cells: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=30)
 
 
 class AssigneeX(_In):
@@ -118,6 +120,7 @@ class NodeX(_In):
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
     checklist: list[ChecklistX] = Field(default_factory=list, max_length=500)
+    checklist_columns: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=30)
 
 
 class EntryX(_In):
@@ -429,12 +432,14 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                     for a in n.assignees
                     if a.user_id in person_ref
                 ],
+                **({"checklist_columns": n.checklist_columns} if n.checklist_columns else {}),
                 "checklist": [
                     {
                         "label": c.label,
                         "is_done": c.is_done,
                         "is_blocking": c.is_blocking,
                         "done_at": _iso(c.done_at),
+                        **({"cells": c.cells} if c.cells else {}),
                         **(
                             {
                                 "check": {
@@ -642,6 +647,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 rollback_min=n.rollback_min,
                 is_no_return=n.is_no_return,
                 moscow=n.moscow,
+                checklist_columns=n.checklist_columns,
                 x=n.x,
                 y=n.y,
             )
@@ -670,6 +676,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                     check_target=c.check.target if c.check else None,
                     check_port=c.check.port if c.check else None,
                     check_expect=c.check.expect if c.check else None,
+                    cells=c.cells,
                 )
             )
             items += 1

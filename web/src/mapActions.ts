@@ -4,7 +4,7 @@
 // d'annulation est enregistrée seulement si le serveur l'a acceptée.
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api, type CheckConfig, type ChecklistItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
+import { api, type CheckConfig, type ChecklistItem, type PasteItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
 import { historyFor, type Step, UndoConflict } from "./history";
 import { t } from "./i18n";
 
@@ -335,7 +335,7 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
       record({
         label: t("supprimer {title} de la check-list", { title: q(item.label) }),
         undo: () => api.addItem(pid, node.id, item.label, {
-          id: item.id, is_blocking: item.is_blocking, is_done: item.is_done, position,
+          id: item.id, is_blocking: item.is_blocking, is_done: item.is_done, position, cells: item.cells,
         }).then(() => undefined),
         redo: () => api.deleteItem(pid, item.id).then(() => undefined),
       });
@@ -359,23 +359,41 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
     },
 
     /** Liste collée (tableau ou texte), ajoutée d'un coup : une seule étape Ctrl+Z. */
-    async pasteItems(node: PlanNode, items: { label: string; is_done: boolean; is_blocking: boolean }[]) {
+    async pasteItems(node: PlanNode, items: PasteItem[], columns?: string[] | null) {
       const known = new Set(node.checklist.map((c) => c.id));
-      const out = await api.pasteItems(pid, node.id, items);
+      const columnsBefore = node.checklist_columns ?? null;
+      const out = await api.pasteItems(pid, node.id, items, columns);
       const added = out.checklist.map((c, position) => ({ c, position })).filter(({ c }) => !known.has(c.id));
       if (added.length) {
         record({
           label: t("coller {n} élément(s) dans la check-list de {title}", { n: added.length, title: q(node.title) }),
-          undo: async () => { for (const { c } of added) await api.deleteItem(pid, c.id); },
+          undo: async () => {
+            for (const { c } of added) await api.deleteItem(pid, c.id);
+            if (columns) await api.setChecklistColumns(pid, node.id, columnsBefore);
+          },
           redo: async () => {
             for (const { c, position } of added) {
-              await api.addItem(pid, node.id, c.label, { id: c.id, is_blocking: c.is_blocking, is_done: c.is_done, position });
+              await api.addItem(pid, node.id, c.label, { id: c.id, is_blocking: c.is_blocking, is_done: c.is_done, position, cells: c.cells });
             }
+            if (columns) await api.setChecklistColumns(pid, node.id, out.checklist_columns ?? null);
           },
         });
       }
       reload();
       return added.length;
+    },
+
+    /** Colonnes du tableau de la check-list (null = simple liste). */
+    async setChecklistColumns(node: PlanNode, columns: string[] | null) {
+      const before = node.checklist_columns ?? null;
+      await api.setChecklistColumns(pid, node.id, columns);
+      record({
+        label: columns ? t("afficher la check-list de {title} en tableau", { title: q(node.title) })
+          : t("afficher la check-list de {title} en liste", { title: q(node.title) }),
+        undo: () => api.setChecklistColumns(pid, node.id, before).then(() => undefined),
+        redo: () => api.setChecklistColumns(pid, node.id, columns).then(() => undefined),
+      });
+      reload();
     },
 
     async applyTemplate(node: PlanNode, key: string, name: string) {

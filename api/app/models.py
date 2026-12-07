@@ -299,6 +299,8 @@ class PlanNode(Timestamped, Base):
     is_no_return: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     # Priorité MoSCoW (must, should, could, wont) ; vide = pas encore classée.
     moscow: Mapped[str | None] = mapped_column(String(8))
+    # En-têtes du tableau collé dans la check-list (« Server Name », « IP »…) ; vide = simple liste.
+    checklist_columns: Mapped[list[str] | None] = mapped_column(Json)
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )
@@ -343,6 +345,8 @@ class ChecklistItem(Timestamped, Base):
     check_ok: Mapped[bool | None] = mapped_column(Boolean)
     check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     check_detail: Mapped[str | None] = mapped_column(String(300))
+    # Cellules de la ligne collée, dans l'ordre de checklist_columns de la tâche.
+    cells: Mapped[list[str] | None] = mapped_column(Json)
 
     @property
     def check(self) -> dict | None:

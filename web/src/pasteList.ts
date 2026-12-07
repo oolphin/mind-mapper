@@ -11,8 +11,12 @@ export interface Sheet { name: string; rows: string[][] }
 export interface Line { label: string; done: boolean; heading?: boolean }
 /** Ce qu'on a trouvé dans le texte collé ou dans le fichier lu par le serveur. */
 export interface Source { sheets: Sheet[]; lines: Line[] }
-export interface Picked { label: string; done: boolean; blocking: boolean; heading?: boolean }
-export interface TableChoice { column: number; header: boolean; doneCol: number | null; blockCol: number | null }
+export interface Picked { label: string; done: boolean; blocking: boolean; heading?: boolean; cells?: string[] }
+/**
+ * column : colonne qui donne le libellé ; header : 1re ligne = en-têtes ; doneCol / blockCol : colonnes
+ * « fait » et « bloquant » ; table : garder toutes les autres colonnes pour les afficher en tableau.
+ */
+export interface TableChoice { column: number; header: boolean; doneCol: number | null; blockCol: number | null; table: boolean }
 
 export const MAX_LABEL = 300;
 export const MAX_ITEMS = 500;
@@ -117,7 +121,8 @@ export function guessTable(rows: string[][]): TableChoice {
   const width = Math.max(0, ...rows.map((r) => r.length));
   const head = (rows[0] ?? []).map(fold);
   const known = (re: RegExp) => head.findIndex((h) => re.test(h));
-  const header = rows.length > 1 && head.some((h) => LABEL_HEAD.test(h) || DONE_HEAD.test(h) || BLOCK_HEAD.test(h) || OTHER_HEAD.test(h));
+  const header = rows.length > 1
+    && (head.some((h) => LABEL_HEAD.test(h) || DONE_HEAD.test(h) || BLOCK_HEAD.test(h) || OTHER_HEAD.test(h)) || looksLikeHeader(rows));
   const body = header ? rows.slice(1) : rows;
   const doneLike = (c: number) => {
     const vals = body.map((r) => r[c] ?? "").filter(Boolean);
@@ -143,12 +148,45 @@ export function guessTable(rows: string[][]): TableChoice {
   }
   if (doneCol === column) doneCol = null;
   if (blockCol === column) blockCol = null;
-  return { column, header, doneCol, blockCol };
+  return { column, header, doneCol, blockCol, table: width > 1 };
+}
+
+/** Une cellule « de données » : chiffres, adresse IP, nom de machine avec un numéro… */
+const hasDigit = (v: string) => /\d/.test(v);
+
+/**
+ * En-tête sans mot connu (« Server Name », « IP ») : une 1re ligne pleine, sans chiffre, alors que
+ * dans au moins une colonne la plupart des lignes suivantes en ont (SRV-01, 10.1.0.12…).
+ */
+function looksLikeHeader(rows: string[][]): boolean {
+  const [first, ...body] = rows;
+  if (!first?.length || first.some((c) => !c || hasDigit(c) || c.length > 60)) return false;
+  const width = Math.max(...rows.map((r) => r.length));
+  for (let c = 0; c < width; c++) {
+    const vals = body.map((r) => r[c] ?? "").filter(Boolean);
+    if (vals.length && vals.filter(hasDigit).length >= 0.6 * vals.length) return true;
+  }
+  return false;
+}
+
+/** Colonnes gardées dans le tableau (toutes sauf « fait » et « bloquant ») et leur nom. */
+export function tableColumns(rows: string[][], choice: TableChoice): { idx: number[]; names: string[] } {
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  const idx: number[] = [];
+  for (let c = 0; c < width; c++) {
+    if (c === choice.doneCol || c === choice.blockCol) continue;
+    // Colonne vide partout : inutile sur la tuile.
+    if (!(choice.header ? rows.slice(1) : rows).some((r) => (r[c] ?? "").trim())) continue;
+    idx.push(c);
+  }
+  const names = idx.map((c) => (choice.header && rows[0]?.[c]?.trim()) || String.fromCharCode(65 + (c % 26)));
+  return { idx, names: names.map((n) => n.slice(0, 80)) };
 }
 
 /** Éléments d'un tableau selon le choix de colonne (et d'en-tête). */
 export function fromTable(rows: string[][], choice: TableChoice): Picked[] {
   const out: Picked[] = [];
+  const keep = choice.table ? tableColumns(rows, choice).idx : null;
   for (const r of choice.header ? rows.slice(1) : rows) {
     const { label, done } = cleanLabel(r[choice.column] ?? "");
     if (!label) continue;
@@ -156,6 +194,7 @@ export function fromTable(rows: string[][], choice: TableChoice): Picked[] {
       label,
       done: choice.doneCol !== null ? isDoneValue(r[choice.doneCol] ?? "") : !!done,
       blocking: choice.blockCol !== null && isDoneValue(r[choice.blockCol] ?? ""),
+      ...(keep ? { cells: keep.map((c) => (r[c] ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL)) } : {}),
     });
   }
   return out;

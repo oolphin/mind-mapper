@@ -39,6 +39,8 @@ KINDS: tuple[str, ...] = ("ping", "tcp", "http", "dns")
 # Nom d'hôte RFC 1123 : pas de tiret en tête, donc rien qui ressemble à une option.
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 HOSTNAME = re.compile(rf"^(?=.{{1,253}}$){_LABEL}(?:\.{_LABEL})*\.?$")
+# Chemin et requête d'URL : caractères permis par la RFC 3986 seulement (ni espace, ni retour à la ligne).
+PATH = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]{0,1000}$")
 STATUS_RANGE = re.compile(r"^\s*(\d{3})(?:\s*-\s*(\d{3}))?\s*$")
 MAX_PARALLEL = 8
 
@@ -83,7 +85,7 @@ def parse_url(value: str) -> tuple[str, str, int, str]:
     path = parts.path or "/"
     if parts.query:
         path += "?" + parts.query
-    if any(c in path for c in "\r\n "):
+    if not PATH.match(path):
         raise CheckProblem("caractère interdit dans le chemin")
     return parts.scheme, host, port, path
 
@@ -321,11 +323,12 @@ async def _status_line(address: str, host: str, port: int, path: str, tls: bool,
         hostport = host if port in (80, 443) else f"{host}:{port}"
         if ":" in host and not host.startswith("["):
             hostport = f"[{host}]" if port in (80, 443) else f"[{host}]:{port}"
-        request = (
+        head = (
             f"GET {path} HTTP/1.1\r\nHost: {hostport}\r\nUser-Agent: MindMapper-verification\r\n"
             "Accept: */*\r\nConnection: close\r\n\r\n"
         )
-        writer.write(request.encode("ascii", "strict"))
+        # Hôte validé (IP ou nom RFC 1123) et chemin limité aux caractères de la RFC 3986 : pas d'injection d'en-tête.
+        writer.write(head.encode("ascii", "strict"))
         await asyncio.wait_for(writer.drain(), timeout=timeout)
         line = await asyncio.wait_for(reader.readline(), timeout=timeout)
     finally:

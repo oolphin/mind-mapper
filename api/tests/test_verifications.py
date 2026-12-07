@@ -70,6 +70,8 @@ def test_reglage_valide():
         {"kind": "http", "target": "ftp://srv.lan"},
         {"kind": "http", "target": "http://user:pw@srv.lan"},
         {"kind": "http", "target": "http://srv.lan", "expect": "abc"},
+        {"kind": "http", "target": "http://srv.lan/a\r\nX-Injecte: 1"},
+        {"kind": "http", "target": "http://srv.lan/a b"},
         {"kind": "telnet", "target": "srv.lan"},
     ):
         with pytest.raises(ValueError):

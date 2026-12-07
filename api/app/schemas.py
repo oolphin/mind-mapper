@@ -129,6 +129,7 @@ class NodePatch(BaseModel):
     status: NodeStatus | None = None
     due_at: datetime | None = None
     is_key_point: bool | None = None
+    weight: int | None = Field(default=None, ge=0, le=10)
     team_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
 
@@ -143,6 +144,7 @@ class NodeOut(BaseModel):
     status: NodeStatus
     due_at: datetime | None
     is_key_point: bool
+    weight: int = 1
     version: int
     x: float | None = None
     y: float | None = None

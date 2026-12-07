@@ -99,6 +99,7 @@ class NodeX(_In):
     status: NodeStatus = NodeStatus.a_faire
     due_at: datetime | None = None
     is_key_point: bool = False
+    weight: int = Field(default=1, ge=0, le=10)
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
@@ -365,6 +366,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "status": n.status.value,
                 "due_at": _iso(n.due_at),
                 "is_key_point": n.is_key_point,
+                "weight": n.weight,
                 "x": n.x,
                 "y": n.y,
                 "assignees": [
@@ -544,6 +546,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 status=n.status,
                 due_at=n.due_at,
                 is_key_point=n.is_key_point,
+                weight=n.weight,
                 x=n.x,
                 y=n.y,
             )

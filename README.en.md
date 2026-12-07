@@ -48,6 +48,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 🗺️ **A map you can work with** | Phases, milestones and tasks as a mind map. Drop a tile onto another to attach it, draw a line to say "this one first". A task waiting on an unfinished step shows it on its own. |
 | ↶ **Room for mistakes** | Ctrl+Z and Ctrl+Y across the whole map: deleted tile, overwritten title, wrong attachment, checklist. A deleted task comes back with its subtasks and people. Deleted interventions go to a bin and can be restored for 30 days (adjustable). Undo never overwrites a colleague's work. |
 | ✅ **Checklists that hold up in the field** | Blocking items, reusable templates (switch, server, re-IP, cutover, acceptance), progress that rolls up to the phase. Technicians tick, the project lead sees it. |
+| 📊 **Progress at a glance** | A coloured ring on every tile, worked out from subtasks and checklists at every level, with an adjustable weight per task. Overall progress for the whole intervention at the top of the map, and a list of what is left for each person, which you can highlight on the map. |
 | 👥 **Several people per task** | Drag people's badges onto tiles, a star marks the task lead. The cabling contractor can be on the map without having an account. |
 | 🌐 **An addressing plan that checks for you** | Old and new network, VLAN, gateway. Duplicates, out-of-range addresses, a device sitting on the gateway's address and overlapping networks are flagged straight away. All-or-nothing CSV import. |
 | 📄 **Your Excel schedule becomes a map** | Drop an Excel, Word, PDF or CSV file: phases, tasks, owners, dates, checklists and the addressing plan are proposed. You review, fix, create. The analysis runs locally, with no AI and no outside service. |
@@ -72,6 +73,10 @@ All screenshots come from the demo data set that ships with the code. Companies,
 **The map and a task's details.** On the left, a datacenter move, phase by phase. On the right, the selected task, its people and its checklist.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map of a datacenter move, with a task's detail panel" width="100%"></picture>
+
+**What is left, person by person.** Every tile carries its progress ring, and the whole intervention has its own at the top of the map. The “To do by person” list shows each person's remaining tasks and checklist items; here the map highlights only Camille’s tasks.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="List of what is left for each person, with the map filtered on one person" width="100%"></picture>
 
 <table>
   <tr>

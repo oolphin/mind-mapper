@@ -49,6 +49,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 🗺️ **Une carte qui se manipule** | Phases, jalons et tâches en mind map. On glisse une tuile sur une autre pour la rattacher, on tire un trait pour dire « celle-ci d'abord ». Une tâche qui attend une étape pas finie le signale toute seule. |
 | ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
 | ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
+| 📊 **L'avancement d'un coup d'œil** | Un anneau coloré sur chaque tuile, calculé à partir des sous-tâches et des check-lists, à tous les niveaux, avec un poids réglable par tâche. L'avancement de toute l'intervention en tête de carte, et la liste de ce qui reste à faire pour chaque personne, qu'on peut mettre en avant sur la carte. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
 | 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
@@ -73,6 +74,10 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 **La carte et le détail d'une tâche.** À gauche, le déménagement d'un datacenter, phase par phase. À droite, la tâche sélectionnée, ses personnes et sa check-list.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/carte-et-checklist.png"><img src="docs/captures/clair/carte-et-checklist.png" alt="Mind map d'un déménagement de datacenter, avec le panneau de détail d'une tâche" width="100%"></picture>
+
+**Ce qui reste à faire, par personne.** Chaque tuile porte son anneau d'avancement, l'intervention entière a le sien en tête de carte. La liste « À faire par intervenant » donne les tâches et les points restants de chacun ; ici, la carte ne fait ressortir que les tâches de Camille.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/a-faire-par-intervenant.png"><img src="docs/captures/clair/a-faire-par-intervenant.png" alt="Liste de ce qui reste à faire par personne, avec la carte filtrée sur une personne" width="100%"></picture>
 
 <table>
   <tr>

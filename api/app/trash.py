@@ -47,6 +47,7 @@ NODE_COLUMNS = (
     "status",
     "due_at",
     "is_key_point",
+    "weight",
     "version",
     "created_at",
 )
@@ -217,6 +218,8 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 status=NodeStatus(n["status"]),
                 due_at=_date(n["due_at"]),
                 is_key_point=n["is_key_point"],
+                # Les tâches mises à la corbeille avant l'arrivée du poids n'en ont pas.
+                weight=n.get("weight", 1),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
             )

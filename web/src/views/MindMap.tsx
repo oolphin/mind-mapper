@@ -6,11 +6,14 @@ import {
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type Person, type PlanNode, STATUS_LABEL } from "../api";
 import { initials } from "../components/ModeSwitch";
+import { ProgressRing } from "../components/ProgressRing";
 import { UndoToast } from "../components/UndoToast";
 import { type History, type Step, typing, useHistory } from "../history";
 import { useMapActions } from "../mapActions";
 import { MapTrash } from "./MapTrash";
 import { NodePanel } from "./NodePanel";
+import { type Focus, NOBODY, PeopleTodo } from "./PeopleTodo";
+import { computeProgress, overall, type Progress, workByPerson } from "../progress";
 import { Workspace } from "./Workspace";
 import { t } from "../i18n";
 
@@ -18,23 +21,17 @@ const W = 220, H = 56, GX = 60, GY = 18;
 const PERSON = "application/x-mind-mapper-person";
 const NONE: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
+/** Relecture de la carte en tâche de fond : l'avancement saisi par les autres apparaît seul. */
+const LIVE_MS = 15_000;
 
 type Who = { id: string; name: string; lead: boolean };
 type CardData = {
-  node: PlanNode; done: number; total: number; who: Who[]; waiting: string[];
-  canEdit: boolean; dropTarget: boolean;
+  node: PlanNode; prog: Progress; kids: number; who: Who[]; waiting: string[];
+  canEdit: boolean; dropTarget: boolean; look: "" | "dim" | "trail" | "focus";
   onAssign: (nodeId: string, personId: string) => void;
   onUnassign: (nodeId: string, personId: string) => void;
 };
 type Card = Node<CardData>;
-
-function progress(n: PlanNode, all: PlanNode[]): { done: number; total: number } {
-  const kids = all.filter((k) => k.parent_id === n.id);
-  return kids.reduce(
-    (acc, k) => { const p = progress(k, all); return { done: acc.done + p.done, total: acc.total + p.total }; },
-    { done: n.checklist.filter((c) => c.is_done).length, total: n.checklist.length },
-  );
-}
 
 /** Disposition en arbre horizontal : une feuille par ligne, le parent centré sur ses enfants. */
 function autoLayout(all: PlanNode[]): Map<string, { x: number; y: number }> {
@@ -82,9 +79,18 @@ function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign, onUnassign } = data;
+  const { node, prog, kids, who, waiting, canEdit, dropTarget, look, onAssign, onUnassign } = data;
   const [over, setOver] = useState(false);
-  const pct = total ? Math.round((done * 100) / total) : 0;
+  const master = kids > 0;
+  const below = prog.tasksTotal - 1, belowDone = prog.tasksDone - (node.status === "termine" ? 1 : 0);
+  // Ligne d'infos sur une seule ligne : le détail complet reste en info-bulle.
+  const meta = [
+    STATUS_LABEL[node.status],
+    master ? t("{done}/{total} sous-tâches", { done: belowDone, total: below }) : "",
+    prog.itemsTotal ? t("{done}/{total} points cochés", { done: prog.itemsDone, total: prog.itemsTotal }) : "",
+    prog.blockedBelow ? t("{n} sous-tâche(s) bloquée(s)", { n: prog.blockedBelow }) : "",
+    waiting.length ? t("Attend : {list}", { list: waiting.join(", ") }) : "",
+  ].filter(Boolean).join(" · ");
   const accept = (e: DragEvent) => {
     if (!canEdit || !e.dataTransfer.types.includes(PERSON)) return;
     e.preventDefault();
@@ -93,15 +99,22 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   };
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}`}
       style={{ width: W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
     >
       <Handle type="target" position={Position.Left} isConnectable={canEdit} />
-      <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />{node.title}</div>
-      <div className="m">
-        {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${t("{pct} %", { pct })}` : STATUS_LABEL[node.status]}
+      <div className="head">
+        <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} /><span>{node.title}</span></div>
+        <ProgressRing pct={prog.pct} state={prog.state} size={master ? 36 : 30}
+          label={t("{title} : {pct} % d'avancement", { title: node.title, pct: prog.pct })} />
+      </div>
+      <div className="m" title={meta}>
+        {node.kind === "jalon" ? "◆ " : ""}
+        {master ? t("{done}/{total} sous-tâches", { done: belowDone, total: below })
+          : prog.itemsTotal > 0 ? t("{done}/{total} points", { done: prog.itemsDone, total: prog.itemsTotal }) : STATUS_LABEL[node.status]}
+        {prog.blockedBelow > 0 && <span className="block-tag">{t(" · ⚠ {n}", { n: prog.blockedBelow })}</span>}
         {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
       </div>
       {who.length > 0 && (
@@ -117,7 +130,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
           ))}
         </div>
       )}
-      {total > 0 && <div className="bar"><b style={{ width: `${pct}%` }} /></div>}
+      <div className={`bar r-${prog.state}`}><b style={{ width: `${prog.pct}%` }} /></div>
       <Handle type="source" position={Position.Right} isConnectable={canEdit} />
     </div>
   );
@@ -142,13 +155,18 @@ const errorText = (e: Error) =>
 function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const qc = useQueryClient();
   const flow = useReactFlow<Card>();
-  const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
-  const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
+  // Pas de relecture pendant un glisser : la tuile ne doit pas sauter sous la souris.
+  const dragging = useRef(false);
+  const live = () => (dragging.current ? false : LIVE_MS);
+  const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId), refetchInterval: live });
+  const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId), refetchInterval: live });
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [selected, setSelected] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<{ source: string; target: string } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [focus, setFocus] = useState<Focus>(null);
+  const [todoOpen, setTodoOpen] = useState(false);
   const reload = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["nodes", projectId] });
     qc.invalidateQueries({ queryKey: ["deps", projectId] });
@@ -157,6 +175,30 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const depList = deps.data ?? NO_DEPS;
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
   const nameOf = (id: string) => directory.data?.find((p) => p.id === id)?.display_name ?? "?";
+  const prog = useMemo(() => computeProgress(data), [data]);
+  const total = useMemo(() => overall(data, prog), [data, prog]);
+  const work = useMemo(() => workByPerson(data, prog), [data, prog]);
+
+  /**
+   * Filtre par personne : ses tâches ressortent, leurs tâches maîtres restent lisibles
+   * pour garder le contexte, le reste s'efface.
+   */
+  const looks = useMemo(() => {
+    const out = new Map<string, CardData["look"]>();
+    if (!focus) return out;
+    const kids = new Set(data.map((n) => n.parent_id));
+    const hit = (n: PlanNode) => focus === NOBODY
+      ? !n.assignees.length && !kids.has(n.id) && n.status !== "termine"
+      : n.assignees.some((a) => a.user_id === focus);
+    for (const n of data) out.set(n.id, "dim");
+    for (const n of data.filter(hit)) {
+      out.set(n.id, "focus");
+      for (let p = n.parent_id ? byId.get(n.parent_id) : undefined; p; p = p.parent_id ? byId.get(p.parent_id) : undefined) {
+        if (out.get(p.id) === "dim") out.set(p.id, "trail");
+      }
+    }
+    return out;
+  }, [focus, data, byId]);
 
   const actions = useMapActions(projectId);
   const history = useHistory(projectId);
@@ -236,26 +278,42 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       const before = byId.get(d.depends_on_id);
       if (before && before.status !== "termine") waiting.set(d.node_id, [...(waiting.get(d.node_id) ?? []), before.title]);
     }
+    const kidCount = new Map<string, number>();
+    for (const n of data) if (n.parent_id) kidCount.set(n.parent_id, (kidCount.get(n.parent_id) ?? 0) + 1);
     const nodes: Card[] = data.map((n) => ({
       id: n.id, type: "card", position: pos.get(n.id) ?? { x: 0, y: 0 }, draggable: canEdit,
       data: {
-        node: n, ...progress(n, data),
+        node: n, prog: prog.get(n.id)!, kids: kidCount.get(n.id) ?? 0, look: looks.get(n.id) ?? "",
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
         waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign, onUnassign,
       },
     }));
+    // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
+    const faded = (a: string, b: string) => looks.get(a) === "dim" || looks.get(b) === "dim";
     const edges: Edge[] = [
       ...data.filter((n) => n.parent_id).map((n) => ({
         id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "smoothstep",
+        className: faded(n.parent_id as string, n.id) ? "dim" : undefined,
       })),
       ...depList.map((d) => ({
         id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id,
-        className: "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
+        className: faded(d.depends_on_id, d.node_id) ? "dep dim" : "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
         label: t("avant"), labelBgPadding: [4, 2] as [number, number],
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign]);
+  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign, prog, looks]);
+
+  // Les tâches mises en avant par le filtre sont cadrées à l'écran.
+  useEffect(() => {
+    if (!focus) return;
+    const ids = [...looks].filter(([, l]) => l === "focus").map(([id]) => ({ id }));
+    if (ids.length) window.setTimeout(() => void flow.fitView({ nodes: ids, duration: 450, padding: 0.3, maxZoom: 1.2 }), 60);
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = useCallback((id: string) => {
+    setSelected(id);
+    void flow.fitView({ nodes: [{ id }], duration: 450, padding: 0.6, maxZoom: 1.2 });
+  }, [flow]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
   useEffect(() => { setNodes(graph.nodes); }, [graph.nodes]);
@@ -282,6 +340,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   }, [flow, data]);
 
   function onNodeDragStop(_: unknown, dragged: Card, moved: Card[]) {
+    dragging.current = false;
     setHoverTarget(null);
     const target = moved.length <= 1 ? targetUnder(dragged) : null;
     if (target) {
@@ -324,6 +383,34 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   return (
     <Workspace map={
       <div className="card map">
+        {data.length > 0 && (
+          <div className="progressbar" aria-label={t("Avancement de l'intervention")}>
+            <ProgressRing pct={total.pct} state={total.pct >= 100 ? "termine" : total.pct > 0 ? "en_cours" : "a_faire"} size={52}
+              label={t("Avancement de l'intervention : {pct} %", { pct: total.pct })} />
+            <div className="figures">
+              <strong>{t("Avancement de l'intervention")}</strong>
+              <span>
+                {t("{done}/{total} tâches terminées", { done: total.tasksDone, total: total.tasksTotal })}
+                {total.itemsTotal > 0 && t(" · {done}/{total} points cochés", { done: total.itemsDone, total: total.itemsTotal })}
+                {total.blocked > 0 && <b className="hot">{t(" · {n} bloquée(s)", { n: total.blocked })}</b>}
+                {total.late > 0 && <b className="hot">{t(" · {n} en retard", { n: total.late })}</b>}
+              </span>
+            </div>
+            <label className="focus">{t("Mettre en avant")}
+              <select value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
+                <option value="">{t("Toutes les tâches")}</option>
+                {work.filter((w) => w.id).map((w) => (
+                  <option key={w.id} value={w.id!}>{t("{name} ({pct} %)", { name: nameOf(w.id!), pct: w.pct })}</option>
+                ))}
+                {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans personne")}</option>}
+              </select>
+            </label>
+            <button className={`btn ghost small${todoOpen ? " on" : ""}`} aria-expanded={todoOpen}
+              onClick={() => { setTodoOpen((v) => !v); setTrashOpen(false); }}>
+              {t("À faire par intervenant")}
+            </button>
+          </div>
+        )}
         <div className="maptools">
           <UndoRedo history={history} onRun={run} />
           {canEdit && data.length > 0 && (
@@ -344,7 +431,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             </>
           )}
           {canEdit && (
-            <button className="btn ghost small" aria-expanded={trashOpen} onClick={() => setTrashOpen((v) => !v)}
+            <button className="btn ghost small" aria-expanded={trashOpen} onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); }}
               title={t("Tâches supprimées, restaurables pendant le délai de conservation")}>
               {t("Corbeille")}
             </button>
@@ -361,12 +448,16 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
             nodes={shown} edges={graph.edges} nodeTypes={nodeTypes} fitView onNodesChange={onNodesChange}
             nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable deleteKeyCode={null}
             onNodeClick={(_, n) => setSelected(n.id)} onPaneClick={() => setSelected(null)}
+            onNodeDragStart={() => { dragging.current = true; }}
             onNodeDrag={(_, n) => setHoverTarget(targetUnder(n))} onNodeDragStop={onNodeDragStop}
             onConnect={onConnect} onEdgeClick={onEdgeClick}
             proOptions={{ hideAttribution: true }}>
             <Background gap={22} size={1.2} />
             <Controls showInteractive={false} />
           </ReactFlow>
+        )}
+        {todoOpen && (
+          <PeopleTodo work={work} nameOf={nameOf} focus={focus} onFocus={setFocus} onPick={pick} onClose={() => setTodoOpen(false)} />
         )}
         {trashOpen && canEdit && <MapTrash projectId={projectId} actions={actions} onClose={() => setTrashOpen(false)} onMessage={setMessage} />}
         {notice && <UndoToast message={notice.message} onClose={closeNotice}
@@ -385,7 +476,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
         )}
       </div>
     } panel={
-      current ? <NodePanel projectId={projectId} node={current} all={data} onSelect={setSelected} canEdit={canEdit} onError={fail} />
+      current ? <NodePanel projectId={projectId} node={current} all={data} progress={prog.get(current.id)} onSelect={setSelected} canEdit={canEdit} onError={fail} />
         : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
     } />

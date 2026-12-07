@@ -62,11 +62,13 @@ export interface ChecklistItem { id: string; label: string; is_done: boolean; is
 export interface PlanNode {
   id: string; parent_id: string | null; position: number; kind: Kind; title: string; status: Status;
   due_at: string | null; is_key_point: boolean; version: number; x: number | null; y: number | null;
+  /** Poids dans l'avancement du parent, de 0 (ne compte pas) à 10. Absent sur une ancienne API. */
+  weight?: number;
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
 }
-export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at">> & {
+export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight">> & {
   user_id?: string | null; team_id?: string | null;
 };
 /** Tâche supprimée de la carte, restaurable jusqu'à purge_at. */

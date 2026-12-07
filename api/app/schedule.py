@@ -113,7 +113,7 @@ def compute(
             for before in waits_for.get(holder, ()):
                 it.preds.update(x for x in leaves_under(before) if x != lid)
 
-    # Début de l'intervention : la fenêtre prévue, sinon la première date posée, sinon maintenant.
+    # Départ des tâches sans date : la fenêtre prévue, sinon la première date posée, sinon maintenant.
     fixed = [aware(items[i].node.start_at) for i in order if items[i].node.start_at]
     origin = aware(project.window_start) or (min(fixed) if fixed else None)
     if origin is None:
@@ -144,9 +144,8 @@ def compute(
     for lid in topo:
         it = items[lid]
         n = it.node
-        start = origin
-        if n.start_at:
-            start = max(start, aware(n.start_at))
+        # Une date posée sur la tâche passe avant le début de la fenêtre (préparation faite les jours d'avant).
+        start = aware(n.start_at) if n.start_at else origin
         for p in it.preds:
             if items[p].release is not None:
                 start = max(start, items[p].release)
@@ -165,16 +164,29 @@ def compute(
         it.start, it.end, it.release = start, end, release
 
     finish = max((items[lid].end for lid in leaves), default=origin)
+    first = min((items[lid].start for lid in leaves), default=origin)
+
+    # Avec une fenêtre, ce qui est volontairement prévu après elle (date de début posée après sa
+    # fin, comme la livraison des plans le lendemain) ne fixe pas la fin de l'intervention.
+    window_end = aware(project.window_end)
+
+    def after_window(lid) -> bool:
+        start_at = aware(items[lid].node.start_at)
+        return bool(window_end and start_at and start_at >= window_end)
+
+    work = [lid for lid in leaves if not after_window(lid)]
+    work_end = max((items[lid].end for lid in work), default=finish)
 
     # Au plus tard, en remontant depuis la fin.
-    late_finish: dict = {}
     for lid in reversed(topo):
         it = items[lid]
-        lf = finish
+        if after_window(lid):
+            it.late_start, it.slack, it.critical = it.start, 0, False
+            continue
+        lf = work_end
         for s in succs[lid]:
-            if s in late_finish:
+            if items[s].late_start is not None:  # None : boucle, successeur pas encore vu
                 lf = min(lf, items[s].late_start)
-        late_finish[lid] = lf
         it.late_start = lf - (it.end - it.start)
         it.slack = max(0, _minutes(it.late_start - it.start))
         done = starts_from_now and it.node.status == NodeStatus.termine
@@ -200,8 +212,8 @@ def compute(
         if due and it.end > due and it.node.status != NodeStatus.termine:
             late.append({"id": nid, "title": it.node.title, "minutes": _minutes(it.end - due)})
 
-    window_end = aware(project.window_end)
-    overrun = max(0, _minutes(finish - window_end)) if window_end else 0
+    # Dépassement de la fenêtre par ce qui devait y tenir.
+    overrun = max(0, _minutes(work_end - window_end)) if window_end else 0
 
     # Chemin critique : on part de la tâche qui finit en dernier et on remonte la tâche
     # critique qui la retient, jusqu'au début.
@@ -253,8 +265,9 @@ def compute(
     return {
         "now": now,
         "from_now": starts_from_now,
-        "start": origin,
+        "start": first,
         "end": finish,
+        "work_end": work_end,
         "window_start": aware(project.window_start),
         "window_end": window_end,
         "rollback_deadline": aware(project.rollback_deadline),
@@ -282,12 +295,18 @@ def _no_return(project: Project, items: dict, order: list, leaves: list, window_
             "warnings": warnings,
         }
     at = min(items[i].start for i in marked)
-    # À défaire si on renonce au point de non-retour : ce qui est fini avant, du plus récent au plus ancien.
-    before = sorted(
-        (lid for lid in leaves if items[lid].end <= at and items[lid].node.kind != NodeKind.jalon),
-        key=lambda x: (items[x].end, order.index(x)),
-        reverse=True,
-    )
+    # À défaire si on renonce au point de non-retour : ce qui est fini avant, du plus récent au plus
+    # ancien. Avec une fenêtre, la préparation des jours d'avant n'est pas à défaire, sauf si une
+    # étape de retour arrière y est écrite.
+    window_start = aware(project.window_start)
+
+    def concerned(lid) -> bool:
+        it = items[lid]
+        if it.end > at or it.node.kind == NodeKind.jalon:
+            return False
+        return window_start is None or it.start >= window_start or bool((it.node.rollback_plan or "").strip())
+
+    before = sorted(filter(concerned, leaves), key=lambda x: (items[x].end, order.index(x)), reverse=True)
     steps = []
     total = 0
     missing = 0

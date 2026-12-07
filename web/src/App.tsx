@@ -12,6 +12,7 @@ import { Accounts } from "./views/Accounts";
 import { Addressing } from "./views/Addressing";
 import { ChangePassword } from "./views/ChangePassword";
 import { FirstSteps } from "./views/FirstSteps";
+import { Gantt } from "./views/Gantt";
 import { Login } from "./views/Login";
 import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
@@ -20,7 +21,7 @@ import { Mfa } from "./views/Mfa";
 import { Server } from "./views/Server";
 import { Trash } from "./views/Trash";
 
-type Tab = "carte" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
+type Tab = "carte" | "chrono" | "reip" | "membres" | "nouveau" | "corbeille" | "comptes" | "perso" | "serveur" | "motdepasse";
 
 export function App() {
   const qc = useQueryClient();
@@ -83,7 +84,7 @@ export function App() {
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
   );
-  const needsProject = tab === "carte" || tab === "reip" || tab === "membres";
+  const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "membres";
 
   return (
     <div className="app">
@@ -129,6 +130,7 @@ export function App() {
         </div>
         <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("carte", "Mind map")}
+          {tabBtn("chrono", "Chronologie")}
           {tabBtn("reip", "Plan d'adressage")}
           {tabBtn("membres", "Membres")}
           {tabBtn("nouveau", "Nouvelle intervention")}
@@ -148,6 +150,7 @@ export function App() {
           </div>
         )}
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} />}
+        {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => projectDeleted(project)} />

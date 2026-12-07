@@ -220,3 +220,37 @@ async def test_export_et_corbeille_gardent_le_planning(ctx):
     back = next(n for n in (await chef.get(f"/api/projects/{pid}/nodes")).json() if n["id"] == node["id"])
     assert (back["duration_min"], back["rollback_min"], back["is_no_return"]) == (45, 20, True)
     assert _at(back["start_at"]) == _at("2026-12-12T23:00:00+00:00")
+
+
+async def test_preparation_et_cloture_hors_fenetre(ctx):
+    """La préparation des jours d'avant n'est pas à défaire ; la clôture prévue après ne compte pas en dépassement."""
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    await chef.put(
+        f"/api/projects/{pid}/window",
+        json={"window_start": T0, "window_end": "2026-12-13T02:00:00+00:00"},
+        headers=h,
+    )
+    cablage = await _patch(
+        chef, h, pid, await _add(chef, h, pid, "Câblage"), start_at="2026-12-05T08:00:00+00:00", duration_min=480
+    )
+    coupure = await _patch(chef, h, pid, await _add(chef, h, pid, "Coupure"), duration_min=30, rollback_min=10)
+    bascule = await _patch(chef, h, pid, await _add(chef, h, pid, "Bascule"), duration_min=60, is_no_return=True)
+    plans = await _patch(
+        chef, h, pid, await _add(chef, h, pid, "Livraison des plans"), start_at="2026-12-14T09:00:00+00:00"
+    )
+    await _dep(chef, h, pid, coupure, cablage)
+    await _dep(chef, h, pid, bascule, coupure)
+    s = (await chef.get(f"/api/projects/{pid}/schedule")).json()
+    items = {i["id"]: i for i in s["items"]}
+    assert _at(items[cablage["id"]]["start"]) == _at("2026-12-05T08:00:00+00:00")
+    assert _at(s["start"]) == _at("2026-12-05T08:00:00+00:00")
+    assert _at(items[coupure["id"]]["start"]) == _at(T0)
+    assert [r["title"] for r in s["no_return"]["rollback"]] == ["Coupure"]
+    assert s["overrun_min"] == 0 and "overrun" not in s["warnings"]
+    assert _at(s["end"]) == _at(items[plans["id"]]["end"])
+    # La fin qui compte est celle de la bascule : c'est elle que le chemin critique explique.
+    assert _at(s["work_end"]) == _at(items[bascule["id"]]["end"])
+    assert items[plans["id"]]["critical"] is False
+    assert s["critical_path"] == [coupure["id"], bascule["id"]]

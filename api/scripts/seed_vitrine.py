@@ -62,7 +62,7 @@ class Builder:
         self._pos: dict[str | None, int] = {}
         self.root = self._add(None, "jalon", root_title, status="en_cours", key=True)
 
-    def _add(self, parent, kind, title, status="a_faire", key=False, people=(), lead=None, checks=(), due=None):
+    def _add(self, parent, kind, title, status="a_faire", key=False, people=(), lead=None, checks=(), due=None, **plan):
         ref = f"n{len(self.nodes) + 1}"
         pos = self._pos.get(parent, 0)
         self._pos[parent] = pos + 1
@@ -81,6 +81,8 @@ class Builder:
                 "checklist": [
                     {"label": c.lstrip("!+"), "is_done": "+" in c[:2], "is_blocking": "!" in c[:2]} for c in checks
                 ],
+                # Planning et retour arrière : start_at, duration_min, rollback_plan, rollback_min, is_no_return.
+                **plan,
             }
         )
         return ref
@@ -106,6 +108,8 @@ def datacenter() -> dict:
         "Périmètre validé",
         "termine",
         key=True,
+        start_at=day(-20, 9),
+        duration_min=120,
         people=["camille"],
         lead="camille",
         checks=["+Liste des applications concernées", "+Contraintes d'arrêt par métier", "+Validation du comité"],
@@ -114,6 +118,8 @@ def datacenter() -> dict:
         cad,
         "Inventaire baies et flux",
         "termine",
+        start_at=day(-18, 9),
+        duration_min=480,
         people=["karim", "julie"],
         lead="karim",
         checks=["+Relevé des baies A1 à A6", "+Export ARP et tables MAC", "+Matrice de flux sortants"],
@@ -124,6 +130,8 @@ def datacenter() -> dict:
         prep,
         "Câblage des baies",
         "termine",
+        start_at=day(-7, 8),
+        duration_min=600,
         people=["nicolas", "karim"],
         lead="nicolas",
         checks=["+Rocades fibre testées", "+Brassage cuivre étiqueté", "+Photos avant/après"],
@@ -134,6 +142,8 @@ def datacenter() -> dict:
         "Préconfig. switchs cœur",
         "en_cours",
         key=True,
+        start_at=day(-3, 9),
+        duration_min=360,
         people=["karim"],
         lead="karim",
         checks=[
@@ -148,6 +158,8 @@ def datacenter() -> dict:
         prep,
         "Règles firewall",
         "en_cours",
+        start_at=day(-2, 9),
+        duration_min=240,
         people=["thomas"],
         lead="thomas",
         checks=["+Import de la matrice de flux", "Revue des règles any/any", "!Validation sécurité"],
@@ -158,6 +170,8 @@ def datacenter() -> dict:
         "Plan de retour arrière",
         "a_faire",
         key=True,
+        start_at=day(-1, 14),
+        duration_min=120,
         people=["camille", "julie"],
         lead="camille",
         checks=["!Point de non-retour défini", "Sauvegardes vérifiées", "Contacts d'astreinte"],
@@ -168,6 +182,7 @@ def datacenter() -> dict:
     gng = b.milestone(
         bas,
         "Go / No go",
+        start_at=day(0, 19),
         people=["camille", "sophie"],
         lead="camille",
         due=day(0, 19),
@@ -176,6 +191,9 @@ def datacenter() -> dict:
     vm = b.task(
         bas,
         "Migration des VM",
+        duration_min=240,
+        rollback_plan="Rallumer les VM sur les anciens hôtes à partir des instantanés pris à 19 h.",
+        rollback_min=60,
         people=["julie"],
         lead="julie",
         checks=["Contrôleurs de domaine", "ERP et base SQL", "Serveurs de fichiers", "Applicatifs métier"],
@@ -184,6 +202,9 @@ def datacenter() -> dict:
     ip = b.task(
         bas,
         "Re-IP des serveurs",
+        duration_min=120,
+        rollback_plan="Remettre les anciennes adresses (colonne « ancien réseau ») et purger les DNS.",
+        rollback_min=45,
         people=["julie", "karim"],
         lead="julie",
         checks=["!Enregistrements DNS mis à jour", "Baux DHCP réservés", "Ping de chaque serveur"],
@@ -194,6 +215,8 @@ def datacenter() -> dict:
         "Bascule du routage WAN",
         "bloque",
         key=True,
+        duration_min=60,
+        is_no_return=True,
         people=["karim", "thomas"],
         lead="karim",
         checks=["Annonce BGP du nouveau préfixe", "!Retrait de l'ancienne route", "Test depuis les agences"],
@@ -211,6 +234,7 @@ def datacenter() -> dict:
         rec,
         "Tests avec les métiers",
         key=True,
+        duration_min=120,
         people=["sophie", "julie"],
         lead="sophie",
         checks=["Connexion ERP", "Impression étiquettes logistique", "Messagerie", "VPN nomades"],
@@ -218,6 +242,7 @@ def datacenter() -> dict:
     sup = b.task(
         rec,
         "Mise en supervision",
+        duration_min=60,
         people=["thomas"],
         checks=["Hôtes mis à jour dans Zabbix", "Seuils d'alerte revus", "Tableau de bord partagé"],
     )
@@ -228,10 +253,20 @@ def datacenter() -> dict:
     b.task(
         clo,
         "Livraison des plans",
+        start_at=day(2, 9),
+        duration_min=240,
         people=["camille", "karim"],
         checks=["Plan réseau à jour", "Plan d'adressage", "Synoptique des baies"],
     )
-    rap = b.task(clo, "Rapport d'intervention", key=True, people=["camille"], lead="camille")
+    rap = b.task(
+        clo,
+        "Rapport d'intervention",
+        key=True,
+        start_at=day(1, 14),
+        duration_min=180,
+        people=["camille"],
+        lead="camille",
+    )
     b.dep(rap, tst)
 
     plans = [

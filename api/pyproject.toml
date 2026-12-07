@@ -20,6 +20,7 @@ dependencies = [
   "pypdf>=5.1",
   "defusedxml>=0.7",
   "segno>=1.6",
+  "weasyprint>=66",
 ]
 
 [project.optional-dependencies]

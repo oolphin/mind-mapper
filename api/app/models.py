@@ -348,10 +348,17 @@ class NodeTrash(Base):
 
 
 class Template(Timestamped, Base):
+    """Modèle d'intervention de la bibliothèque (voir app/library.py)."""
+
     __tablename__ = "template"
     name: Mapped[str] = mapped_column(String(160), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
+    # Contenu du modèle, au format d'export d'intervention remis à zéro
     tree: Mapped[dict] = mapped_column(Json, default=dict)
+    kind: Mapped[str | None] = mapped_column(String(32))
+    # Code de l'intervention d'où vient le modèle, pour mémoire
+    source_code: Mapped[str | None] = mapped_column(String(32))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
 
 
 # --- Équipements et adressage ----------------------------------------------------

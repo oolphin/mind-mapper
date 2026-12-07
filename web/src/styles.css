@@ -1029,3 +1029,26 @@ svg.diagram{--st:var(--line-strong);display:block;font-family:var(--font-body);o
 .diagram .k-total{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:2 4}
 .diagram .k-now{stroke:var(--accent-ink);stroke-width:1.6;stroke-dasharray:4 3}
 .diagram .dg-area.tone-c0,.diagram .dg-area.tone-a_faire,.diagram .dg-area.tone-en_cours,.diagram .dg-area.tone-termine{stroke:none}
+/* Niveaux de risque (matrice probabilité × impact) */
+.diagram .tone-r0{--st:#2e9d5b}.diagram .tone-r1{--st:#d9b100}.diagram .tone-r2{--st:#e8761c}.diagram .tone-r3{--st:#d23b3b}
+.diagram .dg-area.tone-r0,.diagram .dg-area.tone-r1,.diagram .dg-area.tone-r2,.diagram .dg-area.tone-r3{fill:color-mix(in srgb,var(--st) 34%,var(--surface));stroke:var(--surface);stroke-width:2}
+.diagram .tone-muted .dg-shape{fill:var(--raised);stroke:var(--line)}
+/* Registres saisis sous le diagramme */
+.regedit{flex:0 0 auto;max-height:38%;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px var(--s2) var(--s2);background:var(--raised)}
+.regedit>summary{cursor:pointer;padding:4px 0;list-style-position:inside}
+.regadd{display:flex;gap:6px;margin:6px 0}
+.regadd input{flex:1;min-width:0}
+.regtable{display:flex;flex-direction:column;gap:6px}
+.regrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface)}
+.regrow label{display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--muted);min-width:110px}
+.regrow label.score{min-width:64px}
+.regrow label.wide{flex:1 1 220px}
+.regrow label.notes{flex-basis:100%}
+/* :not(#_) : passe devant la règle générale des champs (input:not(…)…), sans !important. */
+.regedit :is(input,select,textarea):not(#_){font-size:12.5px;padding:3px 8px;min-height:30px;height:30px}
+.regedit textarea:not(#_){resize:vertical;height:auto;min-height:30px}
+.regrow>.btn{margin-left:auto}
+.reglinks{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px}
+.reglinks .lbl{color:var(--muted);font-size:11.5px;margin-right:4px}
+.reglinks .chip{display:inline-flex;align-items:center;gap:2px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink)}
+.reglinks select{font-size:12px}

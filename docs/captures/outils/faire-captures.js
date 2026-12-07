@@ -147,12 +147,18 @@ async function zoomOn(p, t, steps) {
       ['pert', 'Réseau PERT'], ['couloirs', 'Diagramme en couloirs'], ['ishikawa', "Diagramme d'Ishikawa"],
       ['gantt-reel', 'Gantt prévu / réel'], ['gantt-personnes', 'Gantt par personne'], ['roadmap', 'Roadmap'],
       ['burndown', 'Burndown'], ['courbe-s', 'Courbe en S et valeur acquise'], ['eisenhower', "Matrice d'Eisenhower"],
+      ['risques', 'Matrice des risques'], ['parties-prenantes', 'Carte des parties prenantes'], ['swot', 'Matrice SWOT'],
+      ['moscow', 'Priorités MoSCoW'], ['itil', 'Circuit des changements ITIL'], ['applications', 'Carte des dépendances applicatives'],
     ];
     for (const [name, label] of shots) {
       if (!(await p.locator('.diaggallery').count())) { await p.click('.diagpick'); await p.waitForTimeout(300); }
       await p.click(`.diaggallery button:has-text("${label}")`); await p.waitForTimeout(900);
       await p.screenshot({ path: OUT + `diagramme-${name}.png` });
     }
+    // Le registre saisi sous le dessin, déplié
+    await p.click('.regedit > summary'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'diagramme-registre.png' });
+    await p.click('.regedit > summary'); await p.waitForTimeout(300);
     await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
     await ctx.close();
   }

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { riskCodes } from "../src/diagramsPilotage.ts";
+import { registerPhrases, riskLevel } from "../src/registers.ts";
 import {
-  buildDiagram, clip, DIAGRAM_KINDS, type DiagramInput, type DiagramNode, fmtMin, isDiagramKind, leafPreds, ranks, squarify,
+  NEEDS,
+  buildDiagram, clip, DIAGRAM_KINDS, type DiagramEntry, type DiagramInput, type DiagramNode, fmtMin, isDiagramKind, leafPreds, ranks, squarify,
 } from "../src/diagrams.ts";
 
 const n = (id: string, parent: string | null, position = 0, extra: Partial<DiagramNode> = {}): DiagramNode => ({
@@ -12,7 +15,7 @@ const n = (id: string, parent: string | null, position = 0, extra: Partial<Diagr
 // Deux phases : Préparer (Inventaire, Commande), Basculer (Couper > Débrancher, Rallumer, jalon Go)
 const nodes = [
   n("Préparer", null, 0), n("Basculer", null, 1),
-  n("Inventaire", "Préparer", 0, { status: "termine", assignees: [{ user_id: "ana", is_lead: true }], duration_min: 120 }),
+  n("Inventaire", "Préparer", 0, { status: "termine", assignees: [{ user_id: "ana", is_lead: true }], duration_min: 120, moscow: "must" }),
   n("Commande", "Préparer", 1, { status: "en_cours", assignees: [{ user_id: "bob", is_lead: false }], due_at: "2027-03-10T17:00:00Z" }),
   n("Couper", "Basculer", 0),
   n("Débrancher", "Couper", 0, { status: "bloque", assignees: [{ user_id: "bob", is_lead: true }, { user_id: "ana", is_lead: false }] }),
@@ -29,6 +32,24 @@ const schedule = [
   { id: "Rallumer", start: at(180), end: at(240), duration_min: 60, slack_min: 0, critical: true },
   { id: "Go", start: at(120), end: at(120), duration_min: 0, slack_min: 120, critical: false },
 ];
+const e = (id: string, kind: string, extra: Partial<DiagramEntry> = {}): DiagramEntry => ({
+  id, kind, title: id, notes: null, owner: null, category: null, state: null, score_a: null, score_b: null, due_at: null, links: [], ...extra,
+});
+const entries: DiagramEntry[] = [
+  e("Coupure", "risque", { category: "menace", state: "ouvert", score_a: 4, score_b: 5 }),
+  e("Retard livraison", "risque", { category: "menace", state: "clos", score_a: 2, score_b: 2 }),
+  e("Gain énergie", "risque", { category: "opportunite", state: "ouvert", score_a: 3, score_b: 3 }),
+  e("DAF", "partie_prenante", { category: "reserve", score_a: 5, score_b: 2 }),
+  e("Utilisateurs", "partie_prenante", { category: "favorable", score_a: 1, score_b: 5 }),
+  e("Équipe rodée", "swot", { category: "forces" }),
+  e("Fournisseur lent", "swot", { category: "menaces" }),
+  e("Bascule DNS", "changement", { category: "urgent", state: "approuve", due_at: at(60) }),
+  e("Ajout VLAN", "changement", { category: "standard", state: "planifie" }),
+  e("ERP", "application", { category: "application", score_a: 5, links: ["PostgreSQL", "Annuaire"] }),
+  e("PostgreSQL", "application", { category: "base", score_a: 4, links: ["Stockage"] }),
+  e("Annuaire", "application", { category: "service" }),
+  e("Stockage", "application", { category: "infra" }),
+];
 const input = (extra: Partial<DiagramInput> = {}): DiagramInput => ({
   nodes, deps, title: "DC27 · Déménagement", nameOf: (id) => ({ ana: "Ana", bob: "Bob" })[id] ?? "?",
   schedule, t: (fr, vars) => (vars ? fr.replace(/\{(\w+)\}/g, (_m, k: string) => String(vars[k])) : fr),
@@ -39,6 +60,7 @@ const input = (extra: Partial<DiagramInput> = {}): DiagramInput => ({
     { node_id: "Commande", started_at: at(10), finished_at: null },
   ],
   plans: [{ id: "p1", label: "Serveurs", new_cidr: "10.20.0.0/24", old_cidr: "192.168.1.0/24", new_vlan: 20, old_vlan: 10, new_gateway: "10.20.0.1" }],
+  entries,
   mappings: [{ id: "m1", hostname: "srv-ad01", kind: "serveur", subnet_plan_id: "p1", old_ip: "192.168.1.10", new_ip: "10.20.0.10", status: "valide" }],
   ...extra,
 });
@@ -65,11 +87,16 @@ test("chaque type de diagramme se dessine sans valeur impossible, dans les limit
 
 test("une carte vide donne un message au lieu d'un dessin", () => {
   for (const kind of DIAGRAM_KINDS) {
-    if (kind === "topologie" || kind === "etats" || kind === "cycle_v") continue;
+    if (kind === "topologie" || kind === "etats" || kind === "cycle_v" || NEEDS[kind]?.includes("entries")) continue;
     const s = buildDiagram(kind, input({ nodes: [], deps: [] }));
     assert.ok(s.empty, `${kind} devrait être vide`);
   }
   assert.ok(buildDiagram("topologie", input({ plans: [] })).empty);
+  for (const kind of ["matrice_risques", "parties_prenantes", "swot", "carte_applicative"] as const) {
+    assert.ok(buildDiagram(kind, input({ entries: [] })).empty, `${kind} devrait être vide`);
+  }
+  // Le circuit ITIL se dessine même sans changement saisi
+  assert.equal(buildDiagram("itil_changements", input({ entries: [] })).empty, undefined);
   assert.ok(buildDiagram("pert", input({ schedule: null })).empty);
   assert.ok(buildDiagram("precedences", input({ deps: [] })).empty);
   assert.ok(buildDiagram("raci", input({ nodes: nodes.map((x) => ({ ...x, assignees: [] })) })).empty);
@@ -195,4 +222,43 @@ test("Eisenhower : un point clé proche de son échéance est urgent et importan
 
 test("flux cumulés : vide tant que rien n'a commencé", () => {
   assert.ok(buildDiagram("flux_cumules", input({ actuals: [], nodes: nodes.map((x) => ({ ...x, status: "a_faire" })) })).empty);
+});
+
+test("matrice des risques : codes R et O, case selon probabilité × impact, risques clos hors matrice", () => {
+  const risks = entries.filter((x) => x.kind === "risque");
+  const codes = riskCodes(risks);
+  assert.deepEqual([...codes.values()], ["R1", "R2", "O1"]);
+  assert.equal(riskLevel(4, 5), 3);
+  assert.equal(riskLevel(3, 3), 1);
+  assert.equal(riskLevel(1, 4), 0);
+  const s = buildDiagram("matrice_risques", input());
+  assert.ok(s.boxes.some((b) => b.id === "m-Coupure"));
+  assert.ok(!s.boxes.some((b) => b.id === "m-Retard livraison"), "un risque clos ne va pas dans la matrice");
+  assert.ok(s.boxes.some((b) => b.id === "lc-Retard livraison"), "mais il reste dans la liste");
+  assert.equal(s.areas.find((a) => a.id === "c-4-5")?.tone, "r3");
+});
+
+test("carte applicative : les socles à droite, les dépendances en flèches", () => {
+  const s = buildDiagram("carte_applicative", input());
+  const x = (id: string) => s.boxes.find((b) => b.id === `app-${id}`)!.x;
+  assert.ok(x("ERP") < x("PostgreSQL") && x("PostgreSQL") < x("Stockage"));
+  assert.ok(s.lines.some((l) => l.id === "d-ERP-Annuaire" && l.arrow));
+  assert.ok(s.boxes.find((b) => b.id === "app-ERP")!.critical);
+});
+
+test("MoSCoW et ITIL : chaque élément dans sa colonne", () => {
+  const m = buildDiagram("moscow", input());
+  const must = m.boxes.find((b) => b.id === "h-must")!, none = m.boxes.find((b) => b.id === "h-none")!;
+  assert.equal(m.boxes.find((b) => b.id === "t-Inventaire")!.x, must.x);
+  assert.equal(m.boxes.find((b) => b.id === "t-Rallumer")!.x, none.x);
+  assert.equal(m.boxes.find((b) => b.id === "t-Inventaire")!.node, "Inventaire");
+  const c = buildDiagram("itil_changements", input());
+  assert.equal(c.boxes.find((b) => b.id === "ch-Bascule DNS")!.x, c.boxes.find((b) => b.id === "st-approuve")!.x);
+  assert.ok(c.boxes.find((b) => b.id === "ch-Bascule DNS")!.critical, "un changement urgent est bordé de rouge");
+});
+
+test("registres : toutes les phrases ont leur traduction anglaise", async () => {
+  const { EN } = await import("../src/en.ts");
+  const { PILOTAGE_PHRASES } = await import("../src/diagramsPilotage.ts");
+  for (const k of [...registerPhrases(), ...PILOTAGE_PHRASES]) assert.ok(k in EN, `pas de traduction pour « ${k} »`);
 });

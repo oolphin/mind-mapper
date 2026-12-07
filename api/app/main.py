@@ -15,6 +15,7 @@ from .routers import (
     preferences,
     projects,
     radius,
+    registers,
     report,
     schedule,
     security,
@@ -88,6 +89,7 @@ ROUTERS = (
     settings.router,
     preferences.router,
     views.router,
+    registers.router,
     notifications.me,
     notifications.admin,
 )

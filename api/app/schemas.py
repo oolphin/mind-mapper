@@ -161,6 +161,7 @@ class NodePatch(BaseModel):
     rollback_plan: str | None = Field(default=None, max_length=4000)
     rollback_min: Minutes | None = None
     is_no_return: bool | None = None
+    moscow: Literal["must", "should", "could", "wont"] | None = None
     team_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
 
@@ -181,6 +182,7 @@ class NodeOut(BaseModel):
     rollback_plan: str | None = None
     rollback_min: int | None = None
     is_no_return: bool = False
+    moscow: str | None = None
     version: int
     x: float | None = None
     y: float | None = None

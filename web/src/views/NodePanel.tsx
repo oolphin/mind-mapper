@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import {
   api, ApiError, CHECKLIST_TEMPLATES, CHECKS, type CheckConfig, type CheckKind, type ChecklistItem, type CheckResult,
-  type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
+  type Moscow, type NodeChanges, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
 import { type MapActions, useMapActions } from "../mapActions";
+import { MOSCOW } from "../registers";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
@@ -435,6 +436,13 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
       <label className="inline">
         <input type="checkbox" checked={node.is_key_point} onChange={(e) => patch.mutate({ is_key_point: e.target.checked })} />
         {t("Point clé")}
+      </label>
+      <label>{t("Priorité MoSCoW")}
+        <select value={node.moscow ?? ""} disabled={!canEdit} onChange={(e) => patch.mutate({ moscow: (e.target.value || null) as Moscow | null })}
+          title={t("Sert à la vue Diagramme « Priorités MoSCoW » : ce qui est indispensable, important, souhaitable ou repoussé.")}>
+          <option value="">{t("Pas encore classée")}</option>
+          {MOSCOW.map((m) => <option key={m.id} value={m.id}>{t(m.label)}</option>)}
+        </select>
       </label>
       {node.parent_id && (
         <label>{t("Poids dans l'avancement de la tâche maître")}

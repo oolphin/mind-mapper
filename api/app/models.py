@@ -297,6 +297,29 @@ class ChecklistItem(Timestamped, Base):
     is_blocking: Mapped[bool] = mapped_column(Boolean, default=False)
     done_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Vérification automatique facultative (voir checks.py) : coche l'élément quand elle passe.
+    check_kind: Mapped[str | None] = mapped_column(String(8))  # ping, tcp, http, dns
+    check_target: Mapped[str | None] = mapped_column(String(300))
+    check_port: Mapped[int | None] = mapped_column(Integer)
+    check_expect: Mapped[str | None] = mapped_column(String(120))
+    # Dernier résultat
+    check_ok: Mapped[bool | None] = mapped_column(Boolean)
+    check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_detail: Mapped[str | None] = mapped_column(String(300))
+
+    @property
+    def check(self) -> dict | None:
+        if not self.check_kind:
+            return None
+        return {
+            "kind": self.check_kind,
+            "target": self.check_target,
+            "port": self.check_port,
+            "expect": self.check_expect,
+            "ok": self.check_ok,
+            "at": self.check_at,
+            "detail": self.check_detail,
+        }
 
 
 class NodeDependency(Base):

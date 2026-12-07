@@ -3,7 +3,7 @@
 Trois tables nouvelles, aucune donnée existante n'est touchée.
 
 Revision ID: 0015_jour_j_notifications
-Revises: 0013_planning
+Revises: 0014_verifications
 Create Date: 2026-12-07
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0015_jour_j_notifications"
-down_revision = "0013_planning"
+down_revision = "0014_verifications"
 branch_labels = None
 depends_on = None
 

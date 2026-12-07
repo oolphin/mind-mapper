@@ -47,6 +47,11 @@ NODE_COLUMNS = (
     "status",
     "due_at",
     "is_key_point",
+    "start_at",
+    "duration_min",
+    "rollback_plan",
+    "rollback_min",
+    "is_no_return",
     "version",
     "created_at",
 )
@@ -217,6 +222,12 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 status=NodeStatus(n["status"]),
                 due_at=_date(n["due_at"]),
                 is_key_point=n["is_key_point"],
+                # .get : les tâches mises à la corbeille avant le planning n'ont pas ces champs.
+                start_at=_date(n.get("start_at")),
+                duration_min=n.get("duration_min"),
+                rollback_plan=n.get("rollback_plan"),
+                rollback_min=n.get("rollback_min"),
+                is_no_return=bool(n.get("is_no_return", False)),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
             )

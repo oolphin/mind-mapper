@@ -96,6 +96,7 @@ MESSAGES: dict[str, str] = {
     "Une tâche ne peut pas dépendre d'elle-même": "A task cannot depend on itself",
     "Ce lien existe déjà": "This link already exists",
     "Ce lien créerait une boucle de dépendances": "This link would create a dependency loop",
+    "La fin de la fenêtre doit être après son début": "The window must end after it starts",
     "Lien introuvable": "Link not found",
     "Une personne existe déjà avec cette adresse : choisissez-la dans la liste": (
         "A person already exists with this address: pick them from the list"

@@ -19,10 +19,11 @@ const W = 220, H = 56, GX = 60, GY = 18;
 const PERSON = "application/x-mind-mapper-person";
 const NONE: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
+const CRIT_KEY = "mm.carte.critique";
 
 type Who = { id: string; name: string; lead: boolean };
 type CardData = {
-  node: PlanNode; done: number; total: number; who: Who[]; waiting: string[];
+  node: PlanNode; done: number; total: number; who: Who[]; waiting: string[]; critical: boolean;
   canEdit: boolean; dropTarget: boolean;
   onAssign: (nodeId: string, personId: string) => void;
   onUnassign: (nodeId: string, personId: string) => void;
@@ -83,7 +84,7 @@ function placeAll(all: PlanNode[]): Map<string, { x: number; y: number }> {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, done, total, who, waiting, canEdit, dropTarget, onAssign, onUnassign } = data;
+  const { node, done, total, who, waiting, critical, canEdit, dropTarget, onAssign, onUnassign } = data;
   const [over, setOver] = useState(false);
   const pct = total ? Math.round((done * 100) / total) : 0;
   const accept = (e: DragEvent) => {
@@ -94,7 +95,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
   };
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}`}
       style={{ width: W }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
@@ -103,6 +104,9 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
       <div className="t"><i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />{node.title}</div>
       <div className="m">
         {node.kind === "jalon" ? "◆ " : ""}{total ? `${done}/${total} · ${t("{pct} %", { pct })}` : STATUS_LABEL[node.status]}
+        {node.is_no_return && <span className="pnr-tag" title={t("Une fois cette tâche commencée, on ne peut plus revenir en arrière.")}>{t(" · ⛔ point de non-retour")}</span>}
+        {node.rollback_plan && <span className="rb-tag" title={t("Retour arrière : {text}", { text: node.rollback_plan })}>{t(" · ↩ retour prévu")}</span>}
+        {critical && <span className="crit-tag" title={t("Sur le chemin critique : si elle glisse, toute l'intervention finit plus tard.")}>{t(" · critique")}</span>}
         {waiting.length > 0 && <span className="wait-tag" title={t("Attend : {list}", { list: waiting.join(", ") })}>{t(" · ⏳ attend {n}", { n: waiting.length })}</span>}
       </div>
       {who.length > 0 && (
@@ -166,6 +170,18 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
   const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
+  // Chemin critique de la chronologie, surligné sur les tuiles si on le demande.
+  const [showCrit, setShowCrit] = useState(() => localStorage.getItem(CRIT_KEY) !== "0");
+  useEffect(() => { localStorage.setItem(CRIT_KEY, showCrit ? "1" : "0"); }, [showCrit]);
+  const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId), enabled: showCrit });
+  const critical = useMemo(
+    () => {
+      const items = showCrit ? sched.data?.items ?? [] : [];
+      const parents = new Set(items.map((i) => i.parent_id));
+      return new Set(items.filter((i) => i.critical && !parents.has(i.id)).map((i) => i.id));
+    },
+    [sched.data, showCrit],
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<{ source: string; target: string } | null>(null);
   const [hoverTarget, setHoverTarget] = useState<string | null>(null);
@@ -263,7 +279,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       data: {
         node: n, ...progress(n, data),
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
-        waiting: waiting.get(n.id) ?? [], canEdit, dropTarget: false, onAssign, onUnassign,
+        waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, dropTarget: false, onAssign, onUnassign,
       },
     }));
     const edges: Edge[] = [
@@ -277,7 +293,7 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign]);
+  }, [data, depList, directory.data, byId, canEdit, onAssign, onUnassign, critical]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Card>([]);
 
@@ -422,6 +438,10 @@ function Map_({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
       <div className="card map">
         <div className="maptools">
           <UndoRedo history={history} onRun={run} />
+          <button className={`btn ghost small${showCrit ? " on" : ""}`} aria-pressed={showCrit} onClick={() => setShowCrit((v) => !v)}
+            title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
+            {t("Chemin critique")}
+          </button>
           {canEdit && data.length > 0 && (
             <>
               <span className="note">{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer. Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</span>

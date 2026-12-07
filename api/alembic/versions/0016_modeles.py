@@ -4,7 +4,7 @@ La table « template » existe depuis le schéma initial mais ne servait pas enc
 trois colonnes facultatives ; aucune donnée existante n'est touchée.
 
 Revision ID: 0016_modeles
-Revises: 0012_deplacement_bloc
+Revises: 0013_planning
 Create Date: 2026-12-07
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0016_modeles"
-down_revision = "0012_deplacement_bloc"
+down_revision = "0013_planning"
 branch_labels = None
 depends_on = None
 

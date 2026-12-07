@@ -797,3 +797,5 @@ td.wrap{white-space:normal;word-break:break-all}
 .node .tf.f-status dd{color:var(--st);font-weight:600}
 .node.open .whos{padding-right:22px}
 .node.open .who{white-space:normal}
+/* Liens parent → sous-tâches en éventail : un peu plus épais, teintés de la couleur principale. */
+.react-flow__edge-path.fan{stroke:color-mix(in srgb,var(--accent) 62%,var(--line-strong));stroke-width:1.8;stroke-linecap:round}

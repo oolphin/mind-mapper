@@ -1,42 +1,41 @@
 // Tests du tracé des liens de la carte. Lancés par la CI : npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { curve, facingSides, treeFits, treePath, trunkX } from "../src/edgeRoute.ts";
+import { BEND_MAX, curve, facingSides, fanPath, fanPoints, sharedBend } from "../src/edgeRoute.ts";
 
-/** Segments horizontaux et verticaux d'un tracé en arbre (les coins arrondis sont ignorés). */
-function segments(d: string) {
-  const pts = [...d.matchAll(/([MLQ])(-?[\d.]+),(-?[\d.]+)(?: (-?[\d.]+),(-?[\d.]+))?/g)]
-    .map((m) => (m[1] === "Q" ? [Number(m[4]), Number(m[5])] : [Number(m[2]), Number(m[3])]));
-  return pts.slice(1).map((p, i) => [pts[i], p]);
+/** Hauteur d'un lien en éventail à l'abscisse x (par les points échantillonnés). */
+function yAt(pts: { x: number; y: number }[], x: number): number {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (x >= a.x && x <= b.x) return b.x === a.x ? b.y : a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
+  }
+  return pts[pts.length - 1].y;
 }
 
-test("les sous-tâches d'un même parent partagent le même tronc", () => {
-  const sx = 220, sy = 100;
-  const kids = [[400, -200], [520, 40], [330, 300], [460, 380]];
-  const trunks = new Set<number>();
-  for (const [tx, ty] of kids) {
-    const d = treePath(sx, sy, tx, ty)!;
-    assert.match(d, new RegExp(`^M${sx},${sy} `));
-    assert.match(d, new RegExp(`L${tx},${ty}$`));
-    for (const [[x1], [x2]] of segments(d)) if (x1 === x2) trunks.add(x1);
-  }
-  // Un seul tronc vertical pour tout le monde, juste à droite du parent
-  assert.deepEqual([...trunks], [trunkX(sx)]);
+test("pli commun : la sous-tâche la plus proche, borné, sans celles de gauche", () => {
+  assert.equal(sharedBend(200, [500, 320, 900]), 120);
+  assert.equal(sharedBend(0, [2000]), BEND_MAX);
+  assert.equal(sharedBend(200, [100, 430]), 230);
+  assert.equal(sharedBend(200, [150, 210]), null);
 });
 
-test("deux branches d'un même parent ne se croisent pas", () => {
+test("éventail : courbe lisse sans angle droit, puis trait jusqu'à la tuile", () => {
+  const d = fanPath(0, 0, 400, 150, 120)!;
+  assert.match(d, /^M0,0 C60,0 60,150 120,150 L400,150$/);
+  assert.equal(fanPath(0, 50, 300, 50, 120), "M0,50 L300,50");
+  assert.equal(fanPath(200, 0, 150, 300, 120), null);
+});
+
+test("les liens d'un même parent ne se croisent jamais", () => {
   const sx = 0, sy = 0;
-  const a = segments(treePath(sx, sy, 300, -150)!), b = segments(treePath(sx, sy, 120, 200)!);
-  const horiz = (s: number[][][]) => s.filter(([[, y1], [, y2]]) => y1 === y2 && y1 !== 0).map(([[x1, y], [x2]]) => ({ y, x1, x2 }));
-  // Les branches horizontales sont à la hauteur de leur sous-tâche, jamais à la même
-  const ya = horiz(a).map((h) => h.y), yb = horiz(b).map((h) => h.y);
-  assert.ok(ya.every((y) => !yb.includes(y)));
-});
-
-test("même hauteur : trait droit ; sous-tâche à gauche du tronc : pas d'arbre", () => {
-  assert.equal(treePath(0, 50, 200, 50), "M0,50 L200,50");
-  assert.equal(treeFits(100, 120), false);
-  assert.equal(treePath(100, 0, 90, 300), null);
+  const kids = [[160, -300], [520, -120], [260, -20], [900, 40], [300, 220], [180, 400]];
+  const bend = sharedBend(sx, kids.map(([x]) => x))!;
+  const lines = kids.map(([tx, ty]) => ({ ty, tx, pts: fanPoints(sx, sy, tx, ty, bend, 64) }));
+  for (let x = 1; x < 900; x += 3) {
+    // À une même abscisse, les liens encore présents restent dans l'ordre de leurs sous-tâches
+    const here = lines.filter((l) => x <= l.tx).sort((a, b) => a.ty - b.ty).map((l) => yAt(l.pts, x));
+    here.forEach((y, i) => assert.ok(i === 0 || y >= here[i - 1] - 1e-6, `x=${x}`));
+  }
 });
 
 test("dépendance : les côtés qui se font face", () => {

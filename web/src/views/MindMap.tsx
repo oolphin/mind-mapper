@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Background, BaseEdge, type Connection, Controls, type Edge, type EdgeProps, Handle, MarkerType, type NodeChangeset,
-  type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useInternalNode, useNodesState, useReactFlow,
+  type Node, type NodeProps, Position, ReactFlow, ReactFlowProvider, useInternalNode, useInternalNodes, useNodesState, useReactFlow,
 } from "@xyflow/react";
 import { type DragEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type DragMode, MAP_MOVE, type Person, type PlanNode, STATUS_LABEL, type Status } from "../api";
@@ -21,7 +21,7 @@ import { computeProgress, overall, type Progress, workByPerson } from "../progre
 import { Workspace } from "./Workspace";
 import { fmtDateTime, t } from "../i18n";
 import { fmtDuration } from "../duration";
-import { curve, facingSides, type Rect, treePath } from "../edgeRoute";
+import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute";
 import { placeAll } from "../layout";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 
@@ -202,23 +202,29 @@ function rectOf(n: ReturnType<typeof useInternalNode>): Rect | null {
 }
 
 /**
- * Lien parent → sous-tâche. Au repos c'est un arbre : un tronc commun à toutes les sous-tâches
- * du parent, sans croisements (web/src/edgeRoute.ts). Pendant un déplacement en bloc, il ondule
- * comme un tentacule tant que la sous-tâche n'a pas rattrapé sa place.
+ * Lien parent → sous-tâche. Au repos, un éventail de courbes : toutes les sous-tâches du parent
+ * partent du même point et se courbent sur la même distance, sans croisements (web/src/edgeRoute.ts).
+ * Pendant un déplacement en bloc, il ondule comme un tentacule autour du même tracé.
  */
-function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth }: EdgeProps) {
+function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth, data }: EdgeProps) {
   const w = waves.get(target);
   const a = rectOf(useInternalNode(source)), b = rectOf(useInternalNode(target));
-  // Sous-tâche posée à gauche de son parent : pas de place pour l'arbre, une courbe entre les côtés en vis-à-vis.
+  // Pli commun de la fratrie, relu à chaque mouvement d'une tuile (glisser compris).
+  const kids = useInternalNodes((data as { siblings?: string[] } | undefined)?.siblings ?? NO_IDS);
+  const bend = a ? sharedBend(a.x + a.w, kids.map((k) => k.internals.positionAbsolute.x - HANDLE)) : null;
+  // Sous-tâche posée à gauche de son parent : une courbe entre les côtés en vis-à-vis.
   const aside = () => {
     if (!a || !b) return curve({ x: sourceX, y: sourceY, side: "right" }, { x: targetX, y: targetY, side: "left" }).path;
     const s = facingSides(a, b);
     return curve(s.from, s.to).path;
   };
-  const path = w && w.amp > 0.05 ? tentaclePath(sourceX, sourceY, targetX, targetY, w)
-    : treePath(sourceX, sourceY, targetX, targetY) ?? aside();
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : undefined} />;
+  const path = w && w.amp > 0.05 ? tentaclePath(sourceX, sourceY, targetX, targetY, w, bend)
+    : fanPath(sourceX, sourceY, targetX, targetY, bend) ?? aside();
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : "fan"} />;
 }
+const NO_IDS: string[] = [];
+/** Les poignées dépassent un peu des tuiles : le pli se mesure entre poignées. */
+const HANDLE = 9;
 
 /**
  * Lien de dépendance (pointillés) : une courbe entre les côtés des deux tuiles qui se font face,
@@ -473,9 +479,12 @@ function Map_({ projectId, canEdit, canCheck = false }: { projectId: string; can
     }));
     // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
     const faded = (a: string, b: string) => looks.get(a) === "dim" || looks.get(b) === "dim";
+    const siblings = new Map<string, string[]>();
+    for (const n of data) if (n.parent_id) siblings.set(n.parent_id, [...(siblings.get(n.parent_id) ?? []), n.id]);
     const edges: Edge[] = [
       ...data.filter((n) => n.parent_id).map((n) => ({
         id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "tentacle",
+        data: { siblings: siblings.get(n.parent_id as string) },
         className: faded(n.parent_id as string, n.id) ? "dim" : undefined,
       })),
       ...depList.map((d) => ({

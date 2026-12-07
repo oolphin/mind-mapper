@@ -1,58 +1,61 @@
 // Tracé des liens de la carte, sans React : testé par `npm test` (tests/liens.test.ts).
 //
-// Liens parent → sous-tâche : un arbre. Toutes les sous-tâches d'un même parent partagent le
-// même tronc vertical, posé juste à droite du parent ; chaque sous-tâche s'en détache par une
-// branche horizontale à sa hauteur. Comme les branches sont à des hauteurs différentes et que le
-// tronc est commun, les liens d'un même parent ne se croisent jamais et ne forment plus de
-// faisceau de traits parallèles.
+// Liens parent → sous-tâche : un éventail de courbes. Toutes les sous-tâches d'un même parent
+// partent du même point de sortie et se courbent sur la même distance horizontale (le « pli »,
+// commun à la fratrie), puis filent droit jusqu'à leur tuile. À une même abscisse, chaque courbe
+// est donc à une hauteur qui suit l'ordre de sa sous-tâche : deux liens d'un même parent ne se
+// croisent jamais, et il n'y a plus d'angles droits.
 //
 // Liens de dépendance (pointillés) : une courbe entre les côtés les plus proches des deux tuiles,
 // au lieu de partir toujours de la droite pour revenir par la gauche.
 
-/** Distance entre le bord droit du parent et son tronc. */
-export const TRUNK = 28;
-/** Rayon des coins arrondis de l'arbre. */
-const RADIUS = 8;
-/** En dessous de cet écart entre le tronc et la sous-tâche, l'arbre n'a plus la place : on passe à une courbe. */
-const ROOM = 12;
+/** Pli le plus court et le plus long, en pixels de carte. */
+export const BEND_MIN = 40, BEND_MAX = 260;
+/** Écart vertical sous lequel une sous-tâche est reliée par un trait droit. */
+const FLAT = 1;
 
 const f = (n: number) => Math.round(n * 10) / 10;
 
-/** Abscisse du tronc pour un parent dont la poignée de sortie est en sx. */
-export function trunkX(sx: number): number {
-  return sx + TRUNK;
+/**
+ * Pli commun d'une fratrie : la distance horizontale entre la sortie du parent et la sous-tâche
+ * la plus proche (celles posées à gauche du parent n'en font pas partie), bornée. Rend null si
+ * aucune sous-tâche n'est assez à droite pour une courbe en éventail.
+ */
+export function sharedBend(sx: number, childLeftXs: number[]): number | null {
+  const gaps = childLeftXs.map((x) => x - sx).filter((d) => d >= BEND_MIN);
+  if (!gaps.length) return null;
+  return Math.min(BEND_MAX, Math.min(...gaps));
 }
 
-/** Vrai si la sous-tâche est assez à droite de son parent pour être reliée en arbre. */
-export function treeFits(sx: number, tx: number): boolean {
-  return tx >= trunkX(sx) + ROOM;
+/** Vrai si la sous-tâche peut être reliée en éventail avec ce pli (à quelques pixels de poignée près). */
+export function fanFits(sx: number, tx: number, bend: number | null): bend is number {
+  return bend !== null && tx - sx >= Math.max(BEND_MIN / 2, bend - 12);
 }
 
 /**
- * Lien en arbre : sortie du parent, tronc commun, branche jusqu'à la sous-tâche.
- * Rend null quand la sous-tâche est à gauche du tronc (la carte trace alors une courbe).
+ * Lien en éventail : une courbe en S de la sortie du parent jusqu'à la hauteur de la sous-tâche,
+ * sur la distance « bend », puis un trait droit jusqu'à elle. Rend null si la sous-tâche est trop
+ * à gauche (la carte trace alors une courbe entre les côtés en vis-à-vis).
  */
-export function treePath(sx: number, sy: number, tx: number, ty: number): string | null {
-  if (!treeFits(sx, tx)) return null;
-  const dy = ty - sy;
-  if (Math.abs(dy) < 1) return `M${f(sx)},${f(sy)} L${f(tx)},${f(ty)}`;
-  const x = trunkX(sx), dir = Math.sign(dy);
-  // Même rayon pour toutes les branches d'un parent, sauf si la branche est trop proche du départ.
-  const r = Math.min(RADIUS, Math.abs(dy) / 2);
-  return [
-    `M${f(sx)},${f(sy)}`,
-    `L${f(x - r)},${f(sy)}`,
-    `Q${f(x)},${f(sy)} ${f(x)},${f(sy + dir * r)}`,
-    `L${f(x)},${f(ty - dir * r)}`,
-    `Q${f(x)},${f(ty)} ${f(x + r)},${f(ty)}`,
-    `L${f(tx)},${f(ty)}`,
-  ].join(" ");
+export function fanPath(sx: number, sy: number, tx: number, ty: number, bend: number | null): string | null {
+  if (!fanFits(sx, tx, bend)) return null;
+  if (Math.abs(ty - sy) < FLAT) return `M${f(sx)},${f(sy)} L${f(tx)},${f(ty)}`;
+  const ex = Math.min(sx + bend, tx), mx = (sx + ex) / 2;
+  const d = `M${f(sx)},${f(sy)} C${f(mx)},${f(sy)} ${f(mx)},${f(ty)} ${f(ex)},${f(ty)}`;
+  return tx - ex > 0.5 ? `${d} L${f(tx)},${f(ty)}` : d;
 }
 
-/** Points du lien en arbre (sans arrondi), pour l'effet pieuvre qui ondule autour. */
-export function treePoints(sx: number, sy: number, tx: number, ty: number): { x: number; y: number }[] {
-  const x = treeFits(sx, tx) ? trunkX(sx) : (sx + tx) / 2;
-  return [{ x: sx, y: sy }, { x, y: sy }, { x, y: ty }, { x: tx, y: ty }];
+/** Points du lien en éventail, pour l'effet pieuvre qui ondule autour du même tracé. */
+export function fanPoints(sx: number, sy: number, tx: number, ty: number, bend: number | null, samples = 16): { x: number; y: number }[] {
+  const b = fanFits(sx, tx, bend) ? Math.min(bend, tx - sx) : Math.max(1, Math.abs(tx - sx));
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples, a = 1 - u;
+    // Contrôles en (sx + b/2, sy) et (sx + b/2, ty) : x ne dépend pas de ty, y suit ty dans l'ordre.
+    pts.push({ x: sx + b * (1.5 * a * a * u + 1.5 * a * u * u + u * u * u), y: sy + (ty - sy) * (3 * a * u * u + u * u * u) });
+  }
+  if (tx - (sx + b) > 0.5) pts.push({ x: tx, y: ty });
+  return pts;
 }
 
 export type Side = "left" | "right" | "top" | "bottom";

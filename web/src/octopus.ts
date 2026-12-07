@@ -9,7 +9,7 @@
 // et le décalage de la souris, il rend les positions à afficher à chaque image. Les ondulations
 // des liens sont lues par le composant de lien dans `waves`.
 
-import { treePoints } from "./edgeRoute.ts";
+import { fanPoints } from "./edgeRoute.ts";
 
 export type Vec = { x: number; y: number };
 
@@ -169,8 +169,6 @@ export class Octopus {
 
 const SAMPLES = 28;
 
-/** Points du lien au repos : le même arbre que la carte (tronc commun près du parent). */
-const stairs = treePoints;
 
 function along(points: Vec[], u: number): Vec {
   const lens = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
@@ -199,10 +197,11 @@ function bezier(sx: number, sy: number, tx: number, ty: number, u: number): Vec 
 
 /**
  * Lien qui ondule comme un tentacule. Plus l'amplitude est forte, plus le lien s'arrondit et
- * se tortille ; à zéro, il retombe sur l'escalier habituel, sans saut visible à l'arrêt.
+ * se tortille ; à zéro, il retombe sur l'éventail de la carte, sans saut visible à l'arrêt.
  */
-export function tentaclePath(sx: number, sy: number, tx: number, ty: number, wave: Wave): string {
-  const steps = stairs(sx, sy, tx, ty);
+export function tentaclePath(sx: number, sy: number, tx: number, ty: number, wave: Wave, bend: number | null = null): string {
+  // Au repos, le même éventail que la carte (web/src/edgeRoute.ts) : pas de saut quand le lien se pose.
+  const steps = fanPoints(sx, sy, tx, ty, bend);
   const soft = Math.min(1, wave.amp / 6);
   const len = Math.hypot(tx - sx, ty - sy) || 1;
   const nx = -(ty - sy) / len, ny = (tx - sx) / len;

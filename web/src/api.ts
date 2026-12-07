@@ -39,7 +39,12 @@ export type Kind = "phase" | "jalon" | "tache";
 export interface Me {
   id: string; email: string; display_name: string; is_admin: boolean; must_change_password: boolean; mfa_enabled: boolean; mfa_required: boolean;
   theme_mode: ModePref | null; lang: Lang | null;
+  /** Déplacement sur la carte choisi par l'utilisateur ; null : réglage de l'installation. */
+  drag_mode?: DragMode | null;
 }
+/** bloc : la tâche emporte ses sous-tâches ; tuile : seule la tuile saisie bouge. */
+export type DragMode = "bloc" | "tuile";
+export interface MapMove { drag: DragMode; animation: boolean }
 /** Code d'un type d'intervention : la liste est personnalisable par l'administrateur. */
 export type ProjectKind = string;
 // Valeurs d'origine, remplacées au chargement par la personnalisation (applySettings).
@@ -277,7 +282,7 @@ export const api = {
     return r.user;
   },
   logout: () => call<void>("POST", "/auth/logout"),
-  savePreferences: (body: { theme_mode?: ModePref | null; lang?: Lang | null }) => call<Me>("PUT", "/me/preferences", body),
+  savePreferences: (body: { theme_mode?: ModePref | null; lang?: Lang | null; drag_mode?: DragMode | null }) => call<Me>("PUT", "/me/preferences", body),
   async changePassword(current_password: string, new_password: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/password", { current_password, new_password });
     csrf = r.csrf_token;
@@ -392,11 +397,12 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map";
 export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];
   checklists: { key: string; label: string; count: number }[];
   trash_days: number;
+  map?: MapMove;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -407,7 +413,7 @@ export type KindTree = { title: string; tasks: { title: string; key_point: boole
 export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  theme: Theme; trash: { days: number }; customized: string[];
+  theme: Theme; trash: { days: number }; map: MapMove; customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
@@ -415,6 +421,8 @@ export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[
 export const BRAND: { name: string; logo: string | null } = { name: "Mind Mapper", logo: null };
 /** Jours pendant lesquels un élément supprimé reste dans la corbeille (réglé par l'administrateur). */
 export const TRASH = { days: 30 };
+/** Déplacement par défaut sur la carte, réglé par l'administrateur (mis à jour par applySettings). */
+export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -424,6 +432,7 @@ export function applySettings(s: PublicSettings) {
   BRAND.name = s.branding.app_name;
   BRAND.logo = s.branding.logo;
   TRASH.days = s.trash_days ?? 30;
+  Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

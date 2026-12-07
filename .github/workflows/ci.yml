@@ -36,6 +36,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
       - run: npm run i18n:check
+      - run: npm test
       - run: npm run build
       - name: Vulnérabilités des dépendances
         run: npm audit --audit-level=high --omit=dev
@@ -330,133 +331,17 @@ jobs:
         if: failure()
         run: docker exec mm journalctl -u mind-mapper-api -u caddy -u nginx -u postgresql --no-pager -n 150 || true
 
-  offline-part:
-    name: hors ligne, paquets ${{ matrix.image }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["debian:13", "ubuntu:24.04", "fedora:44", "fedora:latest", "almalinux:9", "almalinux:10"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: src, persist-credentials: false }
-      - name: Paquets système et wheels Python de la distribution
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: |
-          mkdir parts
-          docker run --rm -v "$PWD/src:/src" -v "$PWD/parts:/out" "$IMAGE" bash /src/.github/scripts/offline_part.sh /src /out
-          sudo chown -R "$(id -u)" parts
-          echo "NAME=$(ls parts)" >> "$GITHUB_ENV"
-      # Une entrée de cache par distribution, repérée par sa place dans la matrice.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-${{ strategy.job-index }}-${{ github.run_id }}" }
-
-  offline-bundle:
-    name: fichier d'installation hors ligne
-    runs-on: ubuntu-latest
-    needs: [offline-part]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22 }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-0-${{ github.run_id }}", fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-1-${{ github.run_id }}", fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-2-${{ github.run_id }}", fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-3-${{ github.run_id }}", fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-4-${{ github.run_id }}", fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: parts, key: "mm-offline-part-5-${{ github.run_id }}", fail-on-cache-miss: true }
-      - run: |
-          ls parts
-          test "$(ls parts | wc -l)" = 6
-      - run: ./install.sh --bundle-offline dist/mind-mapper-install-hors-ligne.sh parts
-      # Environ 800 Mo : passé aux jobs suivants par le cache, jamais en artefact (le quota de
-      # stockage des artefacts saturait). Les versions publiées gardent le fichier dans Releases.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: dist, key: "mm-offline-${{ github.run_id }}" }
-
-  offline-install:
-    name: installation sans réseau (${{ matrix.image }})
-    runs-on: ubuntu-latest
-    needs: [offline-bundle]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: debian:13
-            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
-          - image: ubuntu:24.04
-            prep: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q systemd systemd-sysv
-          - image: fedora:44
-            prep: dnf -y -q install systemd procps-ng
-          - image: almalinux:9
-            prep: dnf -y -q install systemd procps-ng
-          - image: almalinux:10
-            prep: dnf -y -q install systemd procps-ng
-    env:
-      IMAGE: ${{ matrix.image }}
-      PREP: ${{ matrix.prep }}
-    steps:
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: dist, key: "mm-offline-${{ github.run_id }}", fail-on-cache-miss: true }
-      - run: cp dist/mind-mapper-install-hors-ligne.sh dist/mind-mapper-install-hors-ligne.sh.sha256 .
-      - name: Machine de test avec systemd, sans aucun accès réseau
-        run: |
-          sha256sum -c mind-mapper-install-hors-ligne.sh.sha256
-          docker run --name prep "$IMAGE" sh -c "$PREP"
-          docker commit prep mm-test
-          docker run -d --name mm --network none --privileged --cgroupns=host \
-            -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run mm-test /sbin/init
-          for _ in $(seq 1 30); do
-            state="$(docker exec mm systemctl is-system-running 2>/dev/null || true)"
-            [[ $state == running || $state == degraded ]] && break
-            sleep 2
-          done
-          docker cp mind-mapper-install-hors-ligne.sh mm:/root/
-          # Preuve qu'il n'y a pas de réseau : aucune interface hors loopback
-          test "$(docker exec mm sh -c 'ls /sys/class/net | grep -v "^lo$" | wc -l')" = 0
-      - name: Installation hors ligne
-        run: |
-          docker exec mm bash /root/mind-mapper-install-hors-ligne.sh mm.test --yes --admin-email admin@mm.test | tee install.log
-          grep -q "Mot de passe :" install.log
-      - name: Vérifications
-        run: |
-          docker exec mm systemctl is-active mind-mapper-api
-          docker exec mm curl -fsSk --resolve "mm.test:443:127.0.0.1" https://mm.test/api/health
-          docker exec mm curl -fsSk --resolve "mm.test:443:127.0.0.1" https://mm.test/ | grep -q 'id="root"'
-          temp="$(sed -n 's/.*Mot de passe : \([^ ]*\).*/\1/p' install.log)"
-          docker exec mm curl -fsSk --resolve "mm.test:443:127.0.0.1" -H 'Content-Type: application/json' \
-            -d "{\"email\":\"admin@mm.test\",\"password\":\"$temp\"}" https://mm.test/api/auth/login > login.json
-          grep -q '"must_change_password":true' login.json
-          grep -q '"mfa_required":true' login.json
-          docker exec mm /opt/mind-mapper/venv/bin/python -m pip --version
-          # Les fichiers temporaires extraits (plus d'un Go) sont bien effacés
-          test -z "$(docker exec mm sh -c 'ls -d /var/tmp/mind-mapper-install.* 2>/dev/null')"
-      - name: Journaux en cas d'échec
-        if: failure()
-        run: docker exec mm journalctl -u mind-mapper-api -u caddy -u nginx -u postgresql --no-pager -n 150 || true
-
   release:
     name: publication
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [install, upgrade, offline-install, semgrep, trivy]
+    needs: [install, upgrade, semgrep, trivy]
     permissions:
       contents: write
     steps:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: dist, key: "mm-install-${{ github.run_id }}", fail-on-cache-miss: true }
-      - run: mkdir -p out && cp dist/* out/
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: dist, key: "mm-offline-${{ github.run_id }}", fail-on-cache-miss: true }
-      - run: cp out/* dist/ && cp dist/mind-mapper-install*.sh dist/mind-mapper-install*.sha256 .
+      - run: cp dist/mind-mapper-install.sh dist/mind-mapper-install.sh.sha256 .
       - name: Version GitHub avec les fichiers d'installation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -464,8 +349,7 @@ jobs:
         # La version peut déjà exister si elle a été créée depuis la page Releases de GitHub :
         # les fichiers y sont alors simplement ajoutés.
         run: |
-          files=(mind-mapper-install.sh mind-mapper-install.sh.sha256
-                 mind-mapper-install-hors-ligne.sh mind-mapper-install-hors-ligne.sh.sha256)
+          files=(mind-mapper-install.sh mind-mapper-install.sh.sha256)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else

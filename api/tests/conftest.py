@@ -66,3 +66,13 @@ async def login(who: str, password: str = PASSWORD) -> tuple[AsyncClient, str]:
     r = await client.post("/api/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
     return client, r.json()["csrf_token"]
+
+
+@pytest.fixture(autouse=True)
+def _limiteur_vide():
+    """Le limiteur de débit est en mémoire et partagé : chaque test repart de zéro."""
+    from app.middleware import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()

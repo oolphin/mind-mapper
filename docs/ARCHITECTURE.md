@@ -171,7 +171,7 @@ L'outil va contenir des plans réseau, des adresses, des matrices de flux et par
 
 **Exploitation**
 - En-têtes stricts (CSP, HSTS, X-Content-Type-Options, Referrer-Policy).
-- Limitation de débit sur l'authentification et l'API.
+- Limitation de débit sur l'authentification et l'API, verrouillage progressif par identifiant et par adresse IP, TOTP activable par chacun (détail dans [SECURITE.md](SECURITE.md)).
 - Journal d'audit en ajout seul, exportable vers un SIEM (syslog ou JSON).
 - Sauvegardes chiffrées quotidiennes, test de restauration mensuel.
 - Chaîne CI : lint, tests, Semgrep et Bandit, pip-audit et npm audit, scan Trivy du dépôt (dépendances, secrets, configurations), renouvellement des dépendances par Renovate.

@@ -9,16 +9,23 @@ celle qui donne des messages clairs dans l'interface.
 import ipaddress
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtensionOID, NameOID
 
 MAX_PEM = 64 * 1024
+MAX_PFX = 64 * 1024
+MAX_CHAIN = 8
+# Clé exportée (PFX chiffré) : récupérable une seule fois, dans les 5 minutes.
+EXPORT_TTL = 300
 
 
 @dataclass
@@ -83,35 +90,52 @@ def _spki(public_key) -> bytes:
     return public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
-def check_bundle(certificate: str, private_key: str, chain: str, domain: str) -> Checked:
-    out = Checked()
-    if max(len(certificate), len(private_key), len(chain)) > MAX_PEM:
-        out.problems.append("fichier trop volumineux pour un certificat (64 Ko au plus)")
-        return out
-
+def _load_key(private_key: str, password: str | None, out: "Checked"):
+    data = private_key.strip().encode() + b"\n"
     try:
-        certs = x509.load_pem_x509_certificates((certificate.strip() + "\n").encode())
-    except ValueError:
-        out.problems.append("le certificat n'est pas un fichier PEM lisible (BEGIN CERTIFICATE)")
-        return out
-    extra: list[x509.Certificate] = []
-    if chain.strip():
-        try:
-            extra = x509.load_pem_x509_certificates((chain.strip() + "\n").encode())
-        except ValueError:
-            out.problems.append("la chaîne n'est pas un fichier PEM lisible")
-            return out
-    leaf, intermediates = certs[0], certs[1:] + extra
-
-    try:
-        key = serialization.load_pem_private_key(private_key.strip().encode() + b"\n", password=None)
+        return serialization.load_pem_private_key(data, password=password.encode() if password else None)
     except TypeError:
-        out.problems.append("la clé privée est protégée par un mot de passe : fournissez-la sans mot de passe")
-        return out
+        if password:
+            out.problems.append("la clé privée n'est pas chiffrée : laissez le mot de passe vide")
+        else:
+            out.problems.append("la clé privée est protégée par un mot de passe : indiquez-le")
     except ValueError:
-        out.problems.append("la clé privée n'est pas un fichier PEM lisible (BEGIN PRIVATE KEY)")
-        return out
+        if password and b"ENCRYPTED" in data:
+            out.problems.append("mot de passe de la clé privée incorrect")
+        else:
+            out.problems.append("la clé privée n'est pas un fichier PEM lisible (BEGIN PRIVATE KEY)")
+    return None
 
+
+def _order_chain(leaf: x509.Certificate, pool: list[x509.Certificate], out: "Checked") -> list[x509.Certificate]:
+    """Remet la chaîne dans l'ordre (feuille, intermédiaires, racine) quel que soit l'ordre fourni,
+    et vérifie chaque signature. Un certificat qui ne se rattache pas à la chaîne est signalé."""
+    ordered = [leaf]
+    rest = [c for c in pool if c != leaf]
+    while rest:
+        child = ordered[-1]
+        if child.issuer == child.subject:
+            break  # racine atteinte
+        parent = next((c for c in rest if c.subject == child.issuer), None)
+        if parent is None:
+            break
+        try:
+            child.verify_directly_issued_by(parent)
+        except (ValueError, TypeError, InvalidSignature):
+            out.problems.append(
+                f"signature invalide : « {_cn(child.subject)} » n'est pas signé par la clé de « {_cn(parent.subject)} »"
+            )
+            return ordered
+        ordered.append(parent)
+        rest.remove(parent)
+    for stray in rest:
+        out.problems.append(
+            f"le certificat « {_cn(stray.subject)} » de la chaîne ne se rattache pas au certificat du serveur"
+        )
+    return ordered
+
+
+def _check(leaf: x509.Certificate, pool: list[x509.Certificate], key, domain: str, out: "Checked") -> "Checked":
     if isinstance(key, rsa.RSAPrivateKey):
         if key.key_size < 2048:
             out.problems.append(f"clé RSA de {key.key_size} bits : 2048 bits au minimum")
@@ -131,22 +155,75 @@ def check_bundle(certificate: str, private_key: str, chain: str, domain: str) ->
     if domain and not host_matches(domain, info.names):
         listed = ", ".join(info.names) or "aucun nom"
         out.problems.append(f"le certificat ne couvre pas {domain} (noms présents : {listed})")
+    try:
+        bc = leaf.extensions.get_extension_for_oid(ExtensionOID.BASIC_CONSTRAINTS).value
+        if bc.ca:
+            out.problems.append("c'est un certificat d'autorité (CA), pas un certificat de serveur")
+    except x509.ExtensionNotFound:
+        pass
 
-    # Chaîne dans l'ordre : chaque certificat doit être signé par le suivant.
-    ordered = [leaf, *intermediates]
-    for child, parent in zip(ordered, ordered[1:], strict=False):
-        if child.issuer != parent.subject:
-            out.problems.append(
-                f"chaîne dans le mauvais ordre ou incomplète : « {_cn(child.subject)} » "
-                f"n'est pas émis par « {_cn(parent.subject)} »"
-            )
-            break
+    ordered = _order_chain(leaf, pool, out)
 
     if not out.problems:
         pem = serialization.Encoding.PEM
         out.fullchain = "".join(c.public_bytes(pem).decode() for c in ordered)
         out.key = key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
     return out
+
+
+def check_bundle(
+    certificate: str, private_key: str, chain: str, domain: str, key_password: str | None = None
+) -> Checked:
+    """Certificat, clé et chaîne au format PEM (la clé peut être chiffrée si on donne son mot de passe)."""
+    out = Checked()
+    if max(len(certificate), len(private_key), len(chain)) > MAX_PEM:
+        out.problems.append("fichier trop volumineux pour un certificat (64 Ko au plus)")
+        return out
+
+    try:
+        certs = x509.load_pem_x509_certificates((certificate.strip() + "\n").encode())
+    except ValueError:
+        out.problems.append("le certificat n'est pas un fichier PEM lisible (BEGIN CERTIFICATE)")
+        return out
+    extra: list[x509.Certificate] = []
+    if chain.strip():
+        try:
+            extra = x509.load_pem_x509_certificates((chain.strip() + "\n").encode())
+        except ValueError:
+            out.problems.append("la chaîne n'est pas un fichier PEM lisible")
+            return out
+    if len(certs) + len(extra) > MAX_CHAIN:
+        out.problems.append(f"chaîne trop longue ({MAX_CHAIN} certificats au plus)")
+        return out
+
+    key = _load_key(private_key, key_password, out)
+    if key is None:
+        return out
+    return _check(certs[0], certs[1:] + extra, key, domain, out)
+
+
+def check_pfx(data: bytes, password: str, domain: str) -> Checked:
+    """Fichier PKCS#12 (.pfx, .p12) contenant la clé, le certificat et en général la chaîne."""
+    out = Checked()
+    if len(data) > MAX_PFX:
+        out.problems.append("fichier trop volumineux pour un certificat (64 Ko au plus)")
+        return out
+    try:
+        key, cert, extra = pkcs12.load_key_and_certificates(data, password.encode() if password else None)
+    except ValueError:
+        out.problems.append("fichier PFX illisible ou mot de passe incorrect")
+        return out
+    if cert is None or key is None:
+        out.problems.append("le fichier PFX doit contenir le certificat du serveur et sa clé privée")
+        return out
+    if len(extra) + 1 > MAX_CHAIN:
+        out.problems.append(f"chaîne trop longue ({MAX_CHAIN} certificats au plus)")
+        return out
+    return _check(cert, list(extra), key, domain, out)
+
+
+def pem_chain(fullchain: str) -> list[x509.Certificate]:
+    return x509.load_pem_x509_certificates(fullchain.encode())
 
 
 # --- Dossier d'échange avec le service root ---------------------------------------------
@@ -192,6 +269,15 @@ def public_url(domain: str, port: int) -> str:
     return f"https://{host}" if port == 443 else f"https://{host}:{port}"
 
 
+def _read_chain(d: Path) -> list[x509.Certificate]:
+    for name in ("current-chain.pem", "current.pem"):
+        try:
+            return x509.load_pem_x509_certificates((d / name).read_bytes())
+        except (OSError, ValueError):
+            continue
+    return []
+
+
 def status(state_dir: str) -> dict:
     d = Path(state_dir)
     result = {}
@@ -199,14 +285,86 @@ def status(state_dir: str) -> dict:
         result = json.loads((d / "status.json").read_text())
     except (OSError, ValueError):
         pass
-    current = None
-    try:
-        current = describe(x509.load_pem_x509_certificate((d / "current.pem").read_bytes()))
-    except (OSError, ValueError):
-        pass
+    chain = _read_chain(d)
+    _expire_export(d)
     return {
-        "mode": "custom" if current else "internal",
-        "certificate": current,
+        "mode": "custom" if chain else "internal",
+        "certificate": describe(chain[0]) if chain else None,
+        "chain": [describe(c) for c in chain[1:]],
         "pending": (d / "request.json").exists(),
         "last_result": result or None,
     }
+
+
+# --- Export -------------------------------------------------------------------------------
+
+EXPORT_PARTS = {
+    "cert": "certificat du serveur seul",
+    "chain": "chaîne (intermédiaires et racine)",
+    "fullchain": "certificat et chaîne",
+}
+
+
+def public_export(state_dir: str, part: str) -> str | None:
+    """Partie publique du certificat en place, au format PEM. None si rien à exporter."""
+    chain = _read_chain(Path(state_dir))
+    certs = {"cert": chain[:1], "chain": chain[1:], "fullchain": chain}.get(part, [])
+    if not certs:
+        return None
+    return "".join(c.public_bytes(serialization.Encoding.PEM).decode() for c in certs)
+
+
+def passphrase_problems(passphrase: str) -> list[str]:
+    problems = []
+    if len(passphrase) < 12:
+        problems.append("mot de passe du fichier exporté : 12 caractères au minimum")
+    if len(passphrase) > 128:
+        problems.append("mot de passe du fichier exporté : 128 caractères au maximum")
+    if any(c in passphrase for c in "\r\n\x00"):
+        problems.append("mot de passe du fichier exporté : pas de retour à la ligne")
+    return problems
+
+
+def _expire_export(d: Path) -> None:
+    f = d / "export.p12"
+    try:
+        if time.time() - f.stat().st_mtime > EXPORT_TTL:
+            f.unlink(missing_ok=True)
+            (d / "export.owner").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def request_key_export(state_dir: str, passphrase: str, by: str) -> None:
+    """La clé n'est lisible que par root et le proxy : c'est le service root qui fabrique le PFX,
+    chiffré (AES-256) avec le mot de passe choisi par l'administrateur. L'API ne voit jamais
+    la clé en clair."""
+    d = Path(state_dir)
+    for name in ("export.p12", "export.owner"):
+        (d / name).unlink(missing_ok=True)
+    _write_private(d / "export.pass", passphrase + "\n")
+    _write_private(d / "export.owner", by)
+    submit(state_dir, "export", by=by)
+
+
+def take_key_export(state_dir: str, by: str) -> tuple[str, bytes | None]:
+    """État de l'export demandé par cet administrateur : pending, ready (avec le fichier,
+    effacé aussitôt : il ne se télécharge qu'une fois), failed ou none."""
+    d = Path(state_dir)
+    _expire_export(d)
+    try:
+        owner = (d / "export.owner").read_text()
+    except OSError:
+        return "none", None
+    if owner != by:
+        return "none", None
+    f = d / "export.p12"
+    if f.exists():
+        data = f.read_bytes()
+        f.unlink(missing_ok=True)
+        (d / "export.owner").unlink(missing_ok=True)
+        return "ready", data
+    if (d / "request.json").exists():
+        return "pending", None
+    (d / "export.owner").unlink(missing_ok=True)
+    return "failed", None

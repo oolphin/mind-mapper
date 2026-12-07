@@ -126,6 +126,12 @@ def pem(obj):
     ).decode()
 
 
+# 0. Force brute : un identifiant inconnu est bloqué comme un vrai, après 5 échecs
+for _ in range(5):
+    call("POST", "/auth/login", {"email": "inconnu@mm.test", "password": "mauvais-mot-de-passe"}, expect=401)
+call("POST", "/auth/login", {"email": "inconnu@mm.test", "password": "mauvais-mot-de-passe"}, expect=429)
+print("blocage après 5 échecs : ok")
+
 # 1. Mot de passe provisoire : connexion possible, mais tout est bloqué jusqu'au changement
 me = call("POST", "/auth/login", {"email": email, "password": temp})
 assert me["user"]["must_change_password"] is True
@@ -154,6 +160,48 @@ assert st["last_result"]["ok"] and st["mode"] == "custom", st
 time.sleep(1)
 assert "Autorite de test Mind Mapper" in served_issuer(), served_issuer()
 print("certificat déposé depuis l'interface et servi :", served_issuer())
+
+# 4 bis. Export de la partie publique, puis de la clé dans un PFX chiffré (mot de passe exigé)
+def download(path, expect=200):
+    req = urllib.request.Request(base + path)
+    try:
+        with opener.open(req, timeout=20) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        assert e.code == expect, f"GET {path} : {e.code} au lieu de {expect}"
+        return e.code, e.read()
+
+
+code, body = download("/admin/tls/export/fullchain")
+assert code == 200 and body.count(b"BEGIN CERTIFICATE") == 2 and b"PRIVATE" not in body, body[:200]
+call("POST", "/admin/tls/export-key", {"password": "mauvais", "passphrase": "Export-ci-2026!"}, expect=400)
+call("POST", "/admin/tls/export-key", {"password": NEW, "passphrase": "Export-ci-2026!"}, expect=202)
+for _ in range(40):
+    code, body = download("/admin/tls/export-key", expect=202)
+    if code == 200:
+        break
+    time.sleep(1)
+assert code == 200, "le fichier PFX n'a pas été préparé"
+from cryptography.hazmat.primitives.serialization import pkcs12  # noqa: E402
+
+exp_key, exp_cert, exp_chain = pkcs12.load_key_and_certificates(body, b"Export-ci-2026!")
+assert exp_cert == leaf and len(exp_chain) == 1
+assert exp_key.public_key().public_numbers() == key.public_key().public_numbers()
+assert download("/admin/tls/export-key", expect=404)[0] == 404  # une seule fois
+print("export du certificat et de la clé (PFX chiffré) : ok")
+
+# 4 ter. Import d'un PFX protégé par mot de passe
+import base64  # noqa: E402
+
+leaf2, key2 = make(domain, [domain], issuer=ca)
+pfx = pkcs12.serialize_key_and_certificates(
+    b"mm", key2, leaf2, [ca[0]], serialization.BestAvailableEncryption(b"Pfx-ci-2026!")
+)
+call("POST", "/admin/tls", {"pfx": base64.b64encode(pfx).decode(), "pfx_password": "Pfx-ci-2026!"}, expect=202)
+st = wait_done()
+assert st["last_result"]["ok"] and st["mode"] == "custom", st
+assert st["certificate"]["not_after"] and len(st["chain"]) == 1, st
+print("import PFX : ok")
 
 # 5. Retour au certificat interne
 call("DELETE", "/admin/tls", expect=202)

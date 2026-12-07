@@ -14,8 +14,23 @@ class Settings(BaseSettings):
     session_cookie: str = "mm_session"
     cookie_secure: bool = True
     allowed_origins: list[str] = ["http://localhost:5173"]
+    # Anti force brute. Un identifiant (même inexistant) est bloqué après login_max_failures
+    # échecs, d'abord login_lock_minutes, puis le double à chaque nouvelle série d'échecs,
+    # sans dépasser login_lock_max_minutes. Une adresse IP est bloquée login_ip_lock_minutes
+    # après login_ip_max_failures échecs en login_ip_window_minutes, tous comptes confondus.
     login_max_failures: int = 5
     login_lock_minutes: int = 15
+    login_lock_max_minutes: int = 24 * 60
+    login_ip_max_failures: int = 20
+    login_ip_window_minutes: int = 15
+    login_ip_lock_minutes: int = 30
+    # Limite de débit générale de l'API, par adresse IP et par processus.
+    api_rate_per_minute: int = 600
+    # Taille maximale d'une requête (les imports de documents ont leur propre limite de 20 Mo).
+    max_body_bytes: int = 2 * 1024 * 1024
+    # Session fermée après ce temps sans activité, en plus de la durée maximale session_ttl_hours.
+    session_idle_minutes: int = 60
+    max_sessions_per_user: int = 5
     # True (choix retenu) : un administrateur voit et gère toutes les interventions.
     # False : il gère les comptes mais ne voit une intervention que s'il en est membre.
     admin_sees_all_projects: bool = True

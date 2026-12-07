@@ -2,7 +2,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routers import addressing, admin, auth, projects, server, settings, transfer
+from .middleware import Protections
+from .routers import addressing, admin, auth, projects, security, server, settings, transfer
 
 cfg = get_settings()
 app = FastAPI(
@@ -20,6 +21,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "X-CSRF-Token"],
 )
+# Ajouté après CORS, donc exécuté avant : débit, taille et origine sont contrôlés en premier.
+app.add_middleware(Protections)
 
 
 @app.middleware("http")
@@ -30,6 +33,11 @@ async def security_headers(request: Request, call_next):
     h["X-Frame-Options"] = "DENY"
     h["Referrer-Policy"] = "no-referrer"
     h["Cache-Control"] = "no-store"
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    h["Cross-Origin-Opener-Policy"] = "same-origin"
+    h["Cross-Origin-Resource-Policy"] = "same-origin"
+    if "server" in h:
+        del h["server"]
     if not request.url.path.startswith("/api/docs"):
         h["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     if cfg.cookie_secure:
@@ -43,6 +51,7 @@ ROUTERS = (
     admin.directory,
     server.router,
     server.port_router,
+    security.router,
     transfer.router,
     projects.router,
     addressing.router,

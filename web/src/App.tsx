@@ -11,6 +11,7 @@ import { Login } from "./views/Login";
 import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
+import { Mfa } from "./views/Mfa";
 import { Server } from "./views/Server";
 
 type Tab = "carte" | "reip" | "membres" | "nouveau" | "comptes" | "perso" | "serveur" | "motdepasse";
@@ -123,7 +124,12 @@ export function App() {
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
         {tab === "serveur" && me.data.is_admin && <Server />}
-        {tab === "motdepasse" && <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />}
+        {tab === "motdepasse" && (
+          <div className="stackv">
+            <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
+            {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
+          </div>
+        )}
       </main>
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>

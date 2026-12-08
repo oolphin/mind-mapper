@@ -142,6 +142,17 @@ Deux façons de garder ce qui est supprimé, chacune pour une raison. Une interv
 
 Le déplacement d'une grappe (une tâche et ses sous-tâches) se fait entièrement dans le navigateur, dans `web/src/octopus.ts`, sans React ni React Flow : chaque sous-tâche est tirée vers sa place par un petit ressort, plus mou à chaque niveau, et le lien qui y mène ondule tant qu'elle n'est pas arrivée. Les positions changent par image, sans feuille de style injectée, ce qui reste compatible avec la CSP. À la fin du glisser, toutes les positions partent dans un seul `PUT /layout` et forment une seule étape d'annulation. Seules les sous-tâches déjà placées à la main sont enregistrées : celles qui suivent la disposition automatique se recalent toutes seules sur leur parent. Le réglage par défaut est dans `app_setting` (rubrique `map`), le choix de chacun dans `user_account.drag_mode`.
 
+### Disponibilités, temps passé et références (migration `0025_disponibilites_temps`)
+
+| Table | Champs principaux |
+|---|---|
+| `person_availability` | user_id, kind (conge, absence, formation, astreinte), start_at, end_at, label (motif, montré seulement à ceux qui peuvent modifier), created_by |
+| `work_pattern` | user_id, hours_per_day, work_days (1 = lundi … 7 = dimanche), note : absent, la personne suit les réglages de la vue Charge |
+| `time_entry` | project_id, node_id (vide si la tâche est à la corbeille), node_title, user_id, day, minutes (1 à 1440), note ; une ligne par personne, tâche et jour |
+| `baseline` | project_id, name, note, is_primary, start_at, end_at, window_start, window_end, items (JSON : id, parent_id, title, kind, level, start, end, duration_min de chaque ligne de la chronologie au moment où on fige) |
+
+Les droits sont dans `api/app/availability.py` (qui voit, qui modifie : soi, son manager, l'administrateur, et le chef de projet pour un intervenant sans connexion) et `api/app/timesheet.py` (qui saisit pour qui, calcul du prévu). Les routes : `GET/POST /api/availability`, `PATCH/DELETE /api/availability/{id}`, `PUT /api/people/{id}/work-pattern`, `GET /api/projects/{id}/availability` (personnes, périodes et affectations en conflit), `GET /api/projects/{id}/time`, `POST /api/projects/{id}/nodes/{node_id}/time`, `PATCH/DELETE /api/projects/{id}/time/{entry_id}`, `GET/PUT /api/people/{id}/timesheet`, les exports `…/time.csv|xlsx` et `…/timesheet.csv|xlsx`, et `GET/POST/PATCH/DELETE /api/projects/{id}/baselines` avec `GET …/baselines/{id}/compare`. La capacité de chacun dans la vue Charge est calculée dans le navigateur (`web/src/availability.ts`, testé par `tests/disponibilites.test.ts`). La corbeille garde le lien entre une tâche et son temps passé : `remove_nodes` met `time_entry.node_id` à vide, la restauration le remet.
+
 ### Équipements et adressage
 
 | Table | Champs principaux |

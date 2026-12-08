@@ -442,6 +442,8 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
           })}
           {rows.map((r, i) => {
             const sum = parents.has(r.id), who = names.get(r.id), milestone = r.kind === "jalon" && !sum;
+            const sl = slips?.get(r.id);
+            const slipTxt = !sl ? "" : sl.state === "new" ? t("nouvelle") : sl.end_delta_min ? fmtSlip(sl.end_delta_min) : "";
             const x1 = x(r.start), w = Math.max(milestone ? 0 : 3, x(r.end) - x1), cy = y(i);
             const cls = `gbar k-${sum ? "phase" : r.kind} s-${r.status}${r.critical ? " crit" : ""}${r.estimated ? " est" : ""}${r.id === selected ? " sel" : ""}`;
             const tip = `${r.title}\n${fmtDateTime(r.start, { dateStyle: "short", timeStyle: "short" })} → ${hhmm(new Date(r.end))} · ${fmtDuration(r.duration_min)}`
@@ -473,13 +475,12 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
                   <path className={`gdue${ms(r.due_at) < ms(r.end) && r.status !== "termine" ? " late" : ""}`}
                     d={`M${x(r.due_at) - 5},${cy - 15} h10 l-5,6 z`}><title>{t("Échéance : {d}", { d: fmtDateTime(r.due_at, { dateStyle: "short", timeStyle: "short" }) })}</title></path>
                 )}
-                {who && <text className="gwho" x={x1 + w + (milestone ? 12 : 6)} y={cy + 4}>{who}</text>}
-                {slips?.get(r.id) && (slips.get(r.id)!.state === "new" || slips.get(r.id)!.end_delta_min) ? (
-                  <text className={`gslip${slips.get(r.id)!.state === "new" ? " new" : (slips.get(r.id)!.end_delta_min ?? 0) > 0 ? " late" : " early"}`}
-                    x={x1 - (milestone ? 12 : 6)} y={cy + 4} textAnchor="end">
-                    {slips.get(r.id)!.state === "new" ? t("nouvelle") : fmtSlip(slips.get(r.id)!.end_delta_min)}
-                  </text>
-                ) : null}
+                {slipTxt && (
+                  // Écart de fin par rapport à la référence, juste après la barre, avant les noms.
+                  <text className={`gslip${sl!.state === "new" ? " new" : (sl!.end_delta_min ?? 0) > 0 ? " late" : " early"}`}
+                    x={x1 + w + (milestone ? 12 : 6)} y={cy + 4}>{slipTxt}</text>
+                )}
+                {who && <text className="gwho" x={x1 + w + (milestone ? 12 : 6) + (slipTxt ? slipTxt.length * 6.5 + 8 : 0)} y={cy + 4}>{who}</text>}
                 {r.is_no_return && <text className="gflag" x={x1 - 4} y={cy - 11} textAnchor="end">⛔</text>}
               </g>
             );

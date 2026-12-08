@@ -12,6 +12,7 @@
 - [Les vues](Les-vues)
 - [Couleurs](Couleurs)
 - [Équipes](Équipes)
+- [Disponibilités et temps passé](Disponibilités-et-temps-passé)
 - [Diagrammes](Diagrammes)
 - [Plan d'adressage](Plan-d'adressage)
 - [Jour J](Jour-J)

@@ -221,9 +221,10 @@ export function AvailabilityPlanner({ onPerson }: { onPerson?: (id: string) => v
         <strong>{t("{a} au {b}", { a: days[0].toLocaleDateString(locale(), { day: "numeric", month: "long" }), b: days[27].toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) })}</strong>
         <button type="button" className="btn ghost small" onClick={() => shift(4)} aria-label={t("Période suivante")}>▶</button>
         <button type="button" className="btn ghost small" onClick={() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (isoDay(d) - 1)); setMonday(d); }}>{t("Aujourd'hui")}</button>
-        <input type="search" className="grow" placeholder={t("Filtrer par nom")} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("Filtrer par nom")} />
-        <span className="legend">
+        <input type="search" className="avfilter" placeholder={t("Filtrer par nom")} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("Filtrer par nom")} />
+        <span className="avlegend">
           {KINDS.map((k) => <span key={k}><i className={`avtag k-${k}`} aria-hidden="true" /> {t(AVAIL_LABEL[k])}</span>)}
+          <span><i className="avtag rest" aria-hidden="true" /> {t("Jour non travaillé")}</span>
         </span>
       </div>
       {form && (
@@ -260,7 +261,7 @@ export function AvailabilityPlanner({ onPerson }: { onPerson?: (id: string) => v
                     const rest = off.has(isoDay(d));
                     const label = per ? `${t(AVAIL_LABEL[per.kind])}${per.label ? ` · ${per.label}` : ""}\n${fmt(per.start_at)} → ${fmt(per.end_at)}` : rest ? t("Jour non travaillé") : "";
                     return (
-                      <td key={d.getTime()} className={`${per ? `avtag k-${per.kind}` : ""}${rest ? " rest" : ""}${p.can_edit ? " can" : ""}`} title={label || undefined}
+                      <td key={d.getTime()} className={`${per ? `avc k-${per.kind}` : ""}${rest ? " rest" : ""}${p.can_edit ? " can" : ""}`} title={label || undefined}
                         onClick={() => { if (p.can_edit) setForm(per ? (per.can_edit ? { user: p.id, period: per } : null) : { user: p.id, day: d }); }}>
                         {per && <span className="sr-only">{t(AVAIL_LABEL[per.kind])}</span>}
                       </td>

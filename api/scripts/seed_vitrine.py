@@ -30,6 +30,10 @@ from app.models import (
     Acceptance,
     AcceptanceReserve,
     AcceptanceState,
+    Availability,
+    AvailabilityKind,
+    Baseline,
+    NodeAssignee,
     NodeLive,
     NodeStatus,
     NodeTeam,
@@ -40,7 +44,9 @@ from app.models import (
     Team,
     TeamMember,
     TeamRole,
+    TimeEntry,
     User,
+    WorkPattern,
 )
 from app.security import hash_password
 
@@ -824,6 +830,138 @@ async def recettes(db) -> None:
     db.add_all(rows)
 
 
+async def temps_et_dispos(db) -> None:
+    """Disponibilités, temps passé et planning de référence sur le datacenter.
+
+    Julie est à 80 % (pas de travail le vendredi), Karim d'astreinte la semaine de la bascule,
+    Thomas a posé un congé qui tombe sur une de ses tâches (pour montrer l'alerte), Nicolas est en
+    formation la semaine d'avant. Le temps passé suit le réalisé, avec des écarts. La référence
+    « Planning validé en comité » est un peu plus tôt que le planning actuel : la Chronologie montre
+    les glissements.
+    """
+    from app.routers.schedule import project_schedule
+
+    project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+    people = {u.display_name: u for u in (await db.execute(select(User))).scalars().all()}
+    camille = people["Camille Durand"]
+
+    def at(days: int, hour: int) -> datetime:
+        return datetime.fromisoformat(day(days, hour))
+
+    db.add(
+        WorkPattern(
+            user_id=people["Julie Moreau"].id, hours_per_day=7, work_days=[1, 2, 3, 4], note="Temps partiel à 80 %"
+        )
+    )
+    db.add(
+        Availability(
+            user_id=people["Karim Benali"].id,
+            kind=AvailabilityKind.astreinte,
+            start_at=at(-4, 8),
+            end_at=at(3, 8),
+            label="Astreinte réseau",
+            created_by=camille.id,
+        )
+    )
+    nicolas = next(u for n, u in people.items() if n.startswith("Nicolas Petit"))
+    db.add(
+        Availability(
+            user_id=nicolas.id,
+            kind=AvailabilityKind.formation,
+            start_at=at(-11, 0),
+            end_at=at(-8, 0),
+            label="Habilitation électrique",
+            created_by=camille.id,
+        )
+    )
+    await db.flush()
+    sched = await project_schedule(db, project.id)
+    items = sched["items"]
+    parents = {i["parent_id"] for i in items if i["parent_id"]}
+    leaves = [i for i in items if i["id"] not in parents and i["kind"] != "jalon"]
+    who = {}
+    for nid, uid in (await db.execute(select(NodeAssignee.node_id, NodeAssignee.user_id))).all():
+        who.setdefault(nid, []).append(uid)
+    # Congé de Thomas sur sa dernière tâche après la bascule
+    thomas = people["Thomas Lefèvre"].id
+    his = [i for i in leaves if thomas in who.get(i["id"], []) and i["start"] >= sched["window_start"]]
+    if his:
+        t = his[-1]["start"]
+        # Minuit à Paris (UTC+1 en mars) : le congé commence le jour même pour l'équipe.
+        start = t.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        db.add(
+            Availability(
+                user_id=thomas,
+                kind=AvailabilityKind.conge,
+                start_at=start,
+                end_at=start + timedelta(days=3),
+                label="Congés posés en janvier",
+                created_by=thomas,
+            )
+        )
+    # Temps passé sur ce qui est commencé ou fini
+    nodes = {n.id: n for n in (await db.execute(select(PlanNode).where(PlanNode.project_id == project.id))).scalars()}
+    for i in leaves:
+        n = nodes[i["id"]]
+        if n.status not in (NodeStatus.termine, NodeStatus.en_cours):
+            continue
+        for k, uid in enumerate(who.get(n.id, [])):
+            base = i["duration_min"] if n.status == NodeStatus.termine else i["duration_min"] // 2
+            minutes = max(15, min(720, base + 15 * ((len(n.title) + k) % 5) - 30))
+            db.add(
+                TimeEntry(
+                    project_id=project.id,
+                    node_id=n.id,
+                    node_title=n.title,
+                    user_id=uid,
+                    day=i["start"].date(),
+                    minutes=minutes,
+                    created_by=uid,
+                )
+            )
+
+    # Référence : le planning validé en comité, avant que deux tâches prennent du retard
+    def iso(v):
+        return v.isoformat()
+
+    frozen = []
+    late = 0
+    for k, i in enumerate(items):
+        shift = timedelta(minutes=0)
+        if i["start"] >= sched["window_start"] and i["id"] not in parents:
+            late = min(90, late + (30 if k % 4 == 0 else 0))
+            shift = timedelta(minutes=late)
+        if k == len(items) - 2:
+            continue  # ajoutée après le comité
+        frozen.append(
+            {
+                "id": str(i["id"]),
+                "parent_id": str(i["parent_id"]) if i["parent_id"] else None,
+                "title": i["title"],
+                "kind": i["kind"],
+                "level": i["level"],
+                "start": iso(i["start"] - shift),
+                "end": iso(i["end"] - shift),
+                "duration_min": i["duration_min"],
+            }
+        )
+    db.add(
+        Baseline(
+            project_id=project.id,
+            name="Planning validé en comité",
+            note="Comité de pilotage du 26 février",
+            is_primary=True,
+            start_at=sched["start"],
+            end_at=sched["work_end"] - timedelta(minutes=late),
+            window_start=sched["window_start"],
+            window_end=sched["window_end"],
+            items=frozen,
+            created_by=camille.id,
+            created_at=at(-14, 10),
+        )
+    )
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -841,6 +979,7 @@ async def main(password: str) -> None:
         await realise(db)
         await equipes(db, users)
         await recettes(db)
+        await temps_et_dispos(db)
         await db.commit()
     print("Jeu de démonstration créé : 4 interventions, 6 comptes, 3 équipes.")
 

@@ -137,7 +137,7 @@ function Sheet({ me, onOpen }: { me: Me; onOpen: (projectId: string) => void }) 
                       </td>
                     );
                   })}
-                  <td className="num"><b>{fmtHours(rowTotal(r))}</b></td>
+                  <td className="num"><b>{rowTotal(r) ? fmtHours(rowTotal(r)) : ""}</b></td>
                 </tr>
               ))}
             </tbody>
@@ -156,6 +156,8 @@ function Sheet({ me, onOpen }: { me: Me; onOpen: (projectId: string) => void }) 
     </div>
   );
 }
+
+const signed = (m: number) => (m > 0 ? "+" : "") + fmtHours(m);
 
 function ProjectSpent({ project }: { project: Project }) {
   const q = useQuery({ queryKey: ["project-time", project.id], queryFn: () => api.projectTime(project.id) });
@@ -179,7 +181,7 @@ function ProjectSpent({ project }: { project: Project }) {
         <div className="pkpis">
           <span className="pkpi"><b>{fmtHours(d.planned_min)}</b>{t("prévues")}</span>
           <span className="pkpi"><b>{fmtHours(d.spent_min)}</b>{t("passées")}</span>
-          <span className={`pkpi${d.spent_min > d.planned_min ? " late" : ""}`}><b>{fmtHours(d.spent_min - d.planned_min)}</b>{t("d'écart")}</span>
+          <span className={`pkpi${d.spent_min > d.planned_min ? " late" : ""}`}><b>{signed(d.spent_min - d.planned_min)}</b>{t("d'écart")}</span>
         </div>
         <SpentBar planned={d.planned_min} spent={d.spent_min} />
         <p className="note small">{t("Prévu : durée de chaque tâche dans la chronologie multipliée par le nombre de personnes affectées (une au moins).")}</p>
@@ -188,7 +190,7 @@ function ProjectSpent({ project }: { project: Project }) {
       </div>
       <div className="card stackv">
         <div className="avscroll">
-          <table className="tasklist">
+          <table className="tasklist spenttable">
             <thead>
               <tr>
                 <th scope="col" className="c-title">{t("Tâche")}</th>
@@ -207,7 +209,7 @@ function ProjectSpent({ project }: { project: Project }) {
                     <th scope="row" className="c-title"><span className="tv-title" style={{ ["--lvl" as string]: i.level }}>{i.title}</span></th>
                     <td className="num">{fmtHours(n.planned_min)}</td>
                     <td className="num">{n.spent_min ? fmtHours(n.spent_min) : "—"}</td>
-                    <td className={`num${n.spent_min > n.planned_min ? " late" : ""}`}>{n.spent_min ? fmtHours(n.spent_min - n.planned_min) : ""}</td>
+                    <td className={`num${n.spent_min > n.planned_min ? " late" : ""}`}>{n.spent_min ? signed(n.spent_min - n.planned_min) : ""}</td>
                     <td><SpentBar planned={n.planned_min} spent={n.spent_min} compact /></td>
                   </tr>
                 );

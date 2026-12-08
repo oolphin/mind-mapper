@@ -55,15 +55,15 @@ function EntryRow({ projectId, e, onError }: { projectId: string; e: TimeEntry; 
   }
   return (
     <li>
-      <span className="tday">{fmtDateTime(`${e.day}T12:00:00`, { dateStyle: "short" })}</span>
+      <span className="tday">{fmtDateTime(`${e.day}T12:00:00`, { day: "2-digit", month: "2-digit" })}</span>
       <span className="grow">{e.display_name}{e.note && <small className="note"> · {e.note}</small>}</span>
       <b>{fmtHours(e.minutes)}</b>
       {e.can_edit && (
-        <>
+        <span className="tacts">
           <button type="button" className="linkish" onClick={() => setEditing(true)}>{t("Modifier")}</button>
           <button type="button" className="linkish danger" disabled={drop.isPending}
             onClick={() => { if (confirm(t("Supprimer cette saisie ?"))) drop.mutate(); }}>{t("Supprimer")}</button>
-        </>
+        </span>
       )}
     </li>
   );
@@ -100,7 +100,7 @@ export function TimeSpent({ projectId, node, isParent, nameOf }: {
     <div className="timespent">
       <div className="row between">
         <strong>{t("Temps passé")}</strong>
-        <span className="note small">{t("Écart : {d}", { d: fmtHours(sum.spent_min - sum.planned_min) })}</span>
+        <span className="note small">{t("Écart : {d}", { d: (sum.spent_min > sum.planned_min ? "+" : "") + fmtHours(sum.spent_min - sum.planned_min) })}</span>
       </div>
       <SpentBar planned={sum.planned_min} spent={sum.spent_min} />
       {isParent && <p className="note small">{t("Total des sous-tâches : le temps se saisit sur chacune d'elles.")}</p>}

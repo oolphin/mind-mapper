@@ -33,6 +33,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Chronologie et retour arrière](Chronologie-et-retour-arrière) | Gantt, critical path, point of no return |
 | [Les vues](Les-vues) | tree, list, board, calendar, workload, home page, my tasks, reordering |
 | [Équipes](Équipes) | teams, managers, field workers, shared tasks, member profile |
+| [Disponibilités et temps passé](Disponibilités-et-temps-passé) | leave, on-call duty and part-time in the workload view, timesheet, planned vs actual, exports |
 | [Diagrammes](Diagrammes) | the 38 diagram types and governance registers |
 | [Plan d'adressage](Plan-d'adressage) | addressing plan and checks |
 | [Jour J](Jour-J) | D-Day screen |

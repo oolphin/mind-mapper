@@ -30,7 +30,7 @@ Une équipe a accès aux interventions auxquelles elle est rattachée, de deux f
 
 Pour rattacher une équipe, deux chemins :
 
-1. En créant l'intervention : le formulaire **Nouvelle intervention** propose les équipes dont vous faites partie. L'équipe choisie en devient propriétaire, et toute l'équipe y a accès tout de suite.
+1. En créant l'intervention : le formulaire de l'onglet **Projet / Intervention** propose les équipes dont vous faites partie. L'équipe choisie en devient propriétaire, et toute l'équipe y a accès tout de suite.
 2. Après coup, dans l'onglet **Membres** de l'intervention, rubrique **Équipes de l'intervention** : choisir l'équipe, sa place et le rôle de ses membres. Il faut être chef de projet de l'intervention.
 
 Plusieurs équipes peuvent travailler sur la même intervention. Une personne peut aussi y avoir un rôle donné directement dans la liste des membres : c'est alors le plus élevé des deux qui compte. Retirer l'équipe retire l'accès qu'elle donnait, pas celui donné directement.

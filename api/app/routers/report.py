@@ -18,6 +18,7 @@ from ..deps import admin_bypass, client_ip, project_role, require
 from ..i18n import request_lang
 from ..models import Project, Report, User
 from ..security import Action, is_allowed
+from .costs import block_for
 
 router = APIRouter(prefix="/projects", tags=["rapport"])
 
@@ -52,6 +53,7 @@ async def get_report(
     """Aperçu du rapport : les mêmes données que le PDF, plus le droit de modifier les textes."""
     project = await _project(db, project_id)
     data = await report.collect(db, project, request_lang(request))
+    data["costs"] = await block_for(db, project, user)
     role = await project_role(db, project_id, user)
     data["can_edit"] = is_allowed(role, Action.edit_report, is_admin=admin_bypass(user))
     return data
@@ -140,6 +142,8 @@ async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool, theme:
     project = await _project(db, project_id)
     lang = lang or request_lang(request)
     data = await report.collect(db, project, lang)
+    if not only_pv:
+        data["costs"] = await block_for(db, project, user)
     look = await report.settings_for_pdf(db, lang, theme)
     page = report.render_html(data, **look, tz=report.zone(tz), only_pv=only_pv)
     try:

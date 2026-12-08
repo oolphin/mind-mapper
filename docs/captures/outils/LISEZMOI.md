@@ -12,8 +12,13 @@ source .venv/bin/activate
 export MM_DATABASE_URL=sqlite+aiosqlite:///./vitrine.db MM_COOKIE_SECURE=false
 rm -f vitrine.db
 python -m scripts.seed_vitrine "Demo-Vitrine-2027!"
+PYTHONPATH=. python ../docs/captures/outils/secours-demo.py
 uvicorn app.main:app --port 8000
 ```
+
+`secours-demo.py` passe une fois l'accès de secours sur `admin@demo.fr`, pour que la capture du journal de sécurité montre la ligne correspondante. Le mot de passe de la démo ne change pas.
+
+Si vous recréez la base alors que l'API tourne, redémarrez aussi `uvicorn` : il garderait sinon l'ancien fichier ouvert, et plus personne ne pourrait se connecter.
 
 Dans un second terminal :
 
@@ -42,6 +47,8 @@ done
 ```
 
 Le navigateur est réglé en clair ou en sombre, et l'application, laissée en mode « système », suit ce réglage.
+
+Le premier argument choisit une partie : `stills` (écrans de l'application, dont l'arbre en cours de reclassement, la chronologie repliée et le journal de sécurité), `diagrammes`, `secours` (l'assistant `mind-mapper-secours` dans un terminal, mis en page à partir de son vrai texte) ou `gif`. Sans argument, tout est refait. `stills` modifie un peu la démo en passant : recréez la base avant le GIF.
 
 `LANG=fr_FR.UTF-8` donne les dates au format français dans les champs de date.
 

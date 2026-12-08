@@ -25,15 +25,19 @@ async function session(b, email, opts = {}, clock = null) {
   await p.waitForTimeout(800);
   // On arrive sur l'accueil : on passe sur la carte de l'intervention.
   await p.click('nav.tabs >> text=Mind map');
-  await p.waitForTimeout(1200);
+  // La carte se recadre seule pendant 2,5 s, le temps que les tuiles prennent leur taille réelle.
+  await p.waitForTimeout(3000);
   return { ctx, p };
 }
 
 const tile = (p, t) => p.locator(`.react-flow__node:has-text("${t}")`).first();
+// Clic sur le titre de la tuile : son milieu peut tomber sur une case de check-list.
+const openTile = (p, t) => tile(p, t).click({ position: { x: 60, y: 8 } });
 
 async function zoomOn(p, t, steps) {
   const box = await tile(p, t).boundingBox();
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Juste à gauche de la tuile : sur la tuile, la molette fait défiler sa check-list au lieu de zoomer.
+  await p.mouse.move(box.x - 20, box.y + box.height / 2);
   for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, -100); await p.waitForTimeout(120); }
   await p.waitForTimeout(500);
 }
@@ -45,8 +49,8 @@ async function zoomOn(p, t, steps) {
   if (!only || only === 'stills') {
     const { ctx, p } = await session(b, 'camille.durand@demo.fr');
     // 1. Carte avec une tâche ouverte : l'écran principal
-    await tile(p, 'Préconfig. switchs cœur').click();
-    await zoomOn(p, 'Plan de retour arrière', 4);
+    await openTile(p, 'Préconfig. switchs cœur');
+    await zoomOn(p, 'Plan de retour arrière', 8);
     await p.screenshot({ path: OUT + 'carte-et-checklist.png' });
 
     // 2. Carte entière, plein écran
@@ -58,7 +62,7 @@ async function zoomOn(p, t, steps) {
     await p.click('[aria-label="Afficher le panneau"]').catch(() => {}); await p.waitForTimeout(400);
 
     // 3. Panneau en grand sur le Go / No go
-    await tile(p, 'Go / No go').click(); await p.waitForTimeout(400);
+    await openTile(p, 'Go / No go'); await p.waitForTimeout(400);
     await p.click('[aria-label="Panneau en grand"]'); await p.waitForTimeout(800);
     await p.screenshot({ path: OUT + 'panneau-en-grand.png' });
 
@@ -119,6 +123,38 @@ async function zoomOn(p, t, steps) {
     await p.selectOption('.ld-bar label:has-text("Période") select', 'fenetre'); await p.waitForTimeout(700);
     await p.screenshot({ path: OUT + 'vue-charge.png' });
     await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
+    // Reclasser dans l'arbre : flèches au survol, puis une tâche glissée au-dessus d'une autre
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(800);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(500);
+    {
+      const src = p.locator('.tasklist.tv tr:has-text("Plan de retour arrière")').first();
+      const dst = p.locator('.tasklist.tv tr:has-text("Règles firewall")').first();
+      await src.hover(); await p.waitForTimeout(300);
+      const grip = src.locator('.grip');
+      const db = await dst.boundingBox();
+      await grip.hover();
+      await p.mouse.down();
+      await p.mouse.move(db.x + 300, db.y + 6, { steps: 12 });
+      await p.mouse.move(db.x + 320, db.y + 5, { steps: 4 });
+      await p.waitForTimeout(400);
+      const r = await p.locator('.tasklist.tv').boundingBox();
+      await p.screenshot({ path: OUT + 'reclasser.png', clip: { x: r.x, y: r.y, width: Math.min(r.width, 1100), height: 560 } });
+      await p.keyboard.press('Escape');
+      await p.mouse.up(); await p.waitForTimeout(600);
+      // Si le dépôt a eu lieu malgré Échap, on l'annule
+      const rows = await p.locator('.tasklist.tv tr .tv-name').allInnerTexts();
+      if (rows.findIndex((x) => x.includes('Plan de retour')) < rows.findIndex((x) => x.includes('Règles firewall'))) {
+        await p.keyboard.press('Control+z'); await p.waitForTimeout(800);
+      }
+    }
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(300);
+    // Chronologie : noms au bout des barres, la phase Cadrage repliée sur sa barre de synthèse
+    await p.click('nav.tabs >> text=Chronologie'); await p.waitForTimeout(1500);
+    if ((await p.getAttribute('[aria-label="Noms"]', 'aria-pressed')) !== 'true') await p.click('[aria-label="Noms"]');
+    await p.click('[aria-label="Replier « Cadrage »"]'); await p.waitForTimeout(600);
+    await p.screenshot({ path: OUT + 'chronologie.png' });
+    await p.click('[aria-label="Déplier « Cadrage »"]'); await p.waitForTimeout(300);
+    await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1000);
     await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
     await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);
     await p.screenshot({ path: OUT + 'mes-taches.png' });
@@ -130,7 +166,7 @@ async function zoomOn(p, t, steps) {
     await p.selectOption('select[aria-label=Intervention]', { label: "BDX-WIFI · Wifi de l'entrepôt de Bordeaux" });
     await p.waitForTimeout(1500);
     p.once('dialog', (d) => d.accept());
-    await tile(p, 'Site survey prédictif').click(); await p.waitForTimeout(500);
+    await openTile(p, 'Site survey prédictif'); await p.waitForTimeout(500);
     await p.click('.panel .btn.danger'); await p.waitForTimeout(1200);
     await p.click('.mapbar [aria-label="Corbeille"]'); await p.waitForTimeout(800);
     await p.screenshot({ path: OUT + 'annuler-corbeille.png' });
@@ -162,7 +198,50 @@ async function zoomOn(p, t, steps) {
     const a = await session(b, 'admin@demo.fr');
     await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
     await a.p.screenshot({ path: OUT + 'personnalisation.png' });
+    // Journal de sécurité, avec la ligne laissée par l'accès de secours (secours-demo.py)
+    await a.p.click('nav.tabs >> text=Serveur'); await a.p.waitForTimeout(1200);
+    {
+      const card = a.p.locator('.card:has(h2:text-is("Sécurité"))').first();
+      const h = card.locator('h3:has-text("Derniers événements")');
+      await h.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(400);
+      const hb = await h.boundingBox();
+      const cb = await card.boundingBox();
+      await a.p.screenshot({ path: OUT + 'securite-journal.png', clip: { x: cb.x, y: hb.y - 12, width: cb.width, height: Math.min(360, cb.y + cb.height - hb.y + 12) } });
+    }
     await a.ctx.close();
+  }
+
+  if (!only || only === 'secours') {
+    // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
+    const lines = [
+      ['p', 'root@mindmapper:~# '], ['c', 'mind-mapper-secours\n'],
+      ['o', "Mind Mapper, accès de secours d'un administrateur\nTapez < pour revenir à la question précédente, q pour quitter sans rien changer.\n\n"],
+      ['o', 'Comptes administrateurs locaux :\n  1. admin@corp.local  (Administrateur, TOTP actif)\n'],
+      ['o', 'Numéro ou adresse du compte à débloquer [1] : '], ['c', '\n\n'],
+      ['o', 'Nouveau mot de passe :\n  1. Générer un mot de passe provisoire, affiché une seule fois (conseillé)\n  2. Le saisir moi-même, sans affichage à l\'écran\nVotre choix [1] : '], ['c', '1\n\n'],
+      ['o', 'Retirer la double authentification (téléphone perdu) ? Elle sera à reconfigurer à la connexion. [o/N] '], ['c', 'o\n\n'],
+      ['o', "Récapitulatif, rien n'est encore modifié :\n  Compte                     admin@corp.local (Administrateur)\n  Mot de passe               provisoire, généré et affiché à la fin\n  À changer à la connexion   oui\n  Double authentification    retirée, à reconfigurer\n  Blocage anti force brute   levé pour ce compte\n  Sessions ouvertes          toutes fermées\n  Journal d'audit            une ligne « accès de secours » sera ajoutée\n\n"],
+      ['o', 'Valider ? o (oui), < (revenir), q (quitter sans rien changer) : '], ['c', 'o\n\n'],
+      ['k', "C'est fait.\n"],
+      ['o', '  Compte            admin@corp.local\n  Mot de passe      '], ['k', 'iF2H-wj9R-AAqi-TG8P\n'],
+      ['o', "                    (provisoire, affiché une seule fois, à changer à la connexion)\n  Sessions fermées  1\n  Double authentification retirée : elle sera reconfigurée à la connexion.\n  L'opération est inscrite dans le journal d'audit (Administration > Sécurité).\n"],
+    ];
+    const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const dark = MODE === 'sombre';
+    const body = lines.map(([k, x]) => `<span class="${k}">${esc(x)}</span>`).join('');
+    const html = `<!doctype html><meta charset="utf-8"><style>
+      body{margin:0;padding:24px;background:${dark ? '#0d1117' : '#f6f8fa'};font-family:'JetBrains Mono','DejaVu Sans Mono',monospace}
+      .w{width:1040px;border-radius:10px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.25);background:${dark ? '#161b22' : '#1f2430'}}
+      .t{height:30px;background:${dark ? '#21262d' : '#2b3140'};display:flex;align-items:center;gap:8px;padding:0 12px;color:#9aa4b2;font-size:13px}
+      .t i{width:12px;height:12px;border-radius:50%;display:inline-block}
+      pre{margin:0;padding:18px 20px;color:#d6dde6;font-size:14px;line-height:1.5;white-space:pre-wrap}
+      .p{color:#7ee787}.c{color:#ffffff;font-weight:700}.k{color:#ffd166;font-weight:700}
+    </style><div class="w"><div class="t"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>&nbsp; ssh root@mindmapper</div><pre>${body}</pre></div>`;
+    const ctx = await b.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
+    const p = await ctx.newPage();
+    await p.setContent(html);
+    await p.locator('.w').screenshot({ path: OUT + 'acces-secours-terminal.png' });
+    await ctx.close();
   }
 
   if (!only || only === 'diagrammes') {
@@ -199,7 +278,7 @@ async function zoomOn(p, t, steps) {
     });
     await p.click('[aria-label="Plein écran"]'); await p.waitForTimeout(500);
     await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1000);
-    await zoomOn(p, 'Plan de retour arrière', 4);
+    await zoomOn(p, 'Plan de retour arrière', 8);
     await p.waitForTimeout(600);
     // Les personnes à glisser sont dans la petite fenêtre « Affecter » de la barre d'outils
     await p.click('[aria-label="Affecter des personnes"]'); await p.waitForTimeout(600);
@@ -222,7 +301,7 @@ async function zoomOn(p, t, steps) {
     await p.mouse.up();
     await p.waitForTimeout(900);
     // Ouvrir la tâche et cocher un point
-    await tile(p, 'Plan de retour arrière').click(); await p.waitForTimeout(900);
+    await openTile(p, 'Plan de retour arrière'); await p.waitForTimeout(900);
     const items = p.locator('label:has-text("Sauvegardes vérifiées") input[type=checkbox], li:has-text("Sauvegardes vérifiées") input[type=checkbox]').first();
     if (await items.count()) { await items.click(); await p.waitForTimeout(1200); }
     // Remettre la disposition et finir sur une vue d'ensemble

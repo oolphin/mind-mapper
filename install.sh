@@ -217,7 +217,7 @@ uninstall() {
   log "Reverse proxy"
   rm -f /etc/nginx/conf.d/mind-mapper.conf /etc/nginx/mind-mapper-tls.conf /etc/caddy/mind-mapper-tls.caddy
   rm -f /etc/sysctl.d/60-mind-mapper-ping.conf
-  rm -f /usr/local/sbin/mind-mapper-secours
+  rm -f /usr/sbin/mind-mapper-secours /usr/local/sbin/mind-mapper-secours
   if [[ -f /etc/nginx/.mind-mapper-site-defaut-retire ]]; then
     [[ -f /etc/nginx/sites-available/default ]] && ln -sf ../sites-available/default /etc/nginx/sites-enabled/default
     rm -f /etc/nginx/.mind-mapper-site-defaut-retire
@@ -899,14 +899,24 @@ else
 fi
 # Accès de secours : seule façon de reprendre la main sur un administrateur qui a perdu son
 # mot de passe ou son TOTP. Réservé à root sur le serveur, il n'existe aucune route web pour ça.
-cat > /usr/local/sbin/mind-mapper-secours <<EOF
+# Rangée dans /usr/sbin : c'est le seul dossier que le secure_path de sudo contient partout
+# (RHEL et AlmaLinux n'y mettent pas /usr/local/sbin). Lisible par tous pour qu'un compte
+# ordinaire reçoive un message clair au lieu de « Permission non accordée » ; elle ne contient
+# aucun secret et refuse de tourner sans root.
+rm -f /usr/local/sbin/mind-mapper-secours
+cat > /usr/sbin/mind-mapper-secours <<EOF
 #!/bin/bash
 # Mind Mapper : accès de secours d'un administrateur (mot de passe ou TOTP perdu, compte bloqué).
 #   sudo mind-mapper-secours                          assistant pas à pas, avec retour arrière
 #   sudo mind-mapper-secours ADRESSE [--reset-mfa]    sans question : mot de passe provisoire
 # Copyright Guy SOW / LAB-INF0. Licence AGPL-3.0.
 set -euo pipefail
-[[ \$EUID -eq 0 ]] || { echo "À lancer en root : sudo mind-mapper-secours" >&2; exit 1; }
+if [[ \$EUID -ne 0 ]]; then
+  echo "L'accès de secours se lance en root uniquement." >&2
+  echo "  avec sudo :          sudo mind-mapper-secours" >&2
+  echo "  depuis un shell root : su -   puis   mind-mapper-secours" >&2
+  exit 1
+fi
 cd "$PREFIX/api"
 set -a; . "$ENV_FILE"; set +a
 export MM_OPERATOR="\${SUDO_USER:-root}"
@@ -915,8 +925,8 @@ if [[ \$# -eq 0 ]]; then
 fi
 exec runuser -u mindmapper -- "$PREFIX/venv/bin/python" -m app.cli reset-admin "\$@"
 EOF
-chown root:root /usr/local/sbin/mind-mapper-secours
-chmod 700 /usr/local/sbin/mind-mapper-secours
+chown root:root /usr/sbin/mind-mapper-secours
+chmod 755 /usr/sbin/mind-mapper-secours
 
 install -d "$PREFIX/web"
 rsync -a --delete "$SRC/web/dist/" "$PREFIX/web/dist/"
@@ -1557,7 +1567,7 @@ printf '  %sAu quotidien%s\n' "$B" "$N"
 printf '   État             systemctl status mind-mapper-api\n'
 printf '   Journaux         journalctl -u mind-mapper-api -f\n'
 printf '   Mise à jour      sudo bash %s   (sauvegarde automatique avant)\n' "$SCRIPT_NAME"
-printf '   Accès perdu      sudo mind-mapper-secours   (mot de passe ou TOTP perdu, compte bloqué)\n'
+printf '   Accès perdu      sudo mind-mapper-secours   (en root : mot de passe ou TOTP perdu, compte bloqué)\n'
 printf '   Désinstallation  sudo bash %s --uninstall\n' "$SCRIPT_NAME"
 printf '   Journal de cette installation : %s\n' "$INSTALL_LOG"
 rule

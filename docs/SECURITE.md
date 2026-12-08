@@ -30,6 +30,8 @@ La carte Sécurité affiche en rouge la liste des administrateurs qui ne l'ont p
 
 Si plus aucun administrateur ne peut se connecter (mot de passe oublié, téléphone perdu, compte bloqué), la seule issue est la commande `sudo mind-mapper-secours`, sur le serveur, en root. Elle choisit le compte, remplace le mot de passe, retire le TOTP si besoin, lève les blocages et ferme les sessions, avec un récapitulatif à valider et un retour possible à chaque question. Rien de tout ça n'est accessible depuis le web. Chaque passage est inscrit au journal d'audit et ressort en rouge dans la carte Sécurité. Le mode d'emploi complet est dans [ACCES-SECOURS.md](ACCES-SECOURS.md).
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/acces-secours-terminal.png"><img src="captures/clair/acces-secours-terminal.png" alt="L'assistant mind-mapper-secours lancé en root sur le serveur" width="640"></picture>
+
 ## Comptes du domaine (RADIUS)
 
 Les comptes du domaine passent par les mêmes protections que les comptes locaux : blocage après cinq échecs, blocage de l'adresse IP, journal. Un identifiant bloqué n'est pas transmis au serveur RADIUS, ce qui protège aussi les comptes AD contre un verrouillage provoqué depuis Mind Mapper. Chaque demande porte un Message-Authenticator et les réponses sans lui sont refusées par défaut (BlastRADIUS, CVE-2024-3596). Le secret partagé est chiffré dans la base avec `MM_SECRET_KEY`, rangée dans `/etc/mind-mapper/api.env`. Tout est expliqué dans [RADIUS.md](RADIUS.md).

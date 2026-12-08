@@ -13,7 +13,7 @@ import select
 import sys
 import time
 
-CMD = os.environ.get("MM_SECOURS_CMD", "/usr/local/sbin/mind-mapper-secours")
+CMD = os.environ.get("MM_SECOURS_CMD", "/usr/sbin/mind-mapper-secours")
 PASSWORD = "Brise-Glace-Secours-2026"
 
 

@@ -53,7 +53,8 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | ⚡ **Des cases qui se cochent seules** | Après un re-IP, un ping, un port TCP, une page web ou un enregistrement DNS vérifie le point de check-list et le coche au vert. Les tests partent du serveur, limités aux réseaux du plan d'adressage, et sont tous inscrits au journal. |
 | ⌨️ **Ctrl+K pour aller vite** | Une palette de commandes retrouve une tâche, un onglet ou une intervention en quelques lettres. Et quand une phase atteint 100 %, la carte le fête discrètement. |
 | 🕒 **Chronologie et retour arrière** | Un Gantt calculé à partir des dépendances de la carte : durées, fenêtre d'intervention, chemin critique en rouge, tâches en retard sur leur échéance. Chaque tâche a son étape de retour arrière, et le point de non-retour se voit sur la carte comme dans le Gantt. Le plan de retour arrière se lit dans l'ordre où il faut le dérouler, avec l'heure limite pour décider. |
-| 🗂️ **Carte, arbre, liste, tableau, calendrier ou charge** | Le même plan se lit en mind map, en arbre à colonnes (n°, priorité, %, prévu, écoulé, échéance) avec des filtres qui se combinent, en liste par phase, en tableau par statut (on glisse une carte pour la faire avancer, avec une limite de tâches par colonne et des couloirs par personne ou par phase) en calendrier, où l'on glisse une tâche sur un autre jour, ou en charge de travail : une matrice tâches × personnes qui repère les doubles réservations, avec le pourcentage de charge de chacun en histogramme. Rien n'est recopié d'une vue à l'autre, et Ctrl+Z marche partout. L'onglet « Mes tâches » réunit ce qui vous est confié dans toutes vos interventions, rangé par date. |
+| 🗂️ **Carte, arbre, liste, tableau, calendrier ou charge** | Le même plan se lit en mind map, en arbre à colonnes (n°, priorité, %, prévu, écoulé, échéance) avec des filtres qui se combinent, en liste par phase, en tableau par statut (on glisse une carte pour la faire avancer, avec une limite de tâches par colonne et des couloirs par personne ou par phase) en calendrier, où l'on glisse une tâche sur un autre jour, ou en charge de travail : une matrice tâches × personnes qui repère les doubles réservations, avec le pourcentage de charge de chacun en histogramme. On range les tâches à sa guise dans l'arbre, la liste, la charge et la chronologie, par glisser-déposer ou avec les flèches (monter, descendre, changer de niveau), et la carte suit. Rien n'est recopié d'une vue à l'autre, et Ctrl+Z marche partout. L'onglet « Mes tâches » réunit ce qui vous est confié dans toutes vos interventions, rangé par date. |
+| 🏠 **Un accueil qui dit par quoi commencer** | À la connexion : vos tâches à venir, en retard et terminées, vos interventions récentes, la charge de l'équipe, les prochaines fenêtres et un bloc-notes. Chacun affiche, range et élargit ses widgets comme il veut. |
 | 🧭 **Le diagramme qu'il vous faut** | Gantt détaillé, par phase, par personne, des jalons et prévu / réel, roadmap, burndown, burnup, courbe en S et valeur acquise, flux cumulés, histogramme de charge, Pareto, Eisenhower, matrice des risques, parties prenantes (pouvoir / intérêt), SWOT, MoSCoW, circuit des changements ITIL, cycle en V, organigramme des tâches (WBS), arbre, arbre radial, treemap, rayons de soleil, logigramme, couloirs, séquence, diagramme d'états, réseau PERT, graphe des dépendances, frise, Ishikawa, matrice RACI, carte de charge, matrice phases × statuts, anneau, schéma réseau du plan d'adressage et carte des dépendances applicatives. Les registres (risques, parties prenantes, SWOT, changements, applications) se remplissent sous le dessin. Tous dessinés depuis la carte, filtrables, cliquables, exportables en SVG ou PNG. |
 | 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
 | 🌙 **Le mode jour J** | Un écran pour la nuit d'intervention : l'heure, le temps écoulé, la fin de fenêtre et le point de non-retour en grand, l'avancement, la tâche en cours de chacun et la suivante. Un bouton « Bloqué » demande la raison et prévient le chef de projet tout de suite. |
@@ -93,7 +94,7 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/statut-et-tuile-agrandie.png"><img src="docs/captures/clair/statut-et-tuile-agrandie.png" alt="Menu de statut ouvert sur une tuile, et deux tuiles agrandies" width="640"></picture>
 
-**La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. En dessous, le plan de retour arrière à dérouler si on renonce.
+**La nuit de bascule en chronologie.** Le chemin critique est entouré de rouge, le trait rouge marque le point de non-retour, le pointillé orange l'heure limite pour décider d'un retour arrière. Les phases se replient sur leur barre de synthèse, le pourcentage suit chaque nom et les personnes s'affichent au bout de leurs barres. En dessous, le plan de retour arrière à dérouler si on renonce.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Chronologie de la nuit de bascule avec chemin critique, point de non-retour et plan de retour arrière" width="100%"></picture>
 
@@ -104,6 +105,33 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 **Le même plan en tableau.** Une colonne par statut, un couloir par personne : on glisse une carte d'une colonne à l'autre pour la faire avancer, et la carte suit. La liste par phase, qui se modifie sur place comme un tableur (coche, personnes, échéance, priorité, sous-tâches), le calendrier, l'onglet « Mes tâches » et l'accueil à widgets lisent les mêmes données.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Tableau des tâches par statut, avec un couloir par personne" width="100%"></picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <b>L'arbre, rangé comme on veut</b><br>
+      Toutes les tâches en arborescence, avec n°, priorité, prévu et écoulé. On glisse une ligne pour la reclasser, ou on la monte, la descend et change son niveau avec les flèches.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/reclasser.png"><img src="docs/captures/clair/reclasser.png" alt="Vue Arbre, une tâche glissée au-dessus d'une autre"></picture>
+    </td>
+    <td width="50%">
+      <b>Qui est pris, et quand</b><br>
+      La charge croise tâches et personnes sur la nuit de bascule : les doubles réservations ressortent en rouge, l'histogramme montre qui déborde.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-charge.png"><img src="docs/captures/clair/vue-charge.png" alt="Vue Charge : matrice tâches par personnes et histogramme de charge"></picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <b>Un accueil pour commencer la journée</b><br>
+      Mes tâches à venir, en retard et terminées, les interventions récentes et l'équipe, en widgets que chacun range à sa façon.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/accueil.png"><img src="docs/captures/clair/accueil.png" alt="Page d'accueil avec ses widgets"></picture>
+    </td>
+    <td width="50%">
+      <b>Administrateur bloqué ? Seulement en root</b><br>
+      Mot de passe ou TOTP perdu : <code>sudo mind-mapper-secours</code> sur le serveur remet l'accès, avec un retour possible à chaque question et une trace au journal d'audit.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/acces-secours-terminal.png"><img src="docs/captures/clair/acces-secours-terminal.png" alt="Assistant d'accès de secours dans un terminal root"></picture>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
@@ -213,6 +241,8 @@ Un récapitulatif s'affiche, vous confirmez, et le script s'occupe du reste : pa
 À la première connexion, l'administrateur choisit son mot de passe puis scanne un QR code pour la double authentification. Deux écrans, et il arrive sur l'application, prêt à créer sa première intervention ou à importer son planning Excel.
 
 Le fichier est joint à chaque version sur la page Releases. Relancer le même fichier fait la mise à jour sans rien redemander, avec une sauvegarde de la base avant et un retour automatique en cas d'échec. Pour un déploiement automatisé, tout se passe aussi en options (`--yes`) ou en variables d'environnement.
+
+Mot de passe ou téléphone TOTP de l'administrateur perdu ? Sur le serveur, **en root ou avec sudo** : `sudo mind-mapper-secours`. Un assistant remet l'accès, et rien de tout ça n'est possible depuis le web ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md)).
 
 | Distribution | Proxy par défaut |
 |---|---|

@@ -6,9 +6,34 @@ Pour ce cas-là, Mind Mapper a une procédure de secours, souvent appelée « br
 
 > Si un autre administrateur peut encore se connecter, pas besoin de tout ça : l'onglet **Comptes** permet déjà de réinitialiser un mot de passe, de déverrouiller un compte ou de retirer une double authentification.
 
+## Il faut être root, ou passer par sudo
+
+La commande ne marche qu'avec les droits root. Deux façons d'y arriver, selon la façon dont le serveur est administré :
+
+```bash
+# Votre compte a le droit d'utiliser sudo (cas le plus courant)
+sudo mind-mapper-secours
+
+# Vous avez le mot de passe root
+su -
+mind-mapper-secours
+```
+
+Lancée depuis un compte ordinaire sans sudo, elle refuse et affiche ce message :
+
+```
+L'accès de secours se lance en root uniquement.
+  avec sudo :          sudo mind-mapper-secours
+  depuis un shell root : su -   puis   mind-mapper-secours
+```
+
+Si `sudo` répond que votre compte n'est pas dans le fichier sudoers, il faut demander à la personne qui a le mot de passe root. C'est voulu : ce n'est pas l'application qui décide qui peut s'en servir, c'est l'administration du serveur.
+
+La commande est rangée dans `/usr/sbin`, que sudo et root trouvent sur toutes les distributions prises en charge, y compris RHEL et AlmaLinux.
+
 ## En deux minutes
 
-Connectez-vous au serveur (SSH ou console) puis lancez :
+Connectez-vous au serveur (SSH ou console) puis lancez, en root ou avec sudo :
 
 ```bash
 sudo mind-mapper-secours
@@ -45,6 +70,8 @@ Tout se passe dans une seule transaction : soit tout est appliqué, soit rien.
 - La double authentification est retirée si vous l'avez demandé. Un administrateur sans TOTP devra de toute façon la configurer à sa prochaine connexion, avant de pouvoir faire quoi que ce soit.
 - Une ligne **Accès de secours depuis le serveur** est ajoutée au journal d'audit. Elle apparaît en rouge dans **Administration > Sécurité**, avec le compte concerné, le compte système qui a lancé la commande (celui derrière `sudo`), le type de mot de passe, le sort du TOTP et le nombre de sessions fermées. Aucun mot de passe n'y est écrit. Ce journal est en ajout seul : l'application ne peut ni modifier ni effacer cette ligne.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/securite-journal.png"><img src="captures/clair/securite-journal.png" alt="Journal de la carte Sécurité : la ligne rouge « Accès de secours depuis le serveur » avec le compte, l'opérateur et ce qui a été fait" width="640"></picture>
+
 ## Sans question, pour un script
 
 ```bash
@@ -75,13 +102,17 @@ L'ancienne méthode `sudo bash mind-mapper-install.sh --reset-admin --admin-emai
 
 ## Pourquoi c'est sûr
 
-- La commande est installée dans `/usr/local/sbin/mind-mapper-secours`, propriété de root, droits `700` : un autre compte du serveur ne peut ni la lire ni la lancer.
+- La commande est installée dans `/usr/sbin/mind-mapper-secours`, propriété de root. Elle ne contient aucun secret et commence par vérifier qu'elle tourne en root : lancée par un autre compte, elle s'arrête tout de suite en expliquant quoi faire.
 - Elle lit la connexion à la base dans `/etc/mind-mapper/api.env` (root et groupe mindmapper seulement), puis travaille sous le compte de service `mindmapper`, comme l'application.
 - Rien ne passe par le réseau : pas de port ouvert, pas de jeton, pas de lien envoyé par mail. Avoir la main sur le serveur en root est la seule porte d'entrée, et à ce niveau-là on pourrait de toute façon tout faire dans la base.
 - Le journal d'audit garde la trace de chaque passage. Une ligne « Accès de secours » que personne n'attendait mérite qu'on aille voir qui s'est connecté au serveur ce jour-là (`journalctl`, `last`, journaux sudo).
 - La commande est retirée à la désinstallation.
 
 ## Exemple complet
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/acces-secours-terminal.png"><img src="captures/clair/acces-secours-terminal.png" alt="L'assistant mind-mapper-secours dans un terminal root : choix du compte, mot de passe généré, TOTP retiré, récapitulatif validé" width="760"></picture>
+
+Le même échange, en texte :
 
 ```
 $ sudo mind-mapper-secours
@@ -103,7 +134,7 @@ Récapitulatif, rien n'est encore modifié :
   Compte                     admin@corp.local (Administrateur)
   Mot de passe               provisoire, généré et affiché à la fin
   À changer à la connexion   oui
-  Double authentification   retirée, à reconfigurer
+  Double authentification    retirée, à reconfigurer
   Blocage anti force brute   levé pour ce compte
   Sessions ouvertes          toutes fermées
   Journal d'audit            une ligne « accès de secours » sera ajoutée

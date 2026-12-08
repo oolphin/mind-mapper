@@ -239,7 +239,11 @@ async function zoomOn(p, t, steps) {
     </style><div class="w"><div class="t"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>&nbsp; ssh root@mindmapper</div><pre>${body}</pre></div>`;
     const ctx = await b.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
     const p = await ctx.newPage();
-    await p.setContent(html);
+    // Page écrite dans un fichier temporaire puis ouverte : son texte est fixé ici, rien ne vient de l'extérieur.
+    const page = path.join(os.tmpdir(), `mind-mapper-terminal-${MODE}.html`);
+    require('fs').writeFileSync(page, html);
+    // Chemin fabriqué ici à partir du dossier temporaire : aucune donnée extérieure n'y entre.
+    await p.goto('file://' + page); // nosemgrep: javascript.playwright.security.audit.playwright-goto-injection.playwright-goto-injection
     await p.locator('.w').screenshot({ path: OUT + 'acces-secours-terminal.png' });
     await ctx.close();
   }

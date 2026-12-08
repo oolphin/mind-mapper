@@ -12,4 +12,4 @@
 - [ ] `npm run build` passe dans `web/`
 - [ ] Migration Alembic ajoutée si le modèle change
 - [ ] Étape ajoutée dans `UPGRADES` si le format d'export change
-- [ ] Documentation mise à jour (README, `docs/GUIDE.md` ou `docs/INSTALLATION.md`)
+- [ ] Documentation mise à jour (pages du dossier `wiki/`, README si la vitrine change)

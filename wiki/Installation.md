@@ -1,5 +1,3 @@
-# Installer Mind Mapper sur un serveur
-
 L'installation tient dans un seul fichier, `mind-mapper-install.sh`. Il contient le code de l'API, l'interface déjà construite et toutes les configurations. Il n'y a rien d'autre à copier ni à préparer : un serveur Linux tout juste installé suffit. Le serveur n'a besoin ni de Node.js ni d'un accès au dépôt GitHub, seulement des dépôts de paquets de sa distribution et de PyPI.
 
 Compter cinq minutes environ, dont une à répondre aux questions.
@@ -69,7 +67,7 @@ sudo MM_DOMAIN=mindmapper.corp.local MM_PORT=8443 MM_ADMIN_EMAIL=admin@corp.loca
 | `--yes` | | aucune question | |
 | `--uninstall` | | désinstalle proprement, après une dernière sauvegarde de la base (voir plus bas) | |
 | `--purge` | | avec `--uninstall`, supprime aussi la base et les sauvegardes | |
-| `--reset-admin` | | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur (plus rapide : `sudo mind-mapper-secours`, voir [ACCES-SECOURS.md](ACCES-SECOURS.md)) | |
+| `--reset-admin` | | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur (plus rapide : `sudo mind-mapper-secours`, voir [Accès de secours](Accès-de-secours)) | |
 | `--version` | | affiche la version contenue dans le fichier | |
 
 Le résumé final s'écrit de la même façon sans terminal : un outil de déploiement peut y relever l'identifiant et le mot de passe provisoire (ligne `Mot de passe : ...`).
@@ -82,7 +80,7 @@ Le résumé final s'écrit de la même façon sans terminal : un outil de déplo
 sudo mind-mapper-secours
 ```
 
-Depuis un shell root (`su -`), tapez simplement `mind-mapper-secours`. Lancée par un autre compte sans sudo, la commande refuse et rappelle comment faire. Elle est installée avec l'application et retirée à la désinstallation. Mode d'emploi : [ACCES-SECOURS.md](ACCES-SECOURS.md).
+Depuis un shell root (`su -`), tapez simplement `mind-mapper-secours`. Lancée par un autre compte sans sudo, la commande refuse et rappelle comment faire. Elle est installée avec l'application et retirée à la désinstallation. Mode d'emploi : [Accès de secours](Accès-de-secours).
 
 **Désinstaller.** `sudo bash mind-mapper-install.sh --uninstall` commence par une dernière sauvegarde de la base, rangée dans `/root/mind-mapper-derniere-sauvegarde-<date>.dump`. Il retire ensuite les services, la configuration du proxy (le Caddyfile d'origine est rendu), les règles SELinux et firewalld propres à l'application, les fichiers et le compte de service. Par défaut, la base, les sauvegardes et `/etc/mind-mapper/api.env` sont gardés : une réinstallation repart avec les mêmes données. Avec `--purge`, ou en répondant oui à la question, ils sont supprimés aussi, mais la dernière sauvegarde reste dans `/root`. PostgreSQL, Caddy ou nginx restent installés, puisque d'autres services peuvent s'en servir.
 
@@ -114,7 +112,3 @@ L'API n'a aucun droit sur le proxy. Elle dépose le certificat dans `/var/lib/mi
 **Port HTTPS.** Le port choisi à l'installation se change aussi dans l'onglet **Serveur** : 443, ou un port entre 1024 et 65535. Le même service système vérifie que le port est libre, réécrit la configuration du proxy, déclare le port à SELinux et l'ouvre dans firewalld si besoin, recharge le proxy et contrôle que l'application répond bien sur la nouvelle adresse. Ce n'est qu'ensuite qu'il referme l'ancien port. Au moindre problème, il remet la configuration précédente et l'ancien port continue de servir. Une fois le changement fait, le navigateur est emmené vers la nouvelle adresse. Le port est enregistré dans `api.env`, une mise à jour le garde donc.
 
 Conseil : gardez l'outil derrière un VPN ou un proxy d'identité. Il contient des plans réseau et des adressages, ce n'est pas une application à exposer directement sur Internet.
-
----
-
-© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

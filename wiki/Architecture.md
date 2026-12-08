@@ -1,5 +1,3 @@
-# Mind Mapper : architecture et choix techniques
-
 Version de travail du 5 décembre 2026.
 
 Mind Mapper sert à préparer, piloter et clôturer des projets d'infrastructure : migration complète d'une société ou de son SI, déménagement de site, migrations de serveurs, remplacement de switchs, routeurs et firewalls, déploiement de bornes wifi, renouvellement de postes et re-IP. Le re-IP n'est qu'un type d'intervention parmi d'autres. L'idée est de tout centraliser au même endroit, de la carte des étapes jusqu'au rapport remis au client.
@@ -88,7 +86,8 @@ mind-mapper/
 │   └── integrations/       NetBox, notifications mail et Teams
 ├── web/                    React + Vite
 ├── worker/                 tâches de fond (arq)
-└── docs/
+├── docs/captures/          captures d'écran et script qui les refait
+└── wiki/                   pages de ce wiki, publiées à chaque fusion sur main
 ```
 
 ---
@@ -190,9 +189,9 @@ L'outil va contenir des plans réseau, des adresses, des matrices de flux et par
 
 **Exploitation**
 - En-têtes stricts (CSP, HSTS, X-Content-Type-Options, Referrer-Policy).
-- Limitation de débit sur l'authentification et l'API, verrouillage progressif par identifiant et par adresse IP, TOTP activable par chacun (détail dans [SECURITE.md](SECURITE.md)).
+- Limitation de débit sur l'authentification et l'API, verrouillage progressif par identifiant et par adresse IP, TOTP activable par chacun (détail dans [Sécurité](Sécurité)).
 - Journal d'audit en ajout seul, exportable vers un SIEM (syslog ou JSON).
-- Accès de secours d'un administrateur uniquement sur le serveur, en root : `/usr/sbin/mind-mapper-secours` appelle `python -m app.cli secours` (logique dans `api/app/breakglass.py`) sous le compte de service. Aucune route web, une ligne `break_glass` au journal d'audit à chaque passage ([ACCES-SECOURS.md](ACCES-SECOURS.md)).
+- Accès de secours d'un administrateur uniquement sur le serveur, en root : `/usr/sbin/mind-mapper-secours` appelle `python -m app.cli secours` (logique dans `api/app/breakglass.py`) sous le compte de service. Aucune route web, une ligne `break_glass` au journal d'audit à chaque passage ([Accès de secours](Accès-de-secours)).
 - Sauvegardes chiffrées quotidiennes, test de restauration mensuel.
 - Chaîne CI : lint, tests, Semgrep et Bandit, pip-audit et npm audit, scan Trivy du dépôt (dépendances, secrets, configurations), renouvellement des dépendances par Renovate.
 - Exposition conseillée derrière VPN ou proxy d'identité, pas directement sur Internet.
@@ -229,7 +228,3 @@ Le dossier `prototype/` contient une maquette fonctionnelle en un seul fichier H
 - sélecteur de rôle pour voir ce que chaque profil peut faire.
 
 Les données sont gardées dans le navigateur uniquement. Rien n'est envoyé nulle part.
-
----
-
-© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

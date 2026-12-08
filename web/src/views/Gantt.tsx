@@ -3,6 +3,8 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Dependency, type PlanNode, type Schedule, type ScheduleItem, type ScheduleWarning, STATUS_LABEL } from "../api";
 import { fmtDuration, fromLocalInput, toLocalInput } from "../duration";
 import { fmtDateTime, locale, t, useLang } from "../i18n";
+import { computeProgress } from "../progress";
+import { Icon } from "../components/Icon";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
 
@@ -11,6 +13,17 @@ const NO_NODES: PlanNode[] = [];
 const NO_DEPS: Dependency[] = [];
 // Pas de la graduation, en minutes : on prend le plus petit qui laisse 70 px entre deux repères.
 const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080];
+/** Échelle choisie : « ajustée » remplit la largeur, les autres donnent une largeur fixe par unité (on fait défiler). */
+type Scale = "ajuste" | "heures" | "jours" | "semaines" | "mois";
+const SCALES: { id: Scale; label: string; unit: number; px: number }[] = [
+  { id: "ajuste", label: "Ajustée", unit: 0, px: 0 },
+  { id: "heures", label: "Heures", unit: 60, px: 64 },
+  { id: "jours", label: "Jours", unit: 1440, px: 90 },
+  { id: "semaines", label: "Semaines", unit: 10080, px: 110 },
+  { id: "mois", label: "Mois", unit: 43200, px: 140 },
+];
+const isScale = (v: string | null): v is Scale => SCALES.some((x) => x.id === v);
+const readSet = (key: string) => { try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") as string[] : []; } catch { return []; } };
 
 const ms = (iso: string) => new Date(iso).getTime();
 const hhmm = (d: Date) => d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -146,8 +159,9 @@ function Rollback({ s, onSelect }: { s: Schedule; onSelect: (id: string) => void
   );
 }
 
-function Chart({ s, deps, selected, onSelect, zoom, focus }: {
+function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded, onFold, nodes }: {
   s: Schedule; deps: Dependency[]; selected: string | null; onSelect: (id: string) => void; zoom: number; focus: boolean;
+  scale: Scale; names: Map<string, string>; folded: Set<string>; onFold: (id: string) => void; nodes: PlanNode[];
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -168,23 +182,50 @@ function Chart({ s, deps, selected, onSelect, zoom, focus }: {
   const span = Math.max(60, (to - from) / 60000);
   const labelW = Math.min(280, Math.max(160, width * 0.28));
   const fit = Math.max(200, width - labelW - 8) / span;
-  const ppm = fit * zoom; // pixels par minute
+  const sc = SCALES.find((x) => x.id === scale)!;
+  const ppm = (sc.unit ? sc.px / sc.unit : fit) * zoom; // pixels par minute
   const chartW = Math.max(200, Math.round(span * ppm));
   const x = (iso: string | number) => ((typeof iso === "number" ? iso : ms(iso)) - from) / 60000 * ppm;
-  const rows = s.items;
+  const parents = new Set(s.items.map((r) => r.parent_id).filter(Boolean));
+  // Branches repliées : leurs sous-lignes disparaissent, la phase garde sa barre de synthèse.
+  const rows: ScheduleItem[] = [];
+  let skipBelow: number | null = null;
+  for (const r of s.items) {
+    if (skipBelow !== null && r.level > skipBelow) continue;
+    skipBelow = null;
+    rows.push(r);
+    if (folded.has(r.id) && parents.has(r.id)) skipBelow = r.level;
+  }
+  // Une dépendance vers une ligne cachée se raccroche à sa branche repliée.
+  const shownIds = new Set(rows.map((r) => r.id));
+  const parentOf = new Map(s.items.map((r) => [r.id, r.parent_id]));
+  const visibleOf = (id: string) => { let cur: string | null | undefined = id; while (cur && !shownIds.has(cur)) cur = parentOf.get(cur); return cur ?? null; };
+  const pct = useMemo(() => computeProgress(nodes), [nodes]);
   const height = AXIS + rows.length * ROW + 8;
   const index = new Map(rows.map((r, i) => [r.id, i]));
-  const parents = new Set(rows.map((r) => r.parent_id).filter(Boolean));
-  const step = STEPS.find((st) => st * ppm >= 70) ?? STEPS[STEPS.length - 1];
+  const step = sc.unit && sc.unit < 43200 ? sc.unit : STEPS.find((st) => st * ppm >= 70) ?? STEPS[STEPS.length - 1];
 
   const ticks: { at: number; label: string; day: string | null }[] = [];
-  const first = Math.ceil(from / (step * 60000)) * step * 60000;
   let lastDay = "";
-  for (let at = first; at <= to; at += step * 60000) {
-    const d = new Date(at);
-    const day = d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
-    ticks.push({ at, label: step >= 1440 ? day : hhmm(d), day: step < 1440 && day !== lastDay ? day : null });
-    lastDay = day;
+  if (scale === "mois") {
+    // Mois du calendrier : graduations au premier de chaque mois.
+    const d0 = new Date(from);
+    for (let d = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); d.getTime() <= to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+      ticks.push({ at: d.getTime(), label: d.toLocaleDateString(locale(), { month: "long", year: "numeric" }), day: null });
+    }
+  } else {
+    // Semaines : on aligne sur le lundi ; sinon sur un multiple du pas.
+    const first = step === 10080
+      ? (() => { const d = new Date(from); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.getTime(); })()
+      : step >= 1440
+        ? (() => { const d = new Date(from); d.setHours(24, 0, 0, 0); return d.getTime(); })()
+        : Math.ceil(from / (step * 60000)) * step * 60000;
+    for (let at = first; at <= to; at += step * 60000) {
+      const d = new Date(at);
+      const day = d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
+      ticks.push({ at, label: step >= 1440 ? day : hhmm(d), day: step < 1440 && day !== lastDay ? day : null });
+      lastDay = day;
+    }
   }
 
   const y = (i: number) => AXIS + i * ROW + ROW / 2;
@@ -204,15 +245,26 @@ function Chart({ s, deps, selected, onSelect, zoom, focus }: {
     <div className="gantt" ref={box}>
       <div className="ganttlabels" style={{ width: labelW, height }}>
         <div className="ganttaxisgap" style={{ height: AXIS }} />
-        {rows.map((r) => (
-          <button key={r.id} className={`grow-${parents.has(r.id) ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""}`}
-            style={{ height: ROW, paddingLeft: 8 + r.level * 14 }} onClick={() => onSelect(r.id)}
-            title={`${r.title} · ${STATUS_LABEL[r.status]}`}>
-            <i className={`dot s-${r.status}`} aria-hidden />
-            <span>{r.title}</span>
-            {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
-          </button>
-        ))}
+        {rows.map((r) => {
+          const isParent = parents.has(r.id), closed = folded.has(r.id), p = pct.get(r.id);
+          return (
+            <div key={r.id} className={`glrow grow-${isParent ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""}`}
+              style={{ height: ROW, paddingLeft: 2 + r.level * 14 }}>
+              {isParent ? (
+                <button type="button" className="fold" aria-expanded={!closed} onClick={() => onFold(r.id)}
+                  aria-label={closed ? t("Déplier « {title} »", { title: r.title }) : t("Replier « {title} »", { title: r.title })}>
+                  <span className={`chev${closed ? "" : " down"}`}><Icon name="caret" size={12} /></span>
+                </button>
+              ) : <span className="fold" aria-hidden="true" />}
+              <button type="button" className="glname" onClick={() => onSelect(r.id)} title={`${r.title} · ${STATUS_LABEL[r.status]}`}>
+                <i className={`dot s-${r.status}`} aria-hidden />
+                <span>{r.title}</span>
+                {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
+              </button>
+              {p && <span className={`glpct${p.pct === 100 ? " full" : ""}`} title={t("Avancement")}>{p.pct} %</span>}
+            </div>
+          );
+        })}
       </div>
       <div className="ganttscroll">
         <svg width={chartW} height={height} role="img" aria-label={t("Chronologie de l'intervention")}>
@@ -233,7 +285,9 @@ function Chart({ s, deps, selected, onSelect, zoom, focus }: {
             </g>
           ))}
           {deps.map((d) => {
-            const a = index.get(d.depends_on_id), b = index.get(d.node_id);
+            const va = visibleOf(d.depends_on_id), vb = visibleOf(d.node_id);
+            if (!va || !vb || va === vb) return null;
+            const a = index.get(va), b = index.get(vb);
             if (a === undefined || b === undefined) return null;
             const x1 = x(rows[a].end), x2 = x(rows[b].start), y1 = y(a), y2 = y(b);
             const mid = Math.max(x1 + 8, Math.min(x2 - 8, x1 + 12));
@@ -241,7 +295,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus }: {
               d={`M${x1},${y1} H${mid} V${y2} H${x2 - 1}`} />;
           })}
           {rows.map((r, i) => {
-            const sum = parents.has(r.id), milestone = r.kind === "jalon" && !sum;
+            const sum = parents.has(r.id), who = names.get(r.id), milestone = r.kind === "jalon" && !sum;
             const x1 = x(r.start), w = Math.max(milestone ? 0 : 3, x(r.end) - x1), cy = y(i);
             const cls = `gbar k-${sum ? "phase" : r.kind} s-${r.status}${r.critical ? " crit" : ""}${r.estimated ? " est" : ""}${r.id === selected ? " sel" : ""}`;
             const tip = `${r.title}\n${fmtDateTime(r.start, { dateStyle: "short", timeStyle: "short" })} → ${hhmm(new Date(r.end))} · ${fmtDuration(r.duration_min)}`
@@ -263,6 +317,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus }: {
                   <path className={`gdue${ms(r.due_at) < ms(r.end) && r.status !== "termine" ? " late" : ""}`}
                     d={`M${x(r.due_at) - 5},${cy - 15} h10 l-5,6 z`}><title>{t("Échéance : {d}", { d: fmtDateTime(r.due_at, { dateStyle: "short", timeStyle: "short" }) })}</title></path>
                 )}
+                {who && <text className="gwho" x={x1 + w + (milestone ? 12 : 6)} y={cy + 4}>{who}</text>}
                 {r.is_no_return && <text className="gflag" x={x1 - 4} y={cy - 11} textAnchor="end">⛔</text>}
               </g>
             );
@@ -292,6 +347,19 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
   const [fromNow, setFromNow] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState(true);
+  const [scale, setScaleState] = useState<Scale>(() => { const v = localStorage.getItem("mm.chrono.echelle"); return isScale(v) ? v : "ajuste"; });
+  const setScale = (v: Scale) => { setScaleState(v); setZoom(1); try { localStorage.setItem("mm.chrono.echelle", v); } catch { /* choix pour la visite */ } };
+  const [showNames, setShowNames] = useState(() => localStorage.getItem("mm.chrono.noms") !== "0");
+  useEffect(() => { try { localStorage.setItem("mm.chrono.noms", showNames ? "1" : "0"); } catch { /* idem */ } }, [showNames]);
+  const foldKey = `mm.chrono.replies.${projectId}`;
+  const [folded, setFolded] = useState<Set<string>>(() => new Set(readSet(foldKey)));
+  useEffect(() => { setFolded(new Set(readSet(foldKey))); }, [foldKey]);
+  const onFold = (id: string) => setFolded((cur) => {
+    const next = new Set(cur);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    try { localStorage.setItem(foldKey, JSON.stringify([...next])); } catch { /* idem */ }
+    return next;
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const qc = useQueryClient();
@@ -299,6 +367,18 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
   const { data: nodes = NO_NODES } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
   const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
   const current = useMemo(() => nodes.find((n) => n.id === selected) ?? null, [nodes, selected]);
+  const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
+  // Noms des personnes au bout des barres, le responsable en premier.
+  const names = useMemo(() => {
+    const out = new Map<string, string>();
+    if (!showNames) return out;
+    const nameOf = new Map((directory.data ?? []).map((p) => [p.id, p.display_name]));
+    for (const n of nodes) {
+      const list = [...n.assignees].sort((a, b) => Number(b.is_lead) - Number(a.is_lead)).map((a) => nameOf.get(a.user_id)).filter(Boolean);
+      if (list.length) out.set(n.id, list.join(", "));
+    }
+    return out;
+  }, [nodes, directory.data, showNames]);
   const s = sched.data;
 
   if (sched.isPending) return <p>{t("Chargement…")}</p>;
@@ -321,6 +401,16 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
             title={t("De la préparation à la clôture")}>{t("Tout")}</button>
         </div>
       )}
+      <label className="gscale">{t("Échelle")}
+        <select value={scale} onChange={(e) => setScale(e.target.value as Scale)}>
+          {SCALES.map((x) => <option key={x.id} value={x.id}>{t(x.label)}</option>)}
+        </select>
+      </label>
+      <button type="button" className={`btn ghost small tb${showNames ? " on" : ""}`} aria-pressed={showNames} onClick={() => setShowNames((v) => !v)} aria-label={t("Noms")}
+        title={t("Afficher les personnes au bout de chaque barre")}>
+        <Icon name="people" /><span className="lbl">{t("Noms")}</span>
+      </button>
+      {folded.size > 0 && <button type="button" className="btn ghost small" onClick={() => { setFolded(new Set()); try { localStorage.removeItem(foldKey); } catch { /* idem */ } }}>{t("Tout déplier")}</button>}
       <div className="zoom" role="group" aria-label={t("Zoom")}>
         <button className="btn ghost small" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label={t("Dézoomer")}>−</button>
         <button className="btn ghost small" onClick={() => setZoom(1)} disabled={zoom === 1}>{t("Ajuster")}</button>
@@ -343,7 +433,8 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
       )}
       <Summary s={s} onSelect={setSelected} />
       {s.items.length === 0 ? <p className="empty">{t("La carte est vide : ajoutez des tâches pour voir la chronologie.")}</p>
-        : <Chart s={s} deps={deps.data ?? NO_DEPS} selected={selected} onSelect={setSelected} zoom={zoom} focus={focus} />}
+        : <Chart s={s} deps={deps.data ?? NO_DEPS} selected={selected} onSelect={setSelected} zoom={zoom} focus={focus}
+          scale={scale} names={names} folded={folded} onFold={onFold} nodes={nodes} />}
       <Rollback s={s} onSelect={setSelected} />
       {message && <p className="err" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
     </div>

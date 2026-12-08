@@ -30,6 +30,8 @@ import { BoardView } from "./work/BoardView";
 import { CalendarView } from "./work/CalendarView";
 import { DiagramView } from "./work/DiagramView";
 import { ListView } from "./work/ListView";
+import { LoadView } from "./work/LoadView";
+import { TreeView } from "./work/TreeView";
 import { FilterBar, useStored, ViewSwitch } from "./work/shared";
 
 const W = 220, WIDE = 300, H = 62;
@@ -362,6 +364,9 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   // Chemin critique de la chronologie, surligné sur les tuiles si on le demande.
   const [showCrit, setShowCrit] = useState(() => localStorage.getItem(CRIT_KEY) !== "0");
+  // Liens de dépendance (pointillés « avant ») : affichés par défaut, masquables quand la carte est chargée.
+  const [showDeps, setShowDeps] = useState(() => localStorage.getItem("mm.carte.dependances") !== "0");
+  useEffect(() => { try { localStorage.setItem("mm.carte.dependances", showDeps ? "1" : "0"); } catch { /* choix pour la visite */ } }, [showDeps]);
   useEffect(() => { localStorage.setItem(CRIT_KEY, showCrit ? "1" : "0"); }, [showCrit]);
   const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId), enabled: showCrit });
   const critical = useMemo(
@@ -608,14 +613,14 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         data: { siblings: siblings.get(n.parent_id as string) },
         className: faded(n.parent_id as string, n.id) ? "dim" : undefined,
       })),
-      ...depList.map((d) => ({
+      ...(showDeps ? depList : NO_DEPS).map((d) => ({
         id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id, type: "dependency",
         className: faded(d.depends_on_id, d.node_id) ? "dep dim" : "dep", animated: true, markerEnd: { type: MarkerType.ArrowClosed },
         label: t("avant"),
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes]);
+  }, [data, depList, showDeps, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {
@@ -829,7 +834,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       <span className="tsep" aria-hidden="true" />
       <UndoRedo history={history} onRun={run} />
       <span className="tsep" aria-hidden="true" />
-      {view !== "carte" && (
+      {view !== "carte" && view !== "arbre" && view !== "charge" && (
         <FilterBar filter={filter} onChange={setFilter} meId={me.data?.id}
           people={people.map((p) => ({ id: p.id, name: p.display_name }))} />
       )}
@@ -839,6 +844,13 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         title={t("Entourer les tâches qui fixent la fin de l'intervention (voir l'onglet Chronologie)")}>
         <Icon name="route" /><span className="lbl key">{t("Chemin critique")}</span>
       </button>
+      {depList.length > 0 && (
+        <button className={`btn ghost small tb${showDeps ? " on" : ""}`} aria-pressed={showDeps} onClick={() => setShowDeps((v) => !v)}
+          aria-label={showDeps ? t("Masquer les dépendances") : t("Afficher les dépendances")}
+          title={t("Afficher ou masquer les liens en pointillés « avant » entre tâches ({n})", { n: depList.length })}>
+          <Icon name="links" /><span className="lbl">{t("Dépendances")}</span>
+        </button>
+      )}
       {data.length > 0 && (
         <button className={`btn ghost small tb${allOpen ? " on" : ""}`} aria-pressed={allOpen}
           aria-label={allOpen ? t("Replier les tuiles") : t("Agrandir les tuiles")}
@@ -928,6 +940,12 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
     <Workspace tools={tools} map={view !== "carte" ? (
       <div className="workwrap">
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
+        {view === "arbre" && (
+          <TreeView projectId={projectId} data={data} prog={prog} nameOf={nameOf} selected={selected} onSelect={setSelected} meId={me.data?.id}
+            people={people.map((p) => ({ id: p.id, name: p.display_name }))} canEdit={canEdit} canStatus={canStatus}
+            actions={{ onStatus, onPatch: (id, changes) => { const n = byId.get(id); if (n) actions.patch(n, changes).then(ok, fail); } }} />
+        )}
+        {view === "charge" && <LoadView projectId={projectId} data={data} nameOf={nameOf} selected={selected} onSelect={setSelected} />}
         {view === "liste" && (
           <ListView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
             people={people.map((p) => ({ id: p.id, name: p.display_name }))} canEdit={canEdit} canStatus={canStatus}

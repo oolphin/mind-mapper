@@ -10,7 +10,7 @@ import type { Progress } from "../../progress";
 import {
   boardItems, boardLanes, type Filter, isLanes, type Lanes, matches, NOBODY_KEY, pathOf, STATUS_ORDER, treeOrder, wipState,
 } from "../../workViews";
-import { Due, Faces, useStored } from "./shared";
+import { Due, Faces, PriorityPill, useStored } from "./shared";
 
 const CARD = "application/x-mind-mapper-task";
 /** Chemin court sur une carte : la racine commune à toutes les tâches n'apprend rien, on garde la fin. */
@@ -137,6 +137,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
                         </div>
                         {path.length > 0 && <p className="bcpath" title={path.join(" › ")}>{shortPath(path)}</p>}
                         <div className="bcmeta">
+                          <PriorityPill value={n.moscow} />
                           <Due node={n} />
                           {n.checklist.length > 0 && <span className="pts" title={t("{done}/{total} points cochés", { done, total: n.checklist.length })}>☑ {done}/{n.checklist.length}</span>}
                           <span className="spacer" />

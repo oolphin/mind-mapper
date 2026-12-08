@@ -22,7 +22,10 @@ async function session(b, email, opts = {}, clock = null) {
   await p.keyboard.press('Enter');
   await p.waitForTimeout(1500);
   await p.selectOption('select[aria-label=Intervention]', { label: PROJECT });
-  await p.waitForTimeout(1500);
+  await p.waitForTimeout(800);
+  // On arrive sur l'accueil : on passe sur la carte de l'intervention.
+  await p.click('nav.tabs >> text=Mind map');
+  await p.waitForTimeout(1200);
   return { ctx, p };
 }
 
@@ -82,8 +85,19 @@ async function zoomOn(p, t, steps) {
 
     // 3 quater. Les autres vues du même plan : liste, tableau par personne, calendrier, puis Mes tâches
     await p.click('.viewswitch [aria-label="Liste"]'); await p.waitForTimeout(900);
-    await p.locator('.tasklist .rowtitle:has-text("Préconfig. switchs cœur")').click(); await p.waitForTimeout(500);
+    // Un clic sur le nom le renomme : le détail s'ouvre par le bouton « Détails » de la ligne.
+    await p.locator('.lrow:has-text("Préconfig. switchs cœur") .detailsbtn').click(); await p.waitForTimeout(500);
     await p.screenshot({ path: OUT + 'vue-liste.png' });
+    await p.locator('.lrow:has-text("Règles firewall") .c-personnes .cellbtn').click(); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'vue-liste-affecter.png' });
+    await p.keyboard.press('Escape');
+    await p.click('.lv-bar [aria-label="Grouper"]'); await p.waitForTimeout(300);
+    await p.locator('.popover [role=radio]:has-text("Personne")').click(); await p.waitForTimeout(600);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'vue-liste-par-personne.png' });
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(300);
+    await p.click('.lv-bar [aria-label^="Grouper"]'); await p.waitForTimeout(300);
+    await p.locator('.popover [role=radio]:has-text("Phase")').click(); await p.waitForTimeout(300);
     await p.click('.viewswitch [aria-label="Tableau"]'); await p.waitForTimeout(700);
     await p.selectOption('.lanesel select', 'personne'); await p.waitForTimeout(700);
     await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(700);
@@ -95,6 +109,8 @@ async function zoomOn(p, t, steps) {
     await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
     await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);
     await p.screenshot({ path: OUT + 'mes-taches.png' });
+    await p.click('nav.tabs >> text=Accueil'); await p.waitForTimeout(1500);
+    await p.screenshot({ path: OUT + 'accueil.png' });
     await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1200);
 
     // 3 quinquies. Annuler et corbeille de la carte, sur l'intervention wifi

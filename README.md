@@ -101,7 +101,7 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/diagramme-pert.png"><img src="docs/captures/clair/diagramme-pert.png" alt="Réseau PERT de la nuit de bascule, chemin critique en rouge" width="100%"></picture>
 
-**Le même plan en tableau.** Une colonne par statut, un couloir par personne : on glisse une carte d'une colonne à l'autre pour la faire avancer, et la carte suit. La liste par phase, le calendrier et l'onglet « Mes tâches » lisent les mêmes données.
+**Le même plan en tableau.** Une colonne par statut, un couloir par personne : on glisse une carte d'une colonne à l'autre pour la faire avancer, et la carte suit. La liste par phase, qui se modifie sur place comme un tableur (coche, personnes, échéance, priorité, sous-tâches), le calendrier, l'onglet « Mes tâches » et l'accueil à widgets lisent les mêmes données.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Tableau des tâches par statut, avec un couloir par personne" width="100%"></picture>
 

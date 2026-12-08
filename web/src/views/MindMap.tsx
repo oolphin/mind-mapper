@@ -930,8 +930,16 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {view === "liste" && (
           <ListView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
-            canEdit={canEdit} canStatus={canStatus} onStatus={onStatus}
-            onAdd={(parent, title) => actions.create({ parent_id: parent, kind: parent ? "tache" : "phase", title }).then(ok, fail)} />
+            people={people.map((p) => ({ id: p.id, name: p.display_name }))} canEdit={canEdit} canStatus={canStatus}
+            actions={{
+              onStatus,
+              onPatch: (id, changes) => { const n = byId.get(id); if (n) actions.patch(n, changes).then(ok, fail); },
+              onAssign: (id, person, on) => {
+                const n = byId.get(id);
+                if (n) (on ? actions.assign(n, person, nameOf(person)) : actions.unassign(n, person, nameOf(person))).then(ok, fail);
+              },
+              onAdd: (parent, title, kind) => actions.create({ parent_id: parent, kind, title }).then(ok, fail),
+            }} />
         )}
         {view === "tableau" && (
           <BoardView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} people={people.map((p) => p.id)}

@@ -8,9 +8,9 @@ les routes habituelles des nœuds (droits, versions et journal compris).
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
-from ..models import Assignment, NodeAssignee, NodeKind, NodeStatus, PlanNode, Project, ProjectMember, User
+from ..models import Assignment, NodeAssignee, NodeKind, NodeLive, NodeStatus, PlanNode, Project, ProjectMember, User
 from ..security import Action, is_allowed
 
 router = APIRouter(tags=["vues"])
@@ -45,6 +45,8 @@ class MyTask(BaseModel):
     is_lead: bool
     # Le statut se change avec le droit de suivre l'avancement.
     can_status: bool
+    # Fin réelle (passage à « terminé »), pour l'onglet « Terminées » de l'accueil.
+    finished_at: datetime | None = None
 
 
 class BoardSettings(BaseModel):
@@ -80,6 +82,8 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
     rows = [(n, p) for n, p in (await db.execute(q)).all() if bypass or p.id in roles]
     if not rows:
         return []
+    q_live = select(NodeLive.node_id, NodeLive.finished_at).where(NodeLive.node_id.in_([n.id for n, _ in rows]))
+    finished = dict((await db.execute(q_live)).all())
     # Titres des ancêtres, pour situer chaque tâche sans ouvrir la carte.
     pids = {p.id for _, p in rows}
     q_all = select(PlanNode.id, PlanNode.parent_id, PlanNode.title).where(PlanNode.project_id.in_(pids))
@@ -111,10 +115,87 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
                 items_total=len(n.checklist),
                 is_lead=any(a.user_id == user.id and a.is_lead for a in n.assignees),
                 can_status=is_allowed(roles.get(p.id), Action.update_progress, is_admin=bypass),
+                finished_at=finished.get(n.id),
             )
         )
     out.sort(key=lambda t: (t.due_at is None, t.due_at or datetime.min, t.project_code, t.title))
     return out
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    # SQLite rend des dates sans fuseau : elles sont enregistrées en UTC.
+    return dt if dt is None or dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+class PersonStats(BaseModel):
+    user_id: uuid.UUID
+    display_name: str
+    overdue: int
+    completed: int
+    upcoming: int
+
+
+class HomeStats(BaseModel):
+    # Tâches que l'utilisateur a terminées sur la période.
+    completed_by_me: int
+    people: list[PersonStats]
+
+
+@router.get("/me/home", response_model=HomeStats)
+async def home_stats(
+    start: datetime = Query(..., description="Début de la période (semaine ou mois), heure du poste"),
+    end: datetime = Query(...),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Chiffres de l'accueil : pour chaque personne qui travaille avec moi (membre d'une de mes
+    interventions actives), ses tâches en retard, terminées sur la période et à venir d'ici sa fin.
+
+    La période vient du navigateur, pour que « cette semaine » suive le fuseau de l'utilisateur.
+    Seules les interventions dont je suis membre comptent, même pour un administrateur : l'accueil
+    parle de mon équipe, pas de toute l'installation.
+    """
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(422, "dates attendues avec leur fuseau")
+    if not start < end or end - start > timedelta(days=62):
+        raise HTTPException(422, "période de 62 jours au plus")
+    now = datetime.now(UTC)
+    q_mine = (
+        select(ProjectMember.project_id)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(ProjectMember.user_id == user.id, Project.deleted_at.is_(None))
+    )
+    pids = [p for (p,) in (await db.execute(q_mine)).all()]
+    if not pids:
+        return HomeStats(completed_by_me=0, people=[])
+    q_members = select(ProjectMember.user_id).where(ProjectMember.project_id.in_(pids))
+    q = (
+        select(NodeAssignee.user_id, PlanNode.status, PlanNode.due_at, NodeLive.finished_at)
+        .join(PlanNode, PlanNode.id == NodeAssignee.node_id)
+        .outerjoin(NodeLive, NodeLive.node_id == PlanNode.id)
+        .where(PlanNode.project_id.in_(pids), PlanNode.kind != NodeKind.phase)
+    )
+    work = (await db.execute(q)).all()
+    # Membres de mes interventions, et intervenants sans compte affectés à leurs tâches.
+    uids = {u for (u,) in (await db.execute(q_members)).all()} | {row[0] for row in work}
+    q_names = select(User.id, User.display_name).where(User.id.in_(uids), User.deleted_at.is_(None))
+    names = dict((await db.execute(q_names)).all())
+    stats = {uid: {"overdue": 0, "completed": 0, "upcoming": 0} for uid in names}
+    for uid, status, due, finished in work:
+        if uid not in stats:
+            continue
+        due, finished = _aware(due), _aware(finished)
+        if status == NodeStatus.termine:
+            if finished is not None and start <= finished < end:
+                stats[uid]["completed"] += 1
+        elif due is not None and due < now:
+            stats[uid]["overdue"] += 1
+        elif due is not None and due < end:
+            stats[uid]["upcoming"] += 1
+    people = [PersonStats(user_id=uid, display_name=names[uid], **c) for uid, c in stats.items() if uid != user.id]
+    # Les plus occupés d'abord : ce sont ceux dont on veut des nouvelles.
+    people.sort(key=lambda p: (-(p.overdue * 3 + p.upcoming + p.completed), p.display_name.lower()))
+    return HomeStats(completed_by_me=stats.get(user.id, {}).get("completed", 0), people=people)
 
 
 @router.get("/projects/{project_id}/board", response_model=BoardSettings)

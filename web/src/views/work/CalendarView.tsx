@@ -11,6 +11,7 @@ import {
 } from "../../workViews";
 import { useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
+import { AcceptanceBadge } from "../../components/Acceptance";
 
 const TASK = "application/x-mind-mapper-day";
 type Span = "mois" | "semaine";
@@ -88,6 +89,7 @@ export function CalendarView({ projectId, data, filter, selected, onSelect, canE
         {mark && <span className="mk" aria-hidden="true">{n.kind === "jalon" ? "◆" : "★"}</span>}
         {at && <span className="hh">{fmtDateTime(at, { hour: "2-digit", minute: "2-digit" })}</span>}
         <span className="tt">{n.title}</span>
+        <AcceptanceBadge acc={n.acceptance} iconOnly />
       </button>
     );
   };

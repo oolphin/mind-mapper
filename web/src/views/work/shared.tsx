@@ -14,6 +14,7 @@ const VIEWS: { id: WorkView | "chrono"; label: string; icon: IconName; tip: stri
   { id: "calendrier", label: "Calendrier", icon: "calendar", tip: "Les échéances au mois ou à la semaine" },
   { id: "diagramme", label: "Diagramme", icon: "diagram", tip: "Les mêmes tâches en organigramme, logigramme, PERT, Ishikawa, couloirs… au choix" },
   { id: "charge", label: "Charge", icon: "load", tip: "Qui est occupé combien sur une période : matrice tâches × personnes et histogramme de charge" },
+  { id: "recette", label: "Recette", icon: "seal", tip: "Le procès-verbal de recette : ce qui attend une validation, les réserves à lever, le PDF à signer" },
   { id: "chrono", label: "Chronologie", icon: "timeline", tip: "Le planning en barres, avec le chemin critique" },
 ];
 

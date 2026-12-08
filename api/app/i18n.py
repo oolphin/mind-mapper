@@ -24,6 +24,31 @@ LANGS: tuple[Lang, ...] = ("fr", "en")
 MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
 
 MESSAGES: dict[str, str] = {
+    # Recette
+    "Recette introuvable": "Acceptance not found",
+    "Réserve introuvable": "Reservation not found",
+    "Une tâche se recette une fois terminée": "A task can be accepted once it is done",
+    "Une recette est déjà en cours ou validée pour cet élément": (
+        "An acceptance is already pending or granted for this item"
+    ),
+    "Un valideur doit avoir un compte et un rôle sur l'intervention": (
+        "An approver needs an account and a role on the intervention"
+    ),
+    "Seuls le demandeur et les chefs de projet choisissent les valideurs": (
+        "Only the requester and project leads choose the approvers"
+    ),
+    "Seuls le demandeur et les chefs de projet retirent une demande": (
+        "Only the requester and project leads can withdraw a request"
+    ),
+    "La recette a déjà été tranchée": "The acceptance has already been decided",
+    "Vous n'êtes pas valideur de cette recette": "You are not an approver for this acceptance",
+    "Dites pourquoi la recette est refusée": "Say why the acceptance is refused",
+    "Ajoutez au moins une réserve à lever": "Add at least one reservation to lift",
+    "Des réserves ne vont qu'avec « validé avec réserves »": "Reservations only go with “accepted with reservations”",
+    "Trop de réserves sur cette recette": "Too many reservations on this acceptance",
+    "Seule une recette validée se rouvre": "Only a granted acceptance can be reopened",
+    "Une recette refusée ne prend pas de réserve": "A refused acceptance takes no reservation",
+    "Une réserve levée reste au procès-verbal": "A lifted reservation stays on the record",
     # Équipes
     "Équipe introuvable": "Team not found",
     "Réservé aux managers de l'équipe": "Team managers only",

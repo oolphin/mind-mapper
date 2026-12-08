@@ -19,8 +19,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import acceptance as acceptance_rules
 from . import custom, kinds
 from .models import (
+    Acceptance,
     Asset,
     AuditLog,
     ChecklistItem,
@@ -124,6 +126,38 @@ TEXT: dict[str, dict[str, str]] = {
         "mineur": "Mineur",
         "majeur": "Majeur",
         "critique": "Critique",
+        "pv": "Procès-verbal de recette",
+        "pv_title": "Procès-verbal de recette",
+        "pv_generated": "Document généré le {date}",
+        "pv_note": "Demande",
+        "pv_comment": "Décision",
+        "pv_none": "Aucune recette demandée sur cette intervention.",
+        "pv_scope": "Élément recetté",
+        "pv_whole": "Toute l'intervention",
+        "pv_state": "Décision",
+        "pv_round": "Passage {n}",
+        "pv_requested": "Demandée par {who} le {date}",
+        "pv_decided": "Tranchée par {who} le {date}",
+        "pv_validators": "Valideurs",
+        "pv_validators_default": "chefs de projet",
+        "pv_reserves": "Réserves",
+        "pv_reserve": "Réserve",
+        "pv_severity": "Gravité",
+        "pv_due": "À lever avant",
+        "pv_lifted": "Levée",
+        "pv_open": "à lever",
+        "pv_counts": "{valide} validée(s), {reserves} avec réserves, {refuse} refusée(s), {a_recetter} en attente",
+        "pv_reserves_open": "{n} réserve(s) encore à lever",
+        "acc_a_recetter": "À recetter",
+        "acc_valide": "Validé",
+        "acc_reserves": "Validé avec réserves",
+        "acc_refuse": "Refusé",
+        "acc_mineure": "Mineure",
+        "acc_majeure": "Majeure",
+        "acc_projet": "Intervention",
+        "acc_phase": "Phase",
+        "acc_tache": "Tâche",
+        "acc_jalon": "Jalon",
     },
     "en": {
         "title": "Intervention report",
@@ -206,6 +240,38 @@ TEXT: dict[str, dict[str, str]] = {
         "mineur": "Minor",
         "majeur": "Major",
         "critique": "Critical",
+        "pv": "Acceptance record",
+        "pv_title": "Acceptance record",
+        "pv_generated": "Document generated on {date}",
+        "pv_note": "Request",
+        "pv_comment": "Decision",
+        "pv_none": "No acceptance requested on this intervention.",
+        "pv_scope": "Accepted item",
+        "pv_whole": "The whole intervention",
+        "pv_state": "Decision",
+        "pv_round": "Round {n}",
+        "pv_requested": "Requested by {who} on {date}",
+        "pv_decided": "Decided by {who} on {date}",
+        "pv_validators": "Approvers",
+        "pv_validators_default": "project leads",
+        "pv_reserves": "Reservations",
+        "pv_reserve": "Reservation",
+        "pv_severity": "Severity",
+        "pv_due": "Lift by",
+        "pv_lifted": "Lifted",
+        "pv_open": "open",
+        "pv_counts": "{valide} accepted, {reserves} with reservations, {refuse} refused, {a_recetter} pending",
+        "pv_reserves_open": "{n} reservation(s) still open",
+        "acc_a_recetter": "To review",
+        "acc_valide": "Accepted",
+        "acc_reserves": "Accepted with reservations",
+        "acc_refuse": "Refused",
+        "acc_mineure": "Minor",
+        "acc_majeure": "Major",
+        "acc_projet": "Intervention",
+        "acc_phase": "Phase",
+        "acc_tache": "Task",
+        "acc_jalon": "Milestone",
     },
 }
 
@@ -219,6 +285,7 @@ JOURNAL: dict[tuple[str, str], tuple[str, str]] = {
     ("project", "reset_layout"): ("Carte réorganisée", "Map rearranged"),
     ("project", "report_update"): ("Rapport modifié", "Report edited"),
     ("project", "report_pdf"): ("Rapport PDF généré", "PDF report generated"),
+    ("project", "acceptance_pdf"): ("Procès-verbal de recette généré", "Acceptance record generated"),
     ("project", "template_save"): ("Enregistrée comme modèle", "Saved as a template"),
     ("project", "export_xlsx"): ("Classeur de pilotage exporté", "Steering workbook exported"),
     ("project", "export_pdf"): ("Dossier de pilotage exporté", "Steering pack exported"),
@@ -247,6 +314,19 @@ JOURNAL: dict[tuple[str, str], tuple[str, str]] = {
     ("ip_mapping", "update"): ("Adresse modifiée", "Address edited"),
     ("ip_mapping", "delete"): ("Équipement retiré du plan", "Equipment removed from the plan"),
     ("ip_mapping", "import"): ("Import CSV du plan d'adressage", "Addressing plan CSV import"),
+    ("acceptance", "request"): ("Recette demandée", "Acceptance requested"),
+    ("acceptance", "rerequest"): ("Recette demandée à nouveau", "Acceptance requested again"),
+    ("acceptance", "validators"): ("Valideurs de la recette modifiés", "Acceptance approvers changed"),
+    ("acceptance", "cancel"): ("Demande de recette retirée", "Acceptance request withdrawn"),
+    ("acceptance", "valide"): ("Recette validée", "Acceptance granted"),
+    ("acceptance", "reserves"): ("Recette validée avec réserves", "Accepted with reservations"),
+    ("acceptance", "refuse"): ("Recette refusée", "Acceptance refused"),
+    ("acceptance", "reopen"): ("Recette rouverte", "Acceptance reopened"),
+    ("acceptance", "reserve_add"): ("Réserve ajoutée", "Reservation added"),
+    ("acceptance", "reserve_update"): ("Réserve modifiée", "Reservation edited"),
+    ("acceptance", "reserve_lift"): ("Réserve levée", "Reservation lifted"),
+    ("acceptance", "reserve_unlift"): ("Réserve remise", "Reservation reinstated"),
+    ("acceptance", "reserve_delete"): ("Réserve retirée", "Reservation removed"),
 }
 
 
@@ -305,6 +385,7 @@ async def collect(db: AsyncSession, project: Project, lang: str = "fr") -> dict[
         .all()
     )
     report = (await db.execute(select(Report).where(Report.project_id == pid))).scalar_one_or_none()
+    acceptances = list((await db.execute(select(Acceptance).where(Acceptance.project_id == pid))).scalars())
 
     # Journal : les actions sur l'intervention et sur tout ce qui lui appartient encore.
     items: list[ChecklistItem] = [c for n in nodes for c in n.checklist]
@@ -313,6 +394,8 @@ async def collect(db: AsyncSession, project: Project, lang: str = "fr") -> dict[
     names |= {str(c.id): c.label for c in items}
     names |= {str(p.id): p.label for p in plans}
     names |= {str(m.id): assets[m.asset_id].hostname for m in mappings if m.asset_id in assets}
+    node_title = {n.id: n.title for n in nodes}
+    names |= {str(a.id): node_title.get(a.node_id, project.code) for a in acceptances}
     q_journal = select(AuditLog).where(AuditLog.object_id.in_(list(names))).order_by(AuditLog.at.desc())
     journal_rows = list((await db.execute(q_journal.limit(MAX_JOURNAL))).scalars())
     total_journal = len(journal_rows)
@@ -327,6 +410,10 @@ async def collect(db: AsyncSession, project: Project, lang: str = "fr") -> dict[
     wanted |= {c.done_by for c in items if c.done_by}
     wanted |= {r.user_id for r in journal_rows if r.user_id}
     wanted |= {m.switched_by for m in mappings if m.switched_by}
+    for a in acceptances:
+        wanted |= {u for u in (a.requested_by, a.decided_by) if u}
+        wanted |= {u for r in a.reserves for u in (r.created_by, r.lifted_by) if u}
+        wanted |= acceptance_rules.designated(a)
     leads_q = select(ProjectMember.user_id).where(
         ProjectMember.project_id == pid, ProjectMember.role == ProjectRole.chef_projet
     )
@@ -515,7 +602,48 @@ async def collect(db: AsyncSession, project: Project, lang: str = "fr") -> dict[
             ),
         },
         "journal": {"total": total_journal, "entries": [journal_entry(r) for r in journal_rows]},
+        "acceptance": acceptance_record(acceptances, nodes, ordered, who),
     }
+
+
+def acceptance_record(acceptances, nodes, ordered, who) -> dict[str, Any]:
+    """Procès-verbal de recette : chaque recette dans l'ordre de la carte, l'intervention d'abord."""
+    by_id = {n.id: n for n in nodes}
+    rank = {n.id: i for i, (n, _) in enumerate(ordered)}
+    rows = sorted(acceptances, key=lambda a: (a.node_id is not None, rank.get(a.node_id, 0)))
+    counts = {"a_recetter": 0, "valide": 0, "reserves": 0, "refuse": 0}
+    items = []
+    for a in rows:
+        node = by_id.get(a.node_id) if a.node_id else None
+        counts[a.state.value] += 1
+        items.append(
+            {
+                "scope": node.title if node else None,
+                "kind": node.kind.value if node else "projet",
+                "state": a.state.value,
+                "round": a.round,
+                "requested_by": who(a.requested_by),
+                "requested_at": _iso(a.requested_at),
+                "request_note": a.request_note,
+                "validators": [n for n in (who(u) for u in acceptance_rules.designated(a)) if n],
+                "decided_by": who(a.decided_by),
+                "decided_at": _iso(a.decided_at),
+                "decision_comment": a.decision_comment,
+                "reserves": [
+                    {
+                        "label": r.label,
+                        "severity": r.severity,
+                        "due_at": _iso(r.due_at),
+                        "lifted_by": who(r.lifted_by),
+                        "lifted_at": _iso(r.lifted_at),
+                        "lift_comment": r.lift_comment,
+                    }
+                    for r in a.reserves
+                ],
+            }
+        )
+    open_reserves = sum(1 for a in rows for r in a.reserves if r.lifted_at is None)
+    return {"items": items, "counts": counts, "reserves_open": open_reserves}
 
 
 # --- Mise en page ------------------------------------------------------------------------
@@ -654,20 +782,28 @@ def render_html(
     logo: str | None,
     statuses: dict[str, dict[str, str]],
     tz: ZoneInfo | None = None,
+    only_pv: bool = False,
 ) -> str:
     """Page HTML du rapport, prête pour WeasyPrint. Tout texte variable est échappé.
 
     Les heures sont écrites dans le fuseau tz (celui du navigateur), sinon en UTC.
+    only_pv : seulement le procès-verbal de recette, à faire signer à part.
     """
     token = _TZ.set(tz or ZoneInfo("UTC"))
     try:
-        return _render(data, app_name=app_name, accent=accent, logo=logo, statuses=statuses)
+        return _render(data, app_name=app_name, accent=accent, logo=logo, statuses=statuses, only_pv=only_pv)
     finally:
         _TZ.reset(token)
 
 
 def _render(
-    data: dict[str, Any], *, app_name: str, accent: str, logo: str | None, statuses: dict[str, dict[str, str]]
+    data: dict[str, Any],
+    *,
+    app_name: str,
+    accent: str,
+    logo: str | None,
+    statuses: dict[str, dict[str, str]],
+    only_pv: bool = False,
 ) -> str:
     lang = data["lang"]
     e = html.escape
@@ -695,7 +831,7 @@ def _render(
 
     out: list[str] = []
     w = out.append
-    footer = f"{app_name} · {p['code']} · {tr(lang, 'title')}"
+    footer = f"{app_name} · {p['code']} · {tr(lang, 'pv_title' if only_pv else 'title')}"
     css = (
         CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
         .replace("{page}", tr(lang, "page"))
@@ -712,7 +848,7 @@ def _render(
     logo_html = f'<img src="{e(logo)}" alt="">' if logo else ""
     w('<div class="cover">')
     w(f'<div class="brand">{logo_html}<span>{e(app_name)}</span></div>')
-    w(f'<div class="kicker">{T("title")}</div><h1>{e(p["title"])}</h1>')
+    w(f'<div class="kicker">{T("pv_title" if only_pv else "title")}</div><h1>{e(p["title"])}</h1>')
     w(f'<div class="code">{e(p["code"])} · {e(p["kind_label"])}</div></div>')
     if rep["locked"]:
         w(f'<p><span class="locked">{T("locked")}</span></p>')
@@ -723,7 +859,16 @@ def _render(
     w(f'<div class="fact"><b>{T("lead")}</b>{e(", ".join(p["leads"]) or "—")}</div>')
     w("</div>")
     zone_name = str(_TZ.get() or "UTC")
-    w(f'<p class="note">{T("generated", date=_date(data["generated_at"], lang))} ({T("times", zone=zone_name)})</p>')
+    gen = "pv_generated" if only_pv else "generated"
+    w(f'<p class="note">{T(gen, date=_date(data["generated_at"], lang))} ({T("times", zone=zone_name)})</p>')
+
+    if only_pv:
+        render_pv(w, data, T, e, lang, heading=False)
+        w(f"<h2>{T('signatures')}</h2><div class='sign'>")
+        w(f"<div><b>{T('client')}</b>{e(rep['signed_by_client'] or '')}</div>")
+        w(f"<div><b>{T('provider')}</b>{e(', '.join(p['leads']))}</div>")
+        w("</div></body></html>")
+        return "".join(out)
 
     # Avancement
     w(f"<h2>{T('progress')}</h2>")
@@ -865,6 +1010,8 @@ def _render(
             w(f"<tr><td>{e(_date(entry['at'], lang))}</td><td>{e(entry['who'])}</td><td>{what}</td></tr>")
         w("</tbody></table>")
 
+    if not only_pv:
+        render_pv(w, data, T, e, lang)
     # Validation
     w(f"<h2>{T('signatures')}</h2><div class='sign'>")
     signed = rep["signed_by_client"] or ""
@@ -873,6 +1020,62 @@ def _render(
     w(f"<div><b>{T('provider')}</b>{e(', '.join(p['leads']))}</div>")
     w("</div></body></html>")
     return "".join(out)
+
+
+ACC_COLORS = {"a_recetter": "#b45309", "valide": "#0b7a55", "reserves": "#a16207", "refuse": "#b91c1c"}
+
+
+def render_pv(w, data: dict[str, Any], T, e, lang: str, heading: bool = True) -> None:
+    """Section « Procès-verbal de recette » : une fiche par élément recetté."""
+    pv = data.get("acceptance") or {"items": [], "counts": {}, "reserves_open": 0}
+    if heading:
+        w(f"<h2>{T('pv')}</h2>")
+    if not pv["items"]:
+        w(f"<p class='muted'>{T('pv_none')}</p>")
+        return
+    w(f"<p class='note'>{T('pv_counts', **pv['counts'])}")
+    if pv["reserves_open"]:
+        w(f" · <span class='warn'>{T('pv_reserves_open', n=pv['reserves_open'])}</span>")
+    w("</p>")
+    for it in pv["items"]:
+        color = ACC_COLORS.get(it["state"], "#6b7280")
+        pill = f'<span class="pill" style="background:{color};color:#fff">{T("acc_" + it["state"])}</span>'
+        scope = e(it["scope"]) if it["scope"] else T("pv_whole")
+        rnd = f' <span class="note">{T("pv_round", n=it["round"])}</span>' if it["round"] > 1 else ""
+        w(f'<div class="task"><h3><span>{T("acc_" + it["kind"])} · {scope} {pill}{rnd}</span></h3>')
+        lines = []
+        if it["requested_at"]:
+            who = it["requested_by"] or tr(lang, "unknown")
+            lines.append(T("pv_requested", who=who, date=_date(it["requested_at"], lang)))
+        validators = ", ".join(it["validators"]) or tr(lang, "pv_validators_default")
+        lines.append(f"{T('pv_validators')} : {e(validators)}")
+        if it["decided_at"]:
+            who = it["decided_by"] or tr(lang, "unknown")
+            lines.append(T("pv_decided", who=who, date=_date(it["decided_at"], lang)))
+        w("<p class='note'>" + "<br>".join(lines) + "</p>")
+        if it["request_note"]:
+            w(f'<div class="box text"><b>{T("pv_note")} : </b>{e(it["request_note"])}</div>')
+        if it["decision_comment"]:
+            w(f'<div class="box text"><b>{T("pv_comment")} : </b>{e(it["decision_comment"])}</div>')
+        if it["reserves"]:
+            w(f"<table><thead><tr><th></th><th>{T('pv_reserve')}</th><th>{T('pv_severity')}</th>")
+            w(f"<th>{T('pv_due')}</th><th>{T('pv_lifted')}</th></tr></thead><tbody>")
+            for r in it["reserves"]:
+                done = r["lifted_at"] is not None
+                mark = '<span class="ok">✔</span>' if done else '<span class="ko">○</span>'
+                lifted = (
+                    f"{e(_date(r['lifted_at'], lang))}<div class='note'>{e(r['lifted_by'] or '')}</div>"
+                    if done
+                    else f"<span class='warn'>{T('pv_open')}</span>"
+                )
+                comment = f"<div class='note'>{e(r['lift_comment'])}</div>" if r["lift_comment"] else ""
+                w(
+                    f'<tr><td class="check">{mark}</td><td>{e(r["label"])}{comment}</td>'
+                    f"<td>{T('acc_' + r['severity'])}</td><td>{e(_date(r['due_at'], lang, False))}</td>"
+                    f"<td>{lifted}</td></tr>"
+                )
+            w("</tbody></table>")
+        w("</div>")
 
 
 def _only_data_urls(url: str, timeout: int = 10, ssl_context=None):

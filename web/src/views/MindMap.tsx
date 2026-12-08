@@ -25,11 +25,14 @@ import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute
 import { placeAll } from "../layout";
 import { newlyCleared } from "../pasteList";
 import { ChecklistProvider } from "../components/ChecklistBlock";
+import { AcceptanceBadge } from "../components/Acceptance";
+import { ACCEPTANCE_LABEL } from "../acceptance";
 import { ExportMenu, ExportScopeProvider } from "../components/ExportMenu";
 import type { ExportScope } from "../exportScope";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
 import { BoardView } from "./work/BoardView";
+import { AcceptanceView } from "./work/AcceptanceView";
 import { CalendarView } from "./work/CalendarView";
 import { DiagramView } from "./work/DiagramView";
 import { ListView } from "./work/ListView";
@@ -95,6 +98,7 @@ function factRow(f: Fact): [string, string] {
   switch (f.key) {
     case "status": return [t("Statut"), STATUS_LABEL[f.status]];
     case "progress": return [t("Avancement"), t("{pct} %", { pct: f.pct })];
+    case "acceptance": return [t("Recette"), t(ACCEPTANCE_LABEL[f.state]) + (f.open ? ` · ${t("{n} réserve(s) à lever", { n: f.open })}` : "")];
     case "subtasks": return [t("Sous-tâches"), t("{done}/{total} terminées", { done: f.done, total: f.total })];
     case "points": return [t("Check-list"), t("{done}/{total} points cochés", { done: f.done, total: f.total })];
     case "blocked": return [t("Bloquées"), t("{n} sous-tâche(s) bloquée(s)", { n: f.n })];
@@ -165,6 +169,7 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
               aria-label={menuTip} title={menuTip} onClick={menu} />
           ) : <i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />}
           <span title={node.title}>{node.title}</span>
+          <AcceptanceBadge acc={node.acceptance} iconOnly />
         </div>
         <ProgressRing pct={prog.pct} state={prog.state} size={master ? 36 : 30}
           label={t("{title} : {pct} % d'avancement", { title: node.title, pct: prog.pct })} />
@@ -841,7 +846,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       <span className="tsep" aria-hidden="true" />
       <UndoRedo history={history} onRun={run} />
       <span className="tsep" aria-hidden="true" />
-      {view !== "carte" && view !== "arbre" && view !== "charge" && (
+      {view !== "carte" && view !== "arbre" && view !== "charge" && view !== "recette" && (
         <FilterBar filter={filter} onChange={setFilter} meId={me.data?.id}
           people={people.map((p) => ({ id: p.id, name: p.display_name }))} />
       )}
@@ -915,7 +920,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         </select>
       )}
       </>}
-      <ExportMenu projectId={projectId} scope={view === "carte" ? { view: "carte", filtered: false } : exportScope} onError={setMessage} />
+      <ExportMenu projectId={projectId} scope={view === "carte" || view === "recette" ? { view: "carte", filtered: false } : exportScope} onError={setMessage} />
       {canEdit && (
         <button className={`btn ghost small tb${trashOpen ? " on" : ""}`} aria-expanded={trashOpen} aria-label={t("Corbeille")}
           onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); setPop(null); }}
@@ -984,6 +989,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
           <CalendarView projectId={projectId} data={data} filter={filter} selected={selected} onSelect={setSelected} canEdit={canEdit}
             onDate={(id, due) => { const n = byId.get(id); if (n) actions.patch(n, { due_at: due }).then(ok, fail); }} />
         )}
+        {view === "recette" && <AcceptanceView projectId={projectId} data={data} selected={selected} onSelect={setSelected} />}
         {view === "diagramme" && (
           <DiagramView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
             onView={setView} onChrono={onChrono} canEdit={canEdit} onError={fail} />

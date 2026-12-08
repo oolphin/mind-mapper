@@ -10,6 +10,7 @@ import { useMapActions } from "../mapActions";
 import { Grip, MoveButtons, type TreeMove, useTreeMove } from "./work/treeMove";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
+import { AcceptanceBadge } from "../components/Acceptance";
 
 const ROW = 34, AXIS = 44, PAD_MIN = 30;
 const NO_NODES: PlanNode[] = [];
@@ -266,6 +267,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
                 <span>{r.title}</span>
                 {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
               </button>
+              <AcceptanceBadge acc={node?.acceptance} iconOnly />
               {node && <MoveButtons node={node} data={nodes} move={move} />}
               {p && <span className={`glpct${p.pct === 100 ? " full" : ""}`} title={t("Avancement")}>{p.pct} %</span>}
             </div>

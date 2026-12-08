@@ -13,6 +13,7 @@ import {
 } from "../../workViews";
 import { Due, Faces, PriorityPill, useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
+import { AcceptanceBadge } from "../../components/Acceptance";
 
 const CARD = "application/x-mind-mapper-task";
 /** Chemin court sur une carte : la racine commune à toutes les tâches n'apprend rien, on garde la fin. */
@@ -150,6 +151,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
                           <PriorityPill value={n.moscow} />
                           <Due node={n} />
                           <ChecklistChip node={n} display={checklists} />
+                          <AcceptanceBadge acc={n.acceptance} compact />
                           <span className="spacer" />
                           <Faces who={n.assignees.map((a) => ({ id: a.user_id, name: nameOf(a.user_id), lead: a.is_lead }))} />
                         </div>

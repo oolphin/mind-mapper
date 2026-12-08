@@ -94,7 +94,32 @@ export interface PlanNode {
   assignees: { user_id: string; is_lead: boolean }[];
   /** Équipes à qui la tâche est confiée (absent sur une ancienne API). */
   teams?: { team_id: string }[];
+  /** Où en est la recette de la tâche ou de la phase (absent : pas de recette). */
+  acceptance?: AcceptanceBrief | null;
 }
+/** État d'une recette : à recetter, validé, validé avec réserves, refusé. */
+export type AcceptanceState = "a_recetter" | "valide" | "reserves" | "refuse";
+export interface AcceptanceBrief {
+  id: string; state: AcceptanceState; round: number; reserves_open: number; reserves_total: number;
+}
+export interface AcceptancePerson { id: string; name: string }
+export interface AcceptanceReserve {
+  id: string; label: string; severity: "mineure" | "majeure"; due_at: string | null; created_by: string | null;
+  created_at: string | null; lifted_by: string | null; lifted_at: string | null; lift_comment: string | null;
+}
+export interface AcceptanceStep {
+  at: string; by: string | null; action: string; state: string | null; round: number; comment: string | null;
+}
+export interface Acceptance {
+  id: string; node_id: string | null; scope: string | null; kind: "projet" | Kind; node_status: Status | null;
+  state: AcceptanceState; round: number; requested_by: AcceptancePerson | null; requested_at: string | null;
+  request_note: string | null; validators: AcceptancePerson[]; default_validators: AcceptancePerson[];
+  decided_by: AcceptancePerson | null; decided_at: string | null; decision_comment: string | null;
+  reserves: AcceptanceReserve[]; reserves_open: number; history: AcceptanceStep[];
+  can_decide: boolean; can_cancel: boolean; can_rerequest: boolean; can_set_validators: boolean;
+}
+export interface AcceptanceList { items: Acceptance[]; can_request: boolean; people: AcceptancePerson[] }
+export interface ReserveIn { label: string; severity?: "mineure" | "majeure"; due_at?: string | null }
 export type Moscow = "must" | "should" | "could" | "wont";
 /** Ligne d'un registre de pilotage ; le sens des champs dépend du registre (voir registers.ts). */
 export interface Entry {
@@ -115,6 +140,8 @@ export interface MyTask {
   /** La check-list, pour la cocher depuis « Mes tâches » (absente sur une ancienne API). */
   checklist?: ChecklistItem[];
   checklist_columns?: string[] | null;
+  /** Où en est la recette de la tâche (absent : pas de recette). */
+  acceptance?: AcceptanceBrief | null;
 }
 /** Chiffres de l'accueil sur une période : mes tâches terminées et l'activité de chaque collaborateur. */
 export interface HomeStats {
@@ -384,7 +411,7 @@ export interface LiveBoard {
 }
 export type LiveAction = "start" | "done" | "block" | "unblock" | "reopen";
 
-export type NotifyEvent = "assigned" | "dependency_done" | "blocked";
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance";
 export interface AppNotification {
   id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
   project_code: string | null; node_id: string | null; created_at: string; read: boolean;
@@ -520,6 +547,28 @@ export const api = {
     if (tz) q.set("tz", tz);
     return downloadFile(`/projects/${pid}/report.pdf?${q}`, "rapport.pdf");
   },
+  acceptancePdf: (pid: string, l: Lang) => {
+    const q = new URLSearchParams({ lang: l });
+    const tz = timeZone();
+    if (tz) q.set("tz", tz);
+    return downloadFile(`/projects/${pid}/acceptance.pdf?${q}`, "pv-recette.pdf");
+  },
+  acceptances: (pid: string) => call<AcceptanceList>("GET", `/projects/${pid}/acceptances`),
+  requestAcceptance: (pid: string, body: { node_id: string | null; note?: string | null; validators?: string[] }) =>
+    call<Acceptance>("POST", `/projects/${pid}/acceptances`, body),
+  decideAcceptance: (pid: string, id: string, body: { decision: "valide" | "reserves" | "refuse"; comment?: string | null; reserves?: ReserveIn[] }) =>
+    call<Acceptance>("POST", `/projects/${pid}/acceptances/${id}/decision`, body),
+  setValidators: (pid: string, id: string, validators: string[]) =>
+    call<Acceptance>("PUT", `/projects/${pid}/acceptances/${id}/validators`, { validators }),
+  cancelAcceptance: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/acceptances/${id}`),
+  reopenAcceptance: (pid: string, id: string, comment: string | null) =>
+    call<Acceptance>("POST", `/projects/${pid}/acceptances/${id}/reopen`, { comment }),
+  addReserve: (pid: string, id: string, body: ReserveIn) =>
+    call<Acceptance>("POST", `/projects/${pid}/acceptances/${id}/reserves`, body),
+  patchReserve: (pid: string, id: string, rid: string, body: { lifted?: boolean; comment?: string | null; label?: string; severity?: "mineure" | "majeure"; due_at?: string | null }) =>
+    call<Acceptance>("PATCH", `/projects/${pid}/acceptances/${id}/reserves/${rid}`, body),
+  deleteReserve: (pid: string, id: string, rid: string) =>
+    call<Acceptance>("DELETE", `/projects/${pid}/acceptances/${id}/reserves/${rid}`),
   templates: () => call<Template[]>("GET", "/templates"),
   saveTemplate: (pid: string, body: { name: string; description: string | null; include_people: boolean; include_addressing: boolean }) =>
     call<Template>("POST", `/projects/${pid}/template`, body),

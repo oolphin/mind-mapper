@@ -48,7 +48,7 @@ done
 
 Le navigateur est réglé en clair ou en sombre, et l'application, laissée en mode « système », suit ce réglage.
 
-Le premier argument choisit une partie : `stills` (écrans de l'application, dont l'arbre en cours de reclassement, la chronologie repliée et le journal de sécurité), `checklists` (check-lists dépliées dans l'arbre, la liste, le tableau et Mes tâches ; colle au passage un tableau de VM sur « Migration des VM »), `diagrammes`, `exports` (menu Exporter dans l'arbre filtré, et téléchargement d'un classeur pour vérifier), `secours` (l'assistant `mind-mapper-secours` dans un terminal, mis en page à partir de son vrai texte) ou `gif`. Sans argument, tout est refait. `stills` modifie un peu la démo en passant : recréez la base avant le GIF.
+Le premier argument choisit une partie : `stills` (écrans de l'application, dont l'arbre en cours de reclassement, la chronologie repliée et le journal de sécurité), `checklists` (check-lists dépliées dans l'arbre, la liste, le tableau et Mes tâches ; colle au passage un tableau de VM sur « Migration des VM »), `diagrammes`, `exports` (menu Exporter dans l'arbre filtré, et téléchargement d'un classeur pour vérifier), `recette` (vue Recette et panneau d'une tâche validée avec réserves), `secours` (l'assistant `mind-mapper-secours` dans un terminal, mis en page à partir de son vrai texte) ou `gif`. Sans argument, tout est refait. `stills` modifie un peu la démo en passant : recréez la base avant le GIF.
 
 `LANG=fr_FR.UTF-8` donne les dates au format français dans les champs de date.
 
@@ -69,7 +69,7 @@ Gardez le GIF sous 5 Mo, sinon GitHub l'affiche mal sur mobile.
 
 ## Aperçus des exports de pilotage
 
-Les images de `docs/captures/exports/` montrent les fichiers produits (classeur, dossier PDF, présentation) sur l'intervention NTE-DC27, à la date figée des captures. Elles ne dépendent pas du mode clair ou sombre. Il faut LibreOffice (`soffice`, Calc et Impress) et `pdftoppm` (poppler-utils) :
+Les images de `docs/captures/exports/` montrent les fichiers produits (classeur, dossier PDF, présentation) sur l'intervention NTE-DC27, à la date figée des captures. L'aperçu `pv-recette.png` est la première page du procès-verbal (`GET /api/projects/{id}/acceptance.pdf`), convertie par `pdftoppm -r 110`. Elles ne dépendent pas du mode clair ou sombre. Il faut LibreOffice (`soffice`, Calc et Impress) et `pdftoppm` (poppler-utils) :
 
 ```bash
 cd api

@@ -118,11 +118,28 @@ async def report_pdf(
     db: AsyncSession = Depends(get_db),
 ):
     """Le rapport complet en PDF, aux couleurs de la Personnalisation."""
+    return await _pdf(project_id, request, lang, tz, user, db, only_pv=False)
+
+
+@router.get("/{project_id}/acceptance.pdf")
+async def acceptance_pdf(
+    project_id: uuid.UUID,
+    request: Request,
+    lang: Literal["fr", "en"] | None = Query(None, description="Langue du document (sinon celle de l'utilisateur)"),
+    tz: str | None = Query(None, max_length=64, description="Fuseau horaire des heures (Europe/Paris...)"),
+    user: User = Depends(require(Action.view)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Le procès-verbal de recette seul, à faire signer."""
+    return await _pdf(project_id, request, lang, tz, user, db, only_pv=True)
+
+
+async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool) -> Response:
     project = await _project(db, project_id)
     lang = lang or request_lang(request)
     data = await report.collect(db, project, lang)
     look = await report.settings_for_pdf(db, lang)
-    page = report.render_html(data, **look, tz=report.zone(tz))
+    page = report.render_html(data, **look, tz=report.zone(tz), only_pv=only_pv)
     try:
         pdf = await run_in_threadpool(report.render_pdf, page)
     except OSError:
@@ -135,7 +152,7 @@ async def report_pdf(
         db,
         user_id=user.id,
         ip=client_ip(request),
-        action="report_pdf",
+        action="acceptance_pdf" if only_pv else "report_pdf",
         object_type="project",
         object_id=project.id,
         after={"lang": lang, "size": len(pdf)},
@@ -143,7 +160,10 @@ async def report_pdf(
     await db.commit()
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", project.code)
     stamp = datetime.now(UTC).strftime("%Y%m%d")
-    prefix = "intervention-report" if lang == "en" else "rapport-intervention"
+    if only_pv:
+        prefix = "acceptance-record" if lang == "en" else "pv-recette"
+    else:
+        prefix = "intervention-report" if lang == "en" else "rapport-intervention"
     return Response(
         pdf,
         media_type="application/pdf",

@@ -68,6 +68,10 @@ Le bouton **Widgets** affiche ou masque chacun d'eux. Les trois points en haut d
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/sombre/mes-taches.png"><img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/mes-taches.png" alt="Onglet Mes tâches : les tâches de Camille rangées par date, toutes interventions confondues"></picture>
 
+## Recette
+
+La vue **Recette** rassemble les demandes de validation de l'intervention, de ses phases et de ses tâches, avec les réserves à lever et le procès-verbal en PDF. Un sceau de couleur rappelle l'état de la recette dans toutes les autres vues. Tout est expliqué dans [Recette](Recette).
+
 ## Exporter une vue
 
 Chaque vue a un bouton **Exporter** dans sa barre d'outils. Il reprend les tâches affichées (filtres et tri compris) et les colonnes visibles, et produit un classeur Excel avec tableaux croisés et graphiques, un dossier PDF, une présentation PowerPoint ou un CSV. Tout est expliqué dans [Exports de pilotage](Exports-de-pilotage).

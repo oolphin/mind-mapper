@@ -26,6 +26,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Jour J](Jour-J)** : l'écran de la nuit d'intervention.
 - **[Notifications](Notifications)** : cloche, mail, Teams et webhooks.
 - **[Rapport et modèles](Rapport-et-modèles)** : rapport PDF et bibliothèque de modèles.
+- **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
 - **[Exports de pilotage](Exports-de-pilotage)** : classeur Excel avec tableaux croisés, dossier PDF et présentation PowerPoint pour un comité.
 
 ## Administrer

@@ -145,6 +145,17 @@ class AssigneeIn(BaseModel):
     is_lead: bool = False
 
 
+class AcceptanceBrief(BaseModel):
+    """Où en est la recette d'une tâche, pour la pastille affichée dans toutes les vues."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    state: str
+    round: int = 1
+    reserves_open: int = 0
+    reserves_total: int = 0
+
+
 class NodeIn(BaseModel):
     parent_id: uuid.UUID | None = None
     kind: NodeKind
@@ -200,6 +211,8 @@ class NodeOut(BaseModel):
     assignees: list[AssigneeOut] = []
     # Équipes à qui la tâche est confiée
     teams: list[NodeTeamOut] = []
+    # Recette de la tâche ou de la phase, s'il y en a une
+    acceptance: AcceptanceBrief | None = None
 
 
 class TilePosition(BaseModel):

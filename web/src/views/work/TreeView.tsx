@@ -25,6 +25,7 @@ import { Faces, PRIORITY_LABEL, useStored } from "./shared";
 import { Grip, MoveButtons, useTreeMove } from "./treeMove";
 import { useExportScope } from "../../components/ExportMenu";
 import { exportColumns, TREE_TO_EXPORT } from "../../exportScope";
+import { AcceptanceBadge } from "../../components/Acceptance";
 
 type Col = "id" | "prio" | "pct" | "est" | "passe" | "debut" | "echeance" | "personnes" | "statut";
 const COLS: { id: Col; label: string; tip: string }[] = [
@@ -263,6 +264,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                       {n.is_key_point && <span className="keytag" title={t("Point clé")}>★</span>}
                       {closed && r.kids > 0 && <span className="seccount">{r.kids}</span>}
                       <ChecklistChip node={n} display={checklists} />
+                      <AcceptanceBadge acc={n.acceptance} compact />
                       <MoveButtons node={n} data={data} move={move} />
                     </span>
                   </th>

@@ -13,6 +13,7 @@ import { mapActions } from "../mapActions";
 import { newlyCleared } from "../pasteList";
 import { type Bucket, BUCKETS, bucketOf } from "../workViews";
 import { Due } from "./work/shared";
+import { AcceptanceBadge } from "../components/Acceptance";
 
 const TITLE: Record<Bucket, string> = {
   retard: "En retard",
@@ -136,6 +137,7 @@ export function MyTasks({ onOpen }: { onOpen: (projectId: string) => void }) {
                     </button>
                     <span className="mtpath"><b>{task.project_code}</b>{task.path.length > 0 && ` · ${task.path.join(" › ")}`}</span>
                   </div>
+                  <AcceptanceBadge acc={task.acceptance} compact />
                   {task.is_lead && <span className="leadtag" title={t("Vous êtes responsable de cette tâche")}>{t("★ responsable")}</span>}
                   {task.checklist?.length ? <ChecklistChip node={{ ...task, checklist: task.checklist }} display={checklists} />
                     : task.items_total > 0 && <span className="pts" title={t("Check-list")}>☑ {task.items_done}/{task.items_total}</span>}

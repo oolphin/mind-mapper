@@ -16,6 +16,7 @@
 - [Jour J](Jour-J)
 - [Notifications](Notifications)
 - [Rapport et modèles](Rapport-et-modèles)
+- [Recette](Recette)
 - [Exports de pilotage](Exports-de-pilotage)
 
 **Administrer**

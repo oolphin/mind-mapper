@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type AppNotification } from "../api";
 import { fmtDateTime, t } from "../i18n";
 
-const ICON: Record<AppNotification["event"], string> = { assigned: "＋", dependency_done: "✓", blocked: "!", test: "•" };
+const ICON: Record<AppNotification["event"], string> = { assigned: "＋", dependency_done: "✓", blocked: "!", acceptance: "✎", test: "•" };
 
 export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => void }) {
   const qc = useQueryClient();

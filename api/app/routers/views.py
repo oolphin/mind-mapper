@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import acceptance as acceptance_rules
 from .. import audit, teams
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
@@ -75,6 +76,8 @@ class MyTask(BaseModel):
     # La check-list elle-même, pour la cocher sans ouvrir la carte (mêmes colonnes que la tuile).
     checklist: list[MyChecklistItem] = Field(default_factory=list)
     checklist_columns: list[str] | None = None
+    # Où en est la recette de la tâche (pastille), vide s'il n'y en a pas
+    acceptance: dict | None = None
 
 
 class BoardSettings(BaseModel):
@@ -145,6 +148,7 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
                 finished_at=finished.get(n.id),
                 checklist=[MyChecklistItem.model_validate(i) for i in n.checklist],
                 checklist_columns=n.checklist_columns or None,
+                acceptance=acceptance_rules.brief(n.acceptance),
             )
         )
     out.sort(key=lambda t: (t.due_at is None, t.due_at or datetime.min, t.project_code, t.title))

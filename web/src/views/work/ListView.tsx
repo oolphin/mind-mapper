@@ -495,7 +495,7 @@ function PriorityCell({ node, canEdit, onSave }: { node: PlanNode; canEdit: bool
 }
 
 /** Bouton de la barre de la liste qui ouvre un petit menu. */
-function Menu({ icon, label, children, iconOnly = false, on = false, value, align = "start" }: {
+export function Menu({ icon, label, children, iconOnly = false, on = false, value, align = "start" }: {
   icon: IconName; label: string; children: (close: () => void) => ReactNode; iconOnly?: boolean; on?: boolean; value?: string; align?: "start" | "end";
 }) {
   const [at, toggle, close] = usePop();

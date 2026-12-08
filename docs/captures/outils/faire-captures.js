@@ -105,6 +105,19 @@ async function zoomOn(p, t, steps) {
     await p.selectOption('.lanesel select', 'aucun');
     await p.click('.viewswitch [aria-label="Calendrier"]'); await p.waitForTimeout(900);
     await p.screenshot({ path: OUT + 'vue-calendrier.png' });
+    // Arbre à colonnes, puis filtré, puis la charge sur la fenêtre de la nuit de bascule
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(300);
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(900);
+    await p.locator('.tasklist.tv tr:has-text("Préconfig. switchs cœur") .tv-name').click(); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'vue-arbre.png' });
+    await p.selectOption('.tv-filters label:has-text("Affecté à") select', { label: 'Karim Benali' });
+    await p.selectOption('.tv-filters label:has-text("Afficher") select', 'ouvertes');
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'vue-arbre-filtre.png' });
+    await p.click('.tv-filters >> text=Tout afficher'); await p.waitForTimeout(300);
+    await p.click('.viewswitch [aria-label="Charge"]'); await p.waitForTimeout(1000);
+    await p.selectOption('.ld-bar label:has-text("Période") select', 'fenetre'); await p.waitForTimeout(700);
+    await p.screenshot({ path: OUT + 'vue-charge.png' });
     await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(400);
     await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(600);
     await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);

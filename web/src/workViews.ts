@@ -23,8 +23,8 @@ export interface ViewNode {
 }
 
 /** Vue choisie dans la barre d'outils de l'intervention. */
-export type WorkView = "carte" | "liste" | "tableau" | "calendrier" | "diagramme";
-export const WORK_VIEWS: WorkView[] = ["carte", "liste", "tableau", "calendrier", "diagramme"];
+export type WorkView = "carte" | "arbre" | "liste" | "tableau" | "calendrier" | "diagramme" | "charge";
+export const WORK_VIEWS: WorkView[] = ["carte", "arbre", "liste", "tableau", "calendrier", "diagramme", "charge"];
 export const isWorkView = (v: unknown): v is WorkView => typeof v === "string" && (WORK_VIEWS as string[]).includes(v);
 
 // --- Arbre ----------------------------------------------------------------------------------

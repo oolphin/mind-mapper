@@ -8,10 +8,12 @@ import { type Filter, isFiltered, NOBODY_KEY, NO_FILTER, type WorkView } from ".
 
 const VIEWS: { id: WorkView | "chrono"; label: string; icon: IconName; tip: string }[] = [
   { id: "carte", label: "Carte", icon: "map", tip: "La mind map : phases, tâches et liens" },
+  { id: "arbre", label: "Arbre", icon: "treegrid", tip: "Toutes les tâches en arborescence, avec colonnes (n°, priorité, %, prévu, passé, échéance…) et filtres" },
   { id: "liste", label: "Liste", icon: "list", tip: "Toutes les tâches en lignes, rangées par phase" },
   { id: "tableau", label: "Tableau", icon: "board", tip: "Une colonne par statut : glissez une carte pour la faire avancer" },
   { id: "calendrier", label: "Calendrier", icon: "calendar", tip: "Les échéances au mois ou à la semaine" },
   { id: "diagramme", label: "Diagramme", icon: "diagram", tip: "Les mêmes tâches en organigramme, logigramme, PERT, Ishikawa, couloirs… au choix" },
+  { id: "charge", label: "Charge", icon: "load", tip: "Qui est occupé combien sur une période : matrice tâches × personnes et histogramme de charge" },
   { id: "chrono", label: "Chronologie", icon: "timeline", tip: "Le planning en barres, avec le chemin critique" },
 ];
 

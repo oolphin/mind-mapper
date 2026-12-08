@@ -43,6 +43,10 @@ const PATHS = {
   home: "M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5",
   widgets: "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM17 13v8M13 17h8",
   note: "M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h6",
+  treegrid: "M3 4h18M3 10h18M3 16h18M3 4v16M8 10v10M12 16h-4",
+  load: "M3 21h18M6 17v-5M11 17V7M16 17v-8M20 17v-3",
+  folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+  links: "M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
 } as const;
 

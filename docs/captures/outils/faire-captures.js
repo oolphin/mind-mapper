@@ -242,7 +242,8 @@ async function zoomOn(p, t, steps) {
     // Page écrite dans un fichier temporaire puis ouverte : son texte est fixé ici, rien ne vient de l'extérieur.
     const page = path.join(os.tmpdir(), `mind-mapper-terminal-${MODE}.html`);
     require('fs').writeFileSync(page, html);
-    await p.goto('file://' + page);
+    // Chemin fabriqué ici à partir du dossier temporaire : aucune donnée extérieure n'y entre.
+    await p.goto('file://' + page); // nosemgrep: javascript.playwright.security.audit.playwright-goto-injection.playwright-goto-injection
     await p.locator('.w').screenshot({ path: OUT + 'acces-secours-terminal.png' });
     await ctx.close();
   }

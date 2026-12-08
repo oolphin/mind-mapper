@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  branchIndex, branchMinutes, filterTree, isTreeFilter, NO_TREE_FILTER, elapsedMinutes, shortIds, sortTree, type TreeNode, treeMatches,
+  branchIndex, branchMinutes, dropSpot, elapsedMinutes, filterTree, isTreeFilter, NO_TREE_FILTER, shortIds, sortTree, spotOf, stepMove,
+  type TreeNode, treeMatches,
 } from "../src/treeGrid.ts";
 import { NOBODY_KEY, treeOrder } from "../src/workViews.ts";
 
@@ -89,4 +90,26 @@ test("tri par colonne : chaque fratrie, descendants collés, vides en bas", () =
   const m = branchMinutes(all, (x) => x.duration_min ?? null);
   const branch = sortTree(treeOrder(all), (x) => m.get(x.id) ?? null, true);
   assert.deepEqual(branch.map((r) => r.node.id), ["P1", "Basculer", "Couper", "Rallumer", "Préparer", "P2", "Tester"]);
+});
+
+test("reclasser : monter, descendre, indenter, désindenter", () => {
+  const rows = all.map((x) => ({ ...x }));
+  assert.equal(stepMove(rows, "Préparer", "haut"), null);
+  assert.deepEqual(stepMove(rows, "Préparer", "bas"), { parent: "P1", index: 1 });
+  assert.deepEqual(stepMove(rows, "Basculer", "haut"), { parent: "P1", index: 0 });
+  assert.deepEqual(stepMove(rows, "Basculer", "droite"), { parent: "Préparer", index: 0 });
+  assert.equal(stepMove(rows, "Couper", "droite"), null);
+  assert.deepEqual(stepMove(rows, "Rallumer", "gauche"), { parent: "P1", index: 2 });
+  assert.equal(stepMove(rows, "P1", "gauche"), null);
+  assert.deepEqual(stepMove(rows, "P2", "haut"), { parent: null, index: 0 });
+});
+
+test("reclasser par glisser-déposer : avant, après, dedans, jamais dans sa propre branche", () => {
+  assert.deepEqual(dropSpot(all, "Tester", "Couper", "avant"), { parent: "Basculer", index: 0 });
+  assert.deepEqual(dropSpot(all, "Tester", "Couper", "apres"), { parent: "Basculer", index: 1 });
+  assert.deepEqual(dropSpot(all, "Tester", "Préparer", "dans"), { parent: "Préparer", index: 0 });
+  assert.deepEqual(dropSpot(all, "Préparer", "Basculer", "apres"), { parent: "P1", index: 1 });
+  assert.equal(dropSpot(all, "Basculer", "Couper", "dans"), null);
+  assert.equal(dropSpot(all, "P1", "P1", "avant"), null);
+  assert.deepEqual(spotOf(all, "Rallumer"), { parent: "Basculer", index: 1 });
 });

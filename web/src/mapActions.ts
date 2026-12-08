@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { api, type CheckConfig, type ChecklistItem, type PasteItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
 import { historyFor, type Step, UndoConflict } from "./history";
 import { t } from "./i18n";
+import { type Spot, spotOf } from "./treeGrid";
 
 type Pos = { id: string; x: number | null; y: number | null };
 type Kind = PlanNode["kind"];
@@ -167,6 +168,28 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
         label: target ? t("rattacher {a} à {b}", { a: q(node.title), b: q(target.title) }) : t("détacher {title}", { title: q(node.title) }),
         undo: async () => { await go(parent, from); await putPositions(was); },
         redo: () => go(from, parent),
+      });
+      reload();
+    },
+
+    /**
+     * Range une tâche (avec ses sous-tâches) à un rang précis, chez son parent ou chez un autre :
+     * monter, descendre, indenter, désindenter ou glisser-déposer dans la vue Arbre. Une étape
+     * d'annulation, qui la remet à son ancien parent et à son ancien rang.
+     */
+    async reorder(node: PlanNode, to: Spot, all: PlanNode[], label: string) {
+      const from = spotOf(all, node.id);
+      if (!from) return;
+      const was = positions(all, subtree(node.id, all));
+      await api.moveNode(pid, node.id, to.parent, node.version, to.index);
+      const go = async (target: Spot) => {
+        const cur = await current(node.id, node.title);
+        await api.moveNode(pid, node.id, target.parent, cur.version, target.index);
+      };
+      record({
+        label,
+        undo: async () => { await go(from); if (from.parent !== to.parent) await putPositions(was); },
+        redo: () => go(to),
       });
       reload();
     },

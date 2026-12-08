@@ -566,8 +566,8 @@ export const api = {
   saveLayout: (pid: string, positions: { id: string; x: number | null; y: number | null }[]) =>
     call<void>("PUT", `/projects/${pid}/layout`, { positions }),
   resetLayout: (pid: string) => call<void>("DELETE", `/projects/${pid}/layout`),
-  moveNode: (pid: string, id: string, parent_id: string | null, version: number) =>
-    call<PlanNode>("POST", `/projects/${pid}/nodes/${id}/move`, { parent_id, version }),
+  moveNode: (pid: string, id: string, parent_id: string | null, version: number, index?: number) =>
+    call<PlanNode>("POST", `/projects/${pid}/nodes/${id}/move`, index === undefined ? { parent_id, version } : { parent_id, version, index }),
   schedule: (pid: string, fromNow = false) => call<Schedule>("GET", `/projects/${pid}/schedule${fromNow ? "?from_now=true" : ""}`),
   setWindow: (pid: string, body: ProjectWindow) => call<ProjectWindow>("PUT", `/projects/${pid}/window`, body),
   dependencies: (pid: string) => call<Dependency[]>("GET", `/projects/${pid}/dependencies`),

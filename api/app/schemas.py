@@ -206,6 +206,9 @@ class LayoutIn(BaseModel):
 class MoveIn(BaseModel):
     version: int
     parent_id: uuid.UUID | None = None
+    # Rang voulu parmi les tâches sœurs (0 = en premier). Absent : en dernier si le parent change,
+    # sinon la place ne bouge pas.
+    index: int | None = Field(default=None, ge=0, le=100000)
 
 
 class DependencyIn(BaseModel):

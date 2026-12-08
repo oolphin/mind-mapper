@@ -15,12 +15,13 @@ import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../../
 import { fmtDateTime, t } from "../../i18n";
 import { isLate, type Progress } from "../../progress";
 import {
-  branchIndex, branchMinutes, elapsedMinutes, filterTree, isTreeFilter, isTreeFiltered, NO_TREE_FILTER, shortIds, sortTree,
+  branchIndex, branchMinutes, elapsedMinutes, filterTree, type Spot, isTreeFilter, isTreeFiltered, NO_TREE_FILTER, shortIds, sortTree,
   type TreeDue, type TreeFilter, type TreeShow, type TreeSortKey,
 } from "../../treeGrid";
 import { hideCollapsed, NOBODY_KEY, PRIORITIES, STATUS_ORDER, treeOrder } from "../../workViews";
 import { Menu } from "./ListView";
 import { Faces, PRIORITY_LABEL, useStored } from "./shared";
+import { Grip, MoveButtons, useTreeMove } from "./treeMove";
 
 type Col = "id" | "prio" | "pct" | "est" | "passe" | "debut" | "echeance" | "personnes" | "statut";
 const COLS: { id: Col; label: string; tip: string }[] = [
@@ -59,7 +60,10 @@ const short = { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-di
 export interface TreeActions {
   onStatus: (id: string, s: Status) => void;
   onPatch: (id: string, changes: NodeChanges) => void;
+  /** Range une tâche (et ses sous-tâches) à un rang, chez son parent ou ailleurs. */
+  onMove: (id: string, to: Spot, label: string) => void;
 }
+
 
 export function TreeView({ projectId, data, prog, nameOf, people, meId, selected, onSelect, canEdit, canStatus, actions }: {
   projectId: string; data: PlanNode[]; prog: Map<string, Progress>; nameOf: (id: string) => string;
@@ -103,6 +107,12 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
   }, [sorted, filter, folded, filtered]);
 
   const shown = COLS.filter((c) => cols.includes(c.id));
+  // Reclasser : seulement dans l'ordre de la carte (trié par colonne, « monter » ne voudrait rien dire).
+  const canMove = canEdit && !sort.key;
+  const move = useTreeMove({
+    data, canMove, selected, onMove: actions.onMove,
+    onOpen: (id) => { if (folded.includes(id)) setFolded(folded.filter((x) => x !== id)); },
+  });
   const toggleFold = (id: string) => setFolded(folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id]);
   const parents = useMemo(() => new Set(data.map((n) => n.parent_id).filter(Boolean)), [data]);
   const set = (f: Partial<TreeFilter>) => setFilter({ ...filter, ...f });
@@ -215,7 +225,8 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
               ].filter(Boolean).join(" ");
               const late = isLate(n);
               return (
-                <tr key={n.id} className={cls} onClick={() => onSelect(n.id)} aria-selected={selected === n.id}>
+                <tr key={n.id} onClick={() => onSelect(n.id)} aria-selected={selected === n.id} {...move.rowProps(n.id)}
+                  className={`${cls}${move.rowProps(n.id).className ? ` ${move.rowProps(n.id).className}` : ""}`}>
                   <td className="c-check">
                     <input type="checkbox" checked={n.status === "termine"} disabled={!canStatus}
                       aria-label={n.status === "termine" ? t("Rouvrir « {title} »", { title: n.title }) : t("Terminer « {title} »", { title: n.title })}
@@ -224,6 +235,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                   </td>
                   <th scope="row" className="c-title">
                     <span className="tv-title" style={{ ["--lvl" as string]: r.depth }}>
+                      {canMove && <Grip />}
                       {isParent ? (
                         <button type="button" className="fold" aria-expanded={!closed} disabled={filtered}
                           aria-label={closed ? t("Déplier « {title} »", { title: n.title }) : t("Replier « {title} »", { title: n.title })}
@@ -239,6 +251,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                       </button>
                       {n.is_key_point && <span className="keytag" title={t("Point clé")}>★</span>}
                       {closed && r.kids > 0 && <span className="seccount">{r.kids}</span>}
+                      <MoveButtons node={n} data={data} move={move} />
                     </span>
                   </th>
                   {shown.map((c) => {
@@ -288,7 +301,9 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
         <span>{t("{n} terminée(s)", { n: done })}</span>
         <span title={t("Durée prévue des tâches affichées")}>{t("Prévu : {d}", { d: fmtMin(sum(est)) || "0 min" })}</span>
         {selected && ids.has(selected) && <span>{t("Sélection : n° {id}", { id: ids.get(selected)! })}</span>}
-        {sort.key && <span>{t("Trié par colonne")}</span>}
+        {sort.key && canEdit && <span>{t("Trié par colonne : revenez à l'ordre de la carte pour déplacer les tâches")}</span>}
+        {sort.key && !canEdit && <span>{t("Trié par colonne")}</span>}
+        {canMove && <span>{t("Glisser une ligne ou Alt + flèches pour la déplacer")}</span>}
       </p>
     </div>
   );

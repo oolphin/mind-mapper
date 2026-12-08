@@ -19,6 +19,7 @@ import {
   NOBODY_KEY, PRIORITIES, type Row,
 } from "../../workViews";
 import { Faces, PRIORITY_LABEL, useStored } from "./shared";
+import { Grip, MoveButtons, type MoveFn, type TreeMove, useTreeMove } from "./treeMove";
 
 /** Colonnes qu'on peut afficher en plus du nom, dans l'ordre du tableau. */
 type Col = "personnes" | "echeance" | "priorite" | "statut" | "debut" | "avancement" | "checklist";
@@ -47,6 +48,8 @@ export interface ListActions {
   onPatch: (id: string, changes: NodeChanges) => void;
   onAssign: (id: string, person: string, on: boolean) => void;
   onAdd: (parent: string | null, title: string, kind: Kind) => Promise<unknown>;
+  /** Reclasser : absent, les lignes ne se déplacent pas. */
+  onMove?: MoveFn;
 }
 
 export function ListView({ projectId, data, prog, filter, nameOf, people, selected, onSelect, canEdit, canStatus, actions }: {
@@ -63,6 +66,12 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
   const closedSecs = useMemo(() => new Set(folded), [folded]);
   const [adding, setAdding] = useState<string | null>(null);
   const filtered = isFiltered(filter);
+  // Reclasser à la main n'a de sens que rangé par phase, dans l'ordre de la carte.
+  const move = useTreeMove({
+    data, canMove: canEdit && !!actions.onMove && group === "phase" && sort === "carte", selected,
+    onMove: (id, to, label) => actions.onMove?.(id, to, label),
+    onOpen: (id) => { if (!opened.includes(id)) setOpened([...opened, id]); },
+  });
 
   const peopleKey = people.map((p) => p.id).join(",");
   const sections = useMemo(
@@ -212,7 +221,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
           }
           return (
             <tbody key={sec.key} className={`lsec${closed ? " closed" : ""}`}>
-              <tr className={`sechead${phase && selected === phase.id ? " sel" : ""}`}>
+              <tr {...(phase ? move.rowProps(phase.id) : {})} className={`sechead${phase && selected === phase.id ? " sel" : ""}${phase ? ` ${move.rowProps(phase.id).className}` : ""}`}>
                 <td colSpan={span}>
                   <div className="secline">
                     <button type="button" className="fold big" aria-expanded={!closed} disabled={filtered}
@@ -228,6 +237,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
                     </span>
                     {p && <ProgressRing pct={p.pct} state={p.state} size={18} label={t("{title} : {pct} % d'avancement", { title: label, pct: p.pct })} />}
                     {phase && <button type="button" className="link small details" onClick={() => onSelect(phase.id)}>{t("Détails")}</button>}
+                    {phase && <MoveButtons node={phase} data={data} move={move} />}
                   </div>
                 </td>
               </tr>
@@ -235,7 +245,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
                 <Fragment key={r.node.id}>
                   <TaskRow row={r} cols={shown.map((c) => c.id)} prog={prog.get(r.node.id)} nameOf={nameOf} people={people}
                     path={group !== "phase" ? pathOf(r.node) : ""} selected={selected === r.node.id} open={open.has(r.node.id) || filtered}
-                    canEdit={canEdit} canStatus={canStatus} actions={actions} onSelect={onSelect} onToggle={() => toggleOpen(r.node.id)}
+                    canEdit={canEdit} canStatus={canStatus} actions={actions} onSelect={onSelect} onToggle={() => toggleOpen(r.node.id)} move={move} data={data}
                     onAddSub={group === "phase" && !filtered ? () => { openTask(r.node.id); setAdding(`sub:${r.node.id}`); } : undefined} />
                   {(subAdd.get(i) ?? []).map((parent) => (
                     <tr key={`sub:${parent.node.id}`} className="addrow">
@@ -279,10 +289,10 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
 }
 
 /** Une ligne de tâche : coche, nom modifiable, sous-tâches, puis les colonnes choisies. */
-function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub }: {
+function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub, move, data }: {
   row: Row<PlanNode>; cols: Col[]; prog?: Progress; nameOf: (id: string) => string; people: { id: string; name: string }[];
   path: string; selected: boolean; open: boolean; canEdit: boolean; canStatus: boolean; actions: ListActions;
-  onSelect: (id: string) => void; onToggle: () => void; onAddSub?: () => void;
+  onSelect: (id: string) => void; onToggle: () => void; onAddSub?: () => void; move: TreeMove; data: PlanNode[];
 }) {
   const n = row.node;
   const done = n.status === "termine";
@@ -313,9 +323,10 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
     }
   };
   return (
-    <tr className={`lrow${selected ? " sel" : ""} s-${n.status}`} aria-selected={selected}>
+    <tr {...move.rowProps(n.id)} className={`lrow${selected ? " sel" : ""} s-${n.status} ${move.rowProps(n.id).className}`} aria-selected={selected}>
       <td className="c-title">
         <span className="indent" style={{ ["--lvl" as string]: row.depth }}>
+          {move.canMove && <Grip />}
           {row.kids > 0 ? (
             <button type="button" className="fold" aria-expanded={open}
               aria-label={open ? t("Replier « {title} »", { title: n.title }) : t("Déplier « {title} »", { title: n.title })} onClick={onToggle}>
@@ -341,6 +352,7 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
           )}
           {path && <span className="rowpath" title={path}>{path}</span>}
           <span className="rowtools">
+            <MoveButtons node={n} data={data} move={move} />
             {canEdit && onAddSub && (
               <button type="button" className="ghosticon" onClick={onAddSub} title={t("Ajouter une sous-tâche")} aria-label={t("Ajouter une sous-tâche à « {title} »", { title: n.title })}>
                 <Icon name="subtasks" size={14} />

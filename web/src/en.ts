@@ -1744,4 +1744,16 @@ export const EN: Record<string, string> = {
   "Compté s'il y a des tâches": "Counted if tasks are planned",
   "Toujours travaillé": "Always worked",
   "Jamais travaillé": "Never worked",
+  // Reclasser les tâches (PR 34)
+  "Trié par colonne : revenez à l'ordre de la carte pour déplacer les tâches": "Sorted by column: go back to map order to move tasks",
+  "Glisser une ligne ou Alt + flèches pour la déplacer": "Drag a row or use Alt + arrows to move it",
+  "Glisser pour déplacer : sur le haut ou le bas d'une ligne pour la placer avant ou après, au milieu pour en faire une sous-tâche": "Drag to move: onto the top or bottom of a row to place it before or after, onto the middle to make it a subtask",
+  "Monter (Alt+↑)": "Move up (Alt+↑)",
+  "Descendre (Alt+↓)": "Move down (Alt+↓)",
+  "Remonter d'un niveau (Alt+←)": "Move up one level (Alt+←)",
+  "En faire une sous-tâche de la tâche du dessus (Alt+→)": "Make it a subtask of the task above (Alt+→)",
+  "monter {title}": "move up {title}",
+  "descendre {title}": "move down {title}",
+  "indenter {title}": "indent {title}",
+  "désindenter {title}": "outdent {title}",
 };

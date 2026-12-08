@@ -943,9 +943,14 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         {view === "arbre" && (
           <TreeView projectId={projectId} data={data} prog={prog} nameOf={nameOf} selected={selected} onSelect={setSelected} meId={me.data?.id}
             people={people.map((p) => ({ id: p.id, name: p.display_name }))} canEdit={canEdit} canStatus={canStatus}
-            actions={{ onStatus, onPatch: (id, changes) => { const n = byId.get(id); if (n) actions.patch(n, changes).then(ok, fail); } }} />
+            actions={{
+              onStatus,
+              onPatch: (id, changes) => { const n = byId.get(id); if (n) actions.patch(n, changes).then(ok, fail); },
+              onMove: (id, to, label) => { const n = byId.get(id); if (n) actions.reorder(n, to, data, label).then(ok, fail); },
+            }} />
         )}
-        {view === "charge" && <LoadView projectId={projectId} data={data} nameOf={nameOf} selected={selected} onSelect={setSelected} />}
+        {view === "charge" && <LoadView projectId={projectId} data={data} nameOf={nameOf} selected={selected} onSelect={setSelected}
+          onMove={canEdit ? (id, to, label) => { const n = byId.get(id); if (n) actions.reorder(n, to, data, label).then(ok, fail); } : undefined} />}
         {view === "liste" && (
           <ListView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
             people={people.map((p) => ({ id: p.id, name: p.display_name }))} canEdit={canEdit} canStatus={canStatus}
@@ -957,6 +962,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
                 if (n) (on ? actions.assign(n, person, nameOf(person)) : actions.unassign(n, person, nameOf(person))).then(ok, fail);
               },
               onAdd: (parent, title, kind) => actions.create({ parent_id: parent, kind, title }).then(ok, fail),
+              onMove: (id, to, label) => { const n = byId.get(id); if (n) actions.reorder(n, to, data, label).then(ok, fail); },
             }} />
         )}
         {view === "tableau" && (

@@ -353,6 +353,48 @@ class MapMove(BaseModel):
     animation: bool = True
 
 
+# Devises proposées pour le module Coûts (codes ISO 4217). Une seule devise par installation.
+CURRENCIES = ("EUR", "USD", "GBP", "CHF", "CAD", "XOF", "XAF", "MAD", "TND", "DZD", "JPY", "AUD")
+
+
+class CostModule(BaseModel):
+    """Module Coûts : budget, dépenses et main-d'œuvre prévues et réelles. Désactivé d'origine."""
+
+    enabled: bool = False
+    currency: str = "EUR"
+    # Taux horaire appliqué aux personnes qui n'ont pas le leur ; vide = leur temps ne coûte rien
+    default_rate: float | None = Field(default=None, ge=0, le=100_000)
+    # Une tâche terminée sans temps passé saisi compte le temps prévu comme passé
+    done_counts_planned: bool = True
+    # Qui voit les montants : les chefs de projet (et l'administrateur) ou tous les membres
+    visible_to: Literal["chefs", "membres"] = "chefs"
+    # Seuil d'alerte : part du budget déjà dépensée à partir de laquelle on prévient (%)
+    warn_pct: int = Field(default=90, ge=50, le=100)
+
+    @field_validator("currency")
+    @classmethod
+    def _currency(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in CURRENCIES:
+            raise ValueError("devise non proposée")
+        return v
+
+
+class PortfolioModule(BaseModel):
+    """Module Portefeuille : vue d'ensemble de tous les projets et interventions. Désactivé d'origine."""
+
+    enabled: bool = False
+    # Fin prévue dans moins de N jours avec moins de la moitié du travail fait : santé « à surveiller »
+    horizon_days: int = Field(default=7, ge=1, le=90)
+
+
+class Modules(BaseModel):
+    """Modules facultatifs de gestion de projet. Tant qu'un module est coupé, il n'apparaît nulle part."""
+
+    costs: CostModule = CostModule()
+    portfolio: PortfolioModule = PortfolioModule()
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -364,6 +406,7 @@ SECTIONS = {
     "checks": Checks,
     "map": MapMove,
     "exports": ExportThemes,
+    "modules": Modules,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

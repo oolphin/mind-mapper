@@ -70,7 +70,7 @@ function SaveTemplate({ project }: { project: Project }) {
   );
 }
 
-/** Liste des modèles. compact : seulement le bouton pour créer une intervention (onglet Nouvelle intervention). */
+/** Liste des modèles. compact : seulement le bouton pour créer une intervention (onglet Projet / Intervention). */
 export function TemplateLibrary({ onCreated, compact = false }: { onCreated: (id: string) => void; compact?: boolean }) {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["templates"], queryFn: api.templates, staleTime: 0 });

@@ -26,6 +26,17 @@ class ChecklistLabel(BaseModel):
     count: int
 
 
+class PublicModules(BaseModel):
+    """Ce que l'interface doit savoir des modules : actifs ou non, et la devise. Le taux par défaut
+    n'en fait pas partie."""
+
+    costs: bool = False
+    portfolio: bool = False
+    currency: str = "EUR"
+    # Qui voit les montants (chefs, membres) : l'interface n'affiche l'onglet Coûts qu'à eux
+    costs_visible_to: str = "chefs"
+
+
 class PublicSettings(BaseModel):
     branding: custom.Branding
     statuses: custom.Statuses
@@ -39,6 +50,7 @@ class PublicSettings(BaseModel):
     exports: custom.ExportThemes = custom.ExportThemes()
     # Comptes du domaine (RADIUS) actifs : l'écran de connexion l'indique, avec les domaines
     radius_domains: list[str] | None = None
+    modules: PublicModules = PublicModules()
 
 
 class AllSettings(BaseModel):
@@ -52,6 +64,7 @@ class AllSettings(BaseModel):
     checks: custom.Checks
     map: custom.MapMove
     exports: custom.ExportThemes
+    modules: custom.Modules
     customized: list[str]
 
 
@@ -66,6 +79,7 @@ class SettingsIn(BaseModel):
     checks: custom.Checks | None = None
     map: custom.MapMove | None = None
     exports: custom.ExportThemes | None = None
+    modules: custom.Modules | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -78,6 +92,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
     radius = await rsettings.load(db)
     kinds = await custom.load(db, "kinds")
     statuses = await custom.load(db, "statuses")
+    modules = await custom.load(db, "modules")
     if lang == "en":
         for style in (statuses.a_faire, statuses.en_cours, statuses.termine, statuses.bloque):
             style.label = style.label_en or style.label
@@ -96,6 +111,12 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         map=await custom.load(db, "map"),
         exports=await custom.load(db, "exports"),
         radius_domains=radius.domains if radius.enabled else None,
+        modules=PublicModules(
+            costs=modules.costs.enabled,
+            portfolio=modules.portfolio.enabled,
+            currency=modules.costs.currency,
+            costs_visible_to=modules.costs.visible_to,
+        ),
     )
 
 
@@ -111,6 +132,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         checks=await custom.load(db, "checks"),
         map=await custom.load(db, "map"),
         exports=await custom.load(db, "exports"),
+        modules=await custom.load(db, "modules"),
         customized=sorted(await custom.customized(db)),
     )
 

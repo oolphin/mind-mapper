@@ -294,7 +294,7 @@ function ProjectsWidget({ projects, onOpen, onNew }: { projects: Project[]; onOp
       <div className="ptiles">
         <button type="button" className="ptile new" onClick={onNew}>
           <span className="pico dashed" aria-hidden="true"><Icon name="plus" size={20} /></span>
-          <span className="pname">{t("Nouvelle intervention")}</span>
+          <span className="pname">{t("Nouveau projet / intervention")}</span>
         </button>
         {shown.map((p) => (
           <button key={p.id} type="button" className="ptile" onClick={() => onOpen(p.id)} title={p.title}>

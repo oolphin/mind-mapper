@@ -4,6 +4,7 @@ import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
 import { ExportThemesEditor } from "./ExportThemesEditor";
 import { CompanyTemplatesEditor } from "./CompanyTemplates";
+import { ModulesForm } from "./ModulesForm";
 import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type OrgColors, type Status, type Statuses } from "../api";
 import { ColorField, ColorFormatSelect } from "../components/ColorField";
 import { parseColor, parseColorLines, TASK_PALETTES, type TaskPaletteKey } from "../colors";
@@ -450,6 +451,9 @@ export function Customize() {
       {msg && <p role="status" className={msg.ok ? "ok" : "err"}>{msg.text}</p>}
       <Section title={t("Identité")} custom={custom("branding")} onReset={() => reset.mutate("branding")}>
         <BrandingForm value={s.branding} save={(branding) => save.mutate({ branding })} />
+      </Section>
+      <Section title={t("Modules de gestion de projet")} custom={custom("modules")} onReset={() => reset.mutate("modules")}>
+        <ModulesForm value={s.modules} busy={save.isPending} save={(modules) => save.mutate({ modules })} />
       </Section>
       <Section title={t("Thème et apparence")} custom={custom("theme")} onReset={() => reset.mutate("theme")}>
         <p className="note">{t("Palette, couleur principale, arrondis, densité et polices, pour les modes clair et sombre. L'aperçu se met à jour à chaque réglage.")}</p>

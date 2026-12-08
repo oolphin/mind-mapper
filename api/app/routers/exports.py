@@ -27,6 +27,7 @@ from ..exports.themes import ExportTheme
 from ..i18n import request_lang
 from ..models import Project, User
 from ..security import Action
+from .costs import block_for
 
 router = APIRouter(prefix="/projects", tags=["exports"])
 
@@ -122,6 +123,8 @@ async def _export(
     )
     ds.look, ds.accent = pick.look, pick.look.accent
     ds.template = pick.template
+    # Module Coûts : seulement pour qui a le droit de voir les montants de cette intervention
+    ds.costs = await block_for(db, project, user, with_nodes=True)
     try:
         content = await run_in_threadpool(_render, fmt, ds)
     except OSError:

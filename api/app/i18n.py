@@ -24,6 +24,11 @@ LANGS: tuple[Lang, ...] = ("fr", "en")
 MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
 
 MESSAGES: dict[str, str] = {
+    # Modules Coûts et Portefeuille
+    "Module des coûts désactivé": "Cost module disabled",
+    "Module portefeuille désactivé": "Portfolio module disabled",
+    "Les coûts de cette intervention sont réservés aux chefs de projet": "Costs of this intervention are for project leads only",
+    "devise non proposée": "currency not offered",
     # Recette
     "Recette introuvable": "Acceptance not found",
     "Réserve introuvable": "Reservation not found",

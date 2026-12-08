@@ -24,6 +24,8 @@ import { useExportScope } from "../../components/ExportMenu";
 import { exportColumns, LIST_TO_EXPORT, uniqueIds } from "../../exportScope";
 import { Grip, MoveButtons, type MoveFn, type TreeMove, useTreeMove } from "./treeMove";
 import { AcceptanceBadge } from "../../components/Acceptance";
+import { ColorButton, tintProps } from "../../components/ColorPicker";
+import { type Tint, tints, usedColors } from "../../colors";
 
 /** Colonnes qu'on peut afficher en plus du nom, dans l'ordre du tableau. */
 type Col = "personnes" | "echeance" | "priorite" | "statut" | "debut" | "avancement" | "checklist";
@@ -95,6 +97,8 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
   });
   const shown = COLS.filter((c) => cols.includes(c.id));
   const span = shown.length + 2;
+  const tinted = useMemo(() => tints(data), [data]);
+  const used = useMemo(() => usedColors(data), [data]);
   const toggleOpen = (id: string) => setOpened(open.has(id) ? opened.filter((x) => x !== id) : [...opened, id]);
   const openTask = (id: string) => { if (!open.has(id)) setOpened([...opened, id]); };
   const toggleSec = (key: string) => setFolded(closedSecs.has(key) ? folded.filter((x) => x !== key) : [...folded, key]);
@@ -237,7 +241,8 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
           }
           return (
             <tbody key={sec.key} className={`lsec${closed ? " closed" : ""}`}>
-              <tr {...(phase ? move.rowProps(phase.id) : {})} className={`sechead${phase && selected === phase.id ? " sel" : ""}${phase ? ` ${move.rowProps(phase.id).className}` : ""}`}>
+              <tr {...(phase ? move.rowProps(phase.id) : {})} className={`sechead${phase && selected === phase.id ? " sel" : ""}${phase ? ` ${move.rowProps(phase.id).className}` : ""}${phase && tinted.get(phase.id) ? ` ${tintProps(tinted.get(phase.id), "tinted-row").className}` : ""}`}
+                style={phase ? tintProps(tinted.get(phase.id), "tinted-row").style : undefined}>
                 <td colSpan={span}>
                   <div className="secline">
                     <button type="button" className="fold big" aria-expanded={!closed} disabled={filtered}
@@ -245,6 +250,10 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
                       onClick={() => toggleSec(sec.key)}>
                       <span className={`chev${closed ? "" : " down"}`}><Icon name="caret" size={14} /></span>
                     </button>
+                    {phase && (
+                      <ColorButton value={phase.color} inherited={tinted.get(phase.id)?.color} used={used} title={phase.title}
+                        canEdit={canEdit} onPick={(color) => actions.onPatch(phase.id, { color })} />
+                    )}
                     {phase ? (
                       <InlineTitle node={phase} canEdit={canEdit} className="sectitle" onSave={(title) => actions.onPatch(phase.id, { title })} />
                     ) : <h3 className="sectitle">{label}</h3>}
@@ -263,7 +272,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
                     path={group !== "phase" ? pathOf(r.node) : ""} selected={selected === r.node.id} open={open.has(r.node.id) || filtered}
                     canEdit={canEdit} canStatus={canStatus} actions={actions} onSelect={onSelect} onToggle={() => toggleOpen(r.node.id)} move={move} data={data}
                     onAddSub={group === "phase" && !filtered ? () => { openTask(r.node.id); setAdding(`sub:${r.node.id}`); } : undefined}
-                    checklists={checklists} />
+                    checklists={checklists} tint={tinted.get(r.node.id) ?? null} used={used} />
                   <ChecklistRow node={r.node} span={span} depth={r.depth} canCheck={canStatus} display={checklists} />
                   {(subAdd.get(i) ?? []).map((parent) => (
                     <tr key={`sub:${parent.node.id}`} className="addrow">
@@ -307,12 +316,13 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
 }
 
 /** Une ligne de tâche : coche, nom modifiable, sous-tâches, puis les colonnes choisies. */
-function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub, move, data, checklists }: {
+function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub, move, data, checklists, tint, used }: {
   row: Row<PlanNode>; cols: Col[]; prog?: Progress; nameOf: (id: string) => string; people: { id: string; name: string }[];
   path: string; selected: boolean; open: boolean; canEdit: boolean; canStatus: boolean; actions: ListActions;
   onSelect: (id: string) => void; onToggle: () => void; onAddSub?: () => void; move: TreeMove; data: PlanNode[];
-  checklists: ChecklistDisplayApi;
+  checklists: ChecklistDisplayApi; tint: Tint | null; used: string[];
 }) {
+  const tp = tintProps(tint, "tinted-row");
   const n = row.node;
   const done = n.status === "termine";
   const who = n.assignees.map((a) => ({ id: a.user_id, name: nameOf(a.user_id), lead: a.is_lead }));
@@ -340,7 +350,7 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
     }
   };
   return (
-    <tr {...move.rowProps(n.id)} className={`lrow${selected ? " sel" : ""} s-${n.status} ${move.rowProps(n.id).className}`} aria-selected={selected}>
+    <tr {...move.rowProps(n.id)} className={`lrow${selected ? " sel" : ""} s-${n.status} ${move.rowProps(n.id).className} ${tp.className}`} style={tp.style} aria-selected={selected}>
       <td className="c-title">
         <span className="indent" style={{ ["--lvl" as string]: row.depth }}>
           {move.canMove && <Grip />}
@@ -357,6 +367,8 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
             onClick={() => actions.onStatus(n.id, done ? "a_faire" : "termine")}>
             <Icon name="check" size={12} />
           </button>
+          <ColorButton value={n.color} inherited={tint?.color} used={used} title={n.title} canEdit={canEdit}
+            onPick={(color) => actions.onPatch(n.id, { color })} />
           {n.kind === "jalon" && <span className="mk" title={t("Jalon")}>◆</span>}
           {n.is_key_point && <span className="mk key" title={t("Point clé")}>★</span>}
           <InlineTitle node={n} canEdit={canEdit} className="rowtitle" onSave={(title) => actions.onPatch(n.id, { title })}

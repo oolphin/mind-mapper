@@ -6,6 +6,8 @@ import { api, type PlanNode } from "../../api";
 import { type AcceptanceFilter, ACCEPTANCE_LABEL, countAccepted, matchFilter } from "../../acceptance";
 import { AcceptanceBadge, AcceptanceCard, useAcceptances } from "../../components/Acceptance";
 import { Icon } from "../../components/Icon";
+import { TintDot } from "../../components/ColorPicker";
+import { tints } from "../../colors";
 import { lang, t } from "../../i18n";
 
 const FILTERS: { id: AcceptanceFilter; label: string }[] = [
@@ -28,6 +30,7 @@ export function AcceptanceView({ projectId, data, selected, onSelect }: {
   if (list.error) return <p className="err">{list.error.message}</p>;
   const items = list.data.items;
   const byNode = new Map(data.map((n) => [n.id, n]));
+  const tinted = tints(data);
   const c = countAccepted(items);
   const shown = items.filter((a) => a.node_id !== null && matchFilter(a, filter));
   // Tâches terminées et phases encore sans recette : on peut la demander d'ici.
@@ -76,6 +79,7 @@ export function AcceptanceView({ projectId, data, selected, onSelect }: {
                   aria-label={isOpen ? t("Replier") : t("Déplier")}>
                   <span className={`chev${isOpen ? " down" : ""}`}><Icon name="caret" size={12} /></span>
                 </button>
+                <TintDot tint={a.node_id ? tinted.get(a.node_id) : null} />
                 <button type="button" className="linkish accname" onClick={() => onSelect(a.node_id)}>
                   {a.kind === "phase" ? t("Phase") + " · " : ""}{a.scope ?? n?.title ?? "?"}
                 </button>
@@ -98,6 +102,7 @@ export function AcceptanceView({ projectId, data, selected, onSelect }: {
           <ul className="flatlist">
             {ready.slice(0, 200).map((n) => (
               <li key={n.id}>
+                <TintDot tint={tinted.get(n.id)} />
                 <button type="button" className="linkish" onClick={() => onSelect(n.id)}>
                   {n.kind === "phase" ? t("Phase") + " · " : ""}{n.title}
                 </button>

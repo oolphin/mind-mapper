@@ -4,6 +4,7 @@ import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } 
 import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
 import { Bell } from "./components/Bell";
+import { ColorButton } from "./components/ColorPicker";
 import { Icon } from "./components/Icon";
 import { UndoToast } from "./components/UndoToast";
 import { LANGS, setLang, t, useLang } from "./i18n";
@@ -99,6 +100,14 @@ export function App() {
     mutationFn: (pid: string) => api.exportProject(pid),
     onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
   });
+  const recolor = useMutation({
+    mutationFn: ({ id, color }: { id: string; color: string | null }) => api.setProjectColor(id, color),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+      void qc.invalidateQueries({ queryKey: ["my-tasks"] });
+    },
+    onError: (e: Error) => alert(e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message),
+  });
   const uiLang = useLang();
   const list = projects.data ?? [];
   const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
@@ -164,6 +173,10 @@ export function App() {
           </div>
           {/* Plusieurs interventions : le sélecteur sert de titre, pour ne pas l'écrire deux fois. */}
           <div className="title grow">
+            {project && (project.can_edit || project.color) && (
+              <ColorButton value={project.color} title={project.title} canEdit={project.can_edit}
+                onPick={(c) => recolor.mutate({ id: project.id, color: c })} />
+            )}
             {list.length > 1 ? (
               <select className="titlesel" aria-label={t("Intervention")} value={project?.id} title={project?.title}
                 onChange={(e) => {

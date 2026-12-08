@@ -48,3 +48,5 @@ L'historique dure le temps de la page. Si plusieurs personnes travaillent sur la
 **Palette de commandes.** Ctrl+K (Cmd+K sur Mac), ou le bouton « Ctrl K » du bandeau, ouvre une barre de recherche qui mène partout sans la souris : une tâche de la carte (elle est sélectionnée et la carte se centre dessus), un onglet, une autre intervention, l'export, le mode clair ou sombre, la langue, la déconnexion. On tape quelques lettres, sans se soucier des accents, les flèches choisissent, Entrée lance, Échap ferme. Une tâche se retrouve aussi par le texte de sa check-list.
 
 **Phase terminée.** Quand la dernière case d'une phase est cochée et qu'elle passe à 100 %, sa tuile se soulève, un reflet la traverse et un message « Bravo » s'affiche un instant en bas de la carte. Rien ne bouge pour qui a demandé moins d'animations dans son système ou si l'administrateur les a coupées dans le thème.
+
+**Couleurs.** Chaque tuile peut recevoir une couleur de repérage, choisie dans son panneau ; ses sous-tâches la reprennent en plus pâle. Voir [Couleurs](Couleurs).

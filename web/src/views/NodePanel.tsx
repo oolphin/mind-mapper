@@ -1,17 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   api, ApiError, CHECKLIST_TEMPLATES, CHECKS, type CheckConfig, type CheckKind, type ChecklistItem, type CheckResult,
   type Moscow, type NodeChanges, type PasteItem, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
 import { AcceptanceCard } from "../components/Acceptance";
+import { ColorButton } from "../components/ColorPicker";
 import { PasteList } from "../components/PasteList";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
 import { type MapActions, useMapActions } from "../mapActions";
 import { MOSCOW } from "../registers";
+import { tints, usedColors } from "../colors";
 import { teamColor } from "../teamsView";
 
 function descendants(id: string, all: PlanNode[]): number {
@@ -517,6 +519,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
         <input type="checkbox" checked={node.is_key_point} onChange={(e) => patch.mutate({ is_key_point: e.target.checked })} />
         {t("Point clé")}
       </label>
+      <NodeColor node={node} all={all} canEdit={canEdit} onPick={(color) => patch.mutate({ color })} />
       <label>{t("Priorité MoSCoW")}
         <select value={node.moscow ?? ""} disabled={!canEdit} onChange={(e) => patch.mutate({ moscow: (e.target.value || null) as Moscow | null })}
           title={t("Sert à la vue Diagramme « Priorités MoSCoW » : ce qui est indispensable, important, souhaitable ou repoussé.")}>
@@ -544,6 +547,21 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>
+  );
+}
+
+/** Couleur de repérage : la sienne, ou celle qu'elle reçoit de son parent. */
+function NodeColor({ node, all, canEdit, onPick }: { node: PlanNode; all: PlanNode[]; canEdit: boolean; onPick: (c: string | null) => void }) {
+  const tint = useMemo(() => tints(all).get(node.id) ?? null, [all, node.id]);
+  const used = useMemo(() => usedColors(all), [all]);
+  const from = tint && !tint.own ? all.find((n) => n.id === tint.from)?.title ?? null : null;
+  return (
+    <div className="colorrow">
+      <span>{t("Couleur")}</span>
+      <ColorButton value={node.color} inherited={tint?.color} inheritedFrom={from} used={used} title={node.title}
+        canEdit={canEdit} onPick={onPick} withLabel />
+      {from && !node.color && <span className="note small">{t("comme « {title} »", { title: from })}</span>}
+    </div>
   );
 }
 

@@ -12,6 +12,8 @@ import {
 import { useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
 import { AcceptanceBadge } from "../../components/Acceptance";
+import { tintProps } from "../../components/ColorPicker";
+import { tints } from "../../colors";
 
 const TASK = "application/x-mind-mapper-day";
 type Span = "mois" | "semaine";
@@ -38,6 +40,7 @@ export function CalendarView({ projectId, data, filter, selected, onSelect, canE
   void projectId;
 
   const shown = useMemo(() => data.filter((n) => matches(n, filter)), [data, filter]);
+  const tinted = useMemo(() => tints(data), [data]);
   const days = useMemo(() => (span === "mois" ? monthDays(anchor.getFullYear(), anchor.getMonth()) : weekDays(anchor)), [span, anchor]);
   const map = useMemo(() => byDay(shown), [shown]);
   const undated = useMemo(() => boardItems(shown).filter((n) => !calendarDate(n) && n.status !== "termine"), [shown]);
@@ -77,10 +80,11 @@ export function CalendarView({ projectId, data, filter, selected, onSelect, canE
   }
   const chip = (n: PlanNode) => {
     const at = calendarDate(n);
+    const tp = tintProps(tinted.get(n.id), "tinted-chip");
     const late = isLate(n);
     const mark = n.kind === "jalon" || n.is_key_point;
     return (
-      <button key={n.id} type="button" draggable={canEdit} className={`calchip s-${n.status}${late ? " late" : ""}${mark ? " mark" : ""}${selected === n.id ? " sel" : ""}${n.due_at ? "" : " startonly"}`}
+      <button key={n.id} type="button" draggable={canEdit} className={`calchip s-${n.status}${late ? " late" : ""}${mark ? " mark" : ""}${selected === n.id ? " sel" : ""}${n.due_at ? "" : " startonly"} ${tp.className}`} style={tp.style}
         onDragStart={(e) => { e.dataTransfer.setData(TASK, n.id); e.dataTransfer.effectAllowed = "move"; }}
         onClick={() => onSelect(n.id)}
         title={[n.title, at ? (n.due_at ? t("Échéance : {date}", { date: fmtDateTime(at, { dateStyle: "full", timeStyle: "short" }) })

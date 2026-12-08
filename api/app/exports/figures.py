@@ -155,6 +155,8 @@ def gantt_svg(ds: Dataset, frame: GanttFrame, rows: list[Row], width: int = 1040
             out.append(f'<rect x="0" y="{y}" width="{width}" height="{row_h}" fill="#f9fafb"/>')
         weight = "700" if not r.leaf else "400"
         indent = 4 + min(r.depth, 6) * 9
+        if r.color:
+            out.append(f'<rect x="0" y="{y + 2}" width="3" height="{row_h - 4}" fill="{safe_color(r.color)}"/>')
         out.append(
             f'<text x="{indent}" y="{y + 12}" font-size="8.5" font-weight="{weight}" fill="#1f2933">'
             f"{esc(r.wbs)}  {esc(clip(r.title, 46 - min(r.depth, 6) * 2))}</text>"
@@ -313,6 +315,9 @@ def map_svg(ds: Dataset, max_w: int = 1040, max_h: int = 600) -> str:
         r = by_id[nid]
         color = safe_color(ds.status_color(r.state))
         fill = mix(accent, "#ffffff", 0.82) if r.kind == "phase" else "#ffffff"
+        if r.color:
+            # Couleur de repérage : fond teinté, plus léger quand elle vient du parent.
+            fill = mix(safe_color(r.color), "#ffffff", 0.8 if r.own_color else 0.9)
         out.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{tw}" height="{th}" rx="9" fill="{fill}" '
             f'stroke="{color}" stroke-width="{2.2 if r.critical and r.leaf else 1.4}"/>'

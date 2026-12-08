@@ -30,6 +30,7 @@ function patchLabel(node: PlanNode, changes: NodeChanges): string {
   }
   if (keys.length === 1 && changes.is_key_point !== undefined) return t("point clé de {title}", { title: q(node.title) });
   if (keys.length === 1 && "moscow" in changes) return t("priorité de {title}", { title: q(node.title) });
+  if (keys.length === 1 && "color" in changes) return t("couleur de {title}", { title: q(node.title) });
   if (keys.length === 1 && changes.weight !== undefined) return t("poids de {title}", { title: q(node.title) });
   if (keys.length === 1 && "due_at" in changes) return t("échéance de {title}", { title: q(node.title) });
   if (keys.length === 1 && ("start_at" in changes || "duration_min" in changes)) return t("planning de {title}", { title: q(node.title) });
@@ -135,7 +136,7 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
 
     async patch(node: PlanNode, changes: NodeChanges): Promise<PlanNode> {
       const before: Record<string, unknown> = {};
-      for (const k of Object.keys(changes)) before[k] = (node as unknown as Record<string, unknown>)[k];
+      for (const k of Object.keys(changes)) before[k] = (node as unknown as Record<string, unknown>)[k] ?? null;
       const out = await api.patchNode(pid, node.id, { ...changes, version: node.version });
       const swap = async (from: Record<string, unknown>, to: Record<string, unknown>) => {
         const cur = await current(node.id, node.title);

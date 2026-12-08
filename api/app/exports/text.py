@@ -87,6 +87,7 @@ TEXT: dict[str, dict[str, str]] = {
         "c_critical": "Critique",
         "c_no_return": "Non-retour",
         "c_weight": "Poids",
+        "c_color": "Couleur",
         "c_description": "Description",
         "c_depth": "Niveau",
         # Synthèses
@@ -284,6 +285,7 @@ TEXT: dict[str, dict[str, str]] = {
         "c_critical": "Critical",
         "c_no_return": "No return",
         "c_weight": "Weight",
+        "c_color": "Colour",
         "c_description": "Description",
         "c_depth": "Level",
         "t_total": "Total",

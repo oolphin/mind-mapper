@@ -22,6 +22,8 @@ import { useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
 import { Grip, MoveButtons, type MoveFn, useTreeMove } from "./treeMove";
 import { AcceptanceBadge } from "../../components/Acceptance";
+import { TintDot, tintProps } from "../../components/ColorPicker";
+import { tints } from "../../colors";
 
 interface Settings { unit: "h" | "j"; hoursPerDay: number; weekends: boolean | "auto"; warn: number; onlyPeriod: boolean }
 const DEFAULTS: Settings = { unit: "h", hoursPerDay: 7, weekends: "auto", warn: 80, onlyPeriod: true };
@@ -65,6 +67,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
 
   const nodes = data.length ? data : NO_NODES;
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const tinted = useMemo(() => tints(nodes), [nodes]);
   const items: LoadItem[] = useMemo(() => (s?.items ?? []).map((i) => {
     const n = byId.get(i.id);
     const who = n?.assignees.map((a) => a.user_id) ?? [];
@@ -168,10 +171,11 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
               {visible.map((r) => {
                 const n = r.node, isParent = parents.has(n.id), closed = folded.includes(n.id);
                 const row = load.cells.get(n.id);
+                const tp = tintProps(tinted.get(n.id), "tinted-row");
                 return (
                   <Fragment key={n.id}>
-                  <tr {...reorder.rowProps(n.id)} onClick={() => onSelect(n.id)}
-                    className={`${isParent ? "parent" : ""}${selected === n.id ? " sel" : ""} s-${n.status} ${reorder.rowProps(n.id).className}`}>
+                  <tr {...reorder.rowProps(n.id)} onClick={() => onSelect(n.id)} style={tp.style}
+                    className={`${isParent ? "parent" : ""}${selected === n.id ? " sel" : ""} s-${n.status} ${reorder.rowProps(n.id).className} ${tp.className}`}>
                     <th scope="row" className="c-title">
                       <span className="tv-title" style={{ ["--lvl" as string]: r.depth }}>
                         {reorder.canMove && <Grip />}
@@ -181,6 +185,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
                             <span className={`chev${closed ? "" : " down"}`}><Icon name="caret" size={12} /></span>
                           </button>
                         ) : <span className="fold" aria-hidden="true" />}
+                        <TintDot tint={tinted.get(n.id)} />
                         <span className="tv-name">{n.title}</span>
                         <ChecklistChip node={n} display={checklists} />
                         <AcceptanceBadge acc={n.acceptance} compact />

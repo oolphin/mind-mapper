@@ -53,6 +53,7 @@ KIND = {
     "acceptance": ("text", 22),
     "no_return": ("text", 10),
     "weight": ("int", 8),
+    "color": ("color", 11),
     "description": ("wrap", 50),
     "leaf": ("int", 7),
 }
@@ -202,7 +203,19 @@ def _tasks(wb, ws, ds: Dataset, F: Formats) -> dict[str, Any]:
             base["bg_color"] = mix(accent, "#ffffff", 0.88)
         match kind:
             case "title":
+                if r.color:
+                    # Bande à gauche de la couleur de repérage, fond légèrement teinté si elle est propre
+                    # à la tâche (une couleur héritée du parent ne fait que la bande).
+                    c = safe_color(r.color)
+                    base |= {"left": 5, "left_color": c}
+                    if r.own_color:
+                        base["bg_color"] = mix(c, "#ffffff", 0.82)
                 return F(**base, indent=min(r.depth, 10))
+            case "color":
+                if r.color:
+                    c = safe_color(r.color)
+                    return F(**(base | {"bg_color": c, "font_color": on(c), "align": "center"}))
+                return F(**base)
             case "dt":
                 return F(**base, num_format="dd/mm/yyyy hh:mm", align="left")
             case "pct":
@@ -443,7 +456,8 @@ def _group_sheet(wb, ws, ds: Dataset, F: Formats, table: dict, groups, col: str,
         row = first + i
         key = "" if g.key in none_keys else g.key
         variants = _crit(table, col, key, mode)
-        ws.write_string(row, 0, g.label, txt)
+        label_fmt = F(border=1, border_color=GRID, left=5, left_color=safe_color(g.color)) if g.color else txt
+        ws.write_string(row, 0, g.label, label_fmt)
         ws.write_formula(row, 1, "=" + _countifs(variants, leaf), num, g.tasks)
         for j, s in enumerate(STATUSES):
             ws.write_formula(

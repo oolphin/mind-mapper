@@ -25,6 +25,8 @@ import { Faces, PRIORITY_LABEL, useStored } from "./shared";
 import { Grip, MoveButtons, useTreeMove } from "./treeMove";
 import { useExportScope } from "../../components/ExportMenu";
 import { exportColumns, TREE_TO_EXPORT } from "../../exportScope";
+import { ColorButton, tintProps } from "../../components/ColorPicker";
+import { tints, usedColors } from "../../colors";
 import { AcceptanceBadge } from "../../components/Acceptance";
 
 type Col = "id" | "prio" | "pct" | "est" | "passe" | "debut" | "echeance" | "personnes" | "statut";
@@ -43,9 +45,9 @@ const DEFAULT_COLS: Col[] = ["id", "prio", "pct", "est", "passe", "echeance", "p
 const isCols = (v: unknown): v is Col[] => Array.isArray(v) && v.every((x) => COLS.some((c) => c.id === x));
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
-type Tint = "phase" | "priorite" | "statut" | "aucune";
+type Tint = "choisie" | "phase" | "priorite" | "statut" | "aucune";
 const TINTS: { id: Tint; label: string }[] = [
-  { id: "phase", label: "Par phase" }, { id: "priorite", label: "Par priorité" }, { id: "statut", label: "Par statut" }, { id: "aucune", label: "Sans couleur" },
+  { id: "choisie", label: "Couleurs choisies" }, { id: "phase", label: "Par phase" }, { id: "priorite", label: "Par priorité" }, { id: "statut", label: "Par statut" }, { id: "aucune", label: "Sans couleur" },
 ];
 const isTint = (v: unknown): v is Tint => TINTS.some((x) => x.id === v);
 const isSort = (v: unknown): v is { key: TreeSortKey; desc: boolean } =>
@@ -75,7 +77,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
   canEdit: boolean; canStatus: boolean; actions: TreeActions;
 }) {
   const [cols, setCols] = useStored<Col[]>("mm.arbre.colonnes", DEFAULT_COLS, isCols);
-  const [tint, setTint] = useStored<Tint>("mm.arbre.couleurs", "phase", isTint);
+  const [tint, setTint] = useStored<Tint>("mm.arbre.couleurs", "choisie", isTint);
   const [filter, setFilter] = useStored<TreeFilter>(`mm.arbre.filtre.${projectId}`, NO_TREE_FILTER, isTreeFilter);
   const [folded, setFolded] = useStored<string[]>(`mm.arbre.replies.${projectId}`, [], isIds);
   const [sort, setSort] = useStored<{ key: TreeSortKey; desc: boolean }>("mm.arbre.tri", { key: "", desc: false }, isSort);
@@ -86,6 +88,8 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
   const base = useMemo(() => treeOrder(data), [data]);
   const ids = useMemo(() => shortIds(base), [base]);
   const branch = useMemo(() => branchIndex(base), [base]);
+  const tinted = useMemo(() => tints(data), [data]);
+  const used = useMemo(() => usedColors(data), [data]);
   const est = useMemo(() => branchMinutes(data, (n) => n.duration_min ?? (n.kind === "jalon" ? 0 : null)), [data]);
   const spent = useMemo(() => elapsedMinutes(data, new Map((actuals.data ?? []).map((a) => [a.node_id, a]))), [data, actuals.data]);
 
@@ -235,10 +239,11 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                 br >= 0 ? `br-${br % 8}` : "br-c", n.moscow ? `p-${n.moscow}` : "",
               ].filter(Boolean).join(" ");
               const late = isLate(n);
+              const own = tinted.get(n.id) ?? null, tp = tintProps(own, "tinted-row");
               return (
                 <Fragment key={n.id}>
-                <tr onClick={() => onSelect(n.id)} aria-selected={selected === n.id} {...move.rowProps(n.id)}
-                  className={`${cls}${move.rowProps(n.id).className ? ` ${move.rowProps(n.id).className}` : ""}`}>
+                <tr onClick={() => onSelect(n.id)} aria-selected={selected === n.id} {...move.rowProps(n.id)} style={tp.style}
+                  className={`${cls}${move.rowProps(n.id).className ? ` ${move.rowProps(n.id).className}` : ""}${tp.className ? ` ${tp.className}` : ""}`}>
                   <td className="c-check">
                     <input type="checkbox" checked={n.status === "termine"} disabled={!canStatus}
                       aria-label={n.status === "termine" ? t("Rouvrir « {title} »", { title: n.title }) : t("Terminer « {title} »", { title: n.title })}
@@ -255,6 +260,10 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                           <span className={`chev${closed ? "" : " down"}`}><Icon name="caret" size={12} /></span>
                         </button>
                       ) : <span className="fold" aria-hidden="true" />}
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <ColorButton value={n.color} inherited={own?.color} used={used} title={n.title} canEdit={canEdit}
+                          onPick={(color) => actions.onPatch(n.id, { color })} />
+                      </span>
                       {n.kind === "phase" && <span className="kindmark folder" title={t("Phase")} aria-hidden="true"><Icon name="folder" size={14} /></span>}
                       {n.kind === "jalon" && <span className="kindmark" title={t("Jalon")} aria-hidden="true">◆</span>}
                       <button type="button" className="tv-name" onClick={(e) => { e.stopPropagation(); onSelect(n.id); }}

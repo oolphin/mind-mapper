@@ -6,6 +6,8 @@ import { fmtDateTime, locale, t, useLang } from "../i18n";
 import { computeProgress } from "../progress";
 import { Icon } from "../components/Icon";
 import { ExportMenu } from "../components/ExportMenu";
+import { TintDot } from "../components/ColorPicker";
+import { tints } from "../colors";
 import { useMapActions } from "../mapActions";
 import { Grip, MoveButtons, type TreeMove, useTreeMove } from "./work/treeMove";
 import { NodePanel } from "./NodePanel";
@@ -169,6 +171,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
+  const tinted = useMemo(() => tints(nodes), [nodes]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -252,9 +255,10 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
         {rows.map((r) => {
           const isParent = parents.has(r.id), closed = folded.has(r.id), p = pct.get(r.id), node = nodes.find((n) => n.id === r.id);
           const drag = move.rowProps(r.id);
+          const tint = tinted.get(r.id);
           return (
-            <div key={r.id} {...drag} className={`glrow grow-${isParent ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""} ${drag.className}`}
-              style={{ height: ROW, paddingLeft: 2 + r.level * 14 }}>
+            <div key={r.id} {...drag} className={`glrow grow-${isParent ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""} ${drag.className}${tint ? (tint.own ? " tinted-gl" : " tinted-gl inh") : ""}`}
+              style={tint ? { height: ROW, paddingLeft: 2 + r.level * 14, ["--c" as string]: tint.color } : { height: ROW, paddingLeft: 2 + r.level * 14 }}>
               {move.canMove && <Grip />}
               {isParent ? (
                 <button type="button" className="fold" aria-expanded={!closed} onClick={() => onFold(r.id)}
@@ -264,6 +268,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
               ) : <span className="fold" aria-hidden="true" />}
               <button type="button" className="glname" onClick={() => onSelect(r.id)} title={`${r.title} · ${STATUS_LABEL[r.status]}`}>
                 <i className={`dot s-${r.status}`} aria-hidden />
+                <TintDot tint={tint} />
                 <span>{r.title}</span>
                 {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
               </button>
@@ -317,6 +322,11 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
                   <path d={`M${x1},${cy + 7} V${cy - 5} H${x1 + w} V${cy + 7} L${x1 + w - 5},${cy + 1} H${x1 + 5} z`} />
                 ) : (
                   <rect x={x1} y={cy - 9} width={w} height={18} rx={4} />
+                )}
+                {tinted.get(r.id) && !milestone && (
+                  // Liseré de la couleur de repérage sous la barre (l'état garde la couleur de la barre).
+                  <rect className="gtint" x={x1} y={cy + (sum ? 8 : 10)} width={w} height={3} rx={1.5} fill={tinted.get(r.id)!.color}
+                    opacity={tinted.get(r.id)!.own ? 1 : 0.5} />
                 )}
                 {!milestone && !sum && w > 52 && (
                   <text className="gdur" x={x1 + 6} y={cy + 4}>{fmtDuration(r.duration_min)}</text>

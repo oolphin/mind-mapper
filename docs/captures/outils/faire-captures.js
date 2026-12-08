@@ -160,6 +160,12 @@ async function zoomOn(p, t, steps) {
     await p.screenshot({ path: OUT + 'mes-taches.png' });
     await p.click('nav.tabs >> text=Accueil'); await p.waitForTimeout(1500);
     await p.screenshot({ path: OUT + 'accueil.png' });
+    // Équipes : l'équipe de Camille, puis la fiche d'un membre ouverte depuis l'accueil
+    await p.click('nav.tabs >> text=Équipes'); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'equipes.png' });
+    await p.click('nav.tabs >> text=Accueil'); await p.waitForTimeout(1200);
+    await p.locator('.w-personnes .rowtitle').first().click(); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'fiche-membre.png' });
     await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1200);
 
     // 3 quinquies. Annuler et corbeille de la carte, sur l'intervention wifi

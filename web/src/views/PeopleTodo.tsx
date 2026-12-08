@@ -32,13 +32,13 @@ export function PeopleTodo({ work, nameOf, focus, onFocus, onPick, onClose }: {
       </div>
       <label className="inline note">
         <input type="checkbox" checked={hideIdle} onChange={(e) => setHideIdle(e.target.checked)} />
-        {t("Masquer les personnes qui ont tout fini")}
+        {t("Masquer les intervenants qui ont tout fini")}
       </label>
       {rows.length === 0 && <p className="note">{t("Personne n'a de tâche ouverte. Affectez des personnes aux tâches pour les retrouver ici.")}</p>}
       <ul className="people">
         {rows.map((w) => {
           const key = w.id ?? NOBODY;
-          const name = w.id ? nameOf(w.id) : t("Sans personne");
+          const name = w.id ? nameOf(w.id) : t("Sans intervenant");
           const expanded = open.has(key);
           const filtered = focus === key;
           return (

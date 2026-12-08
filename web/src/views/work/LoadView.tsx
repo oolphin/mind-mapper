@@ -76,7 +76,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
   if (sched.error || !s || !range || !load) return <div className="card workview"><p className="err">{sched.error?.message}</p></div>;
 
   const cols = [...people, ...(load.people.some((p) => p.id === NOBODY_KEY) ? [NOBODY_KEY] : [])];
-  const who = (id: string) => (id === NOBODY_KEY ? t("Sans personne") : nameOf(id));
+  const who = (id: string) => (id === NOBODY_KEY ? t("Sans intervenant") : nameOf(id));
   const perById = new Map(load.people.map((p) => [p.id, p]));
   const fmt = (m: number) => (opts.unit === "h" ? fmtDuration(Math.round(m)) : fmtNumber(m / (opts.hoursPerDay * 60), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -227,7 +227,7 @@ function Histogram({ people, warn }: { people: { id: string; name: string; pct: 
   const step = plotW / people.length;
   const grid = Array.from({ length: Math.floor(top / 20) + 1 }, (_, i) => i * 20);
   return (
-    <aside className="ld-hist" aria-label={t("Charge par personne")}>
+    <aside className="ld-hist" aria-label={t("Charge par intervenant")}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={people.map((p) => `${p.name} ${p.pct ?? "—"} %`).join(", ")}>
         <rect className="z-ok" x={L} width={plotW} y={y(warn)} height={y(0) - y(warn)} />
         <rect className="z-haut" x={L} width={plotW} y={y(100)} height={y(warn) - y(100)} />

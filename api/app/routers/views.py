@@ -15,10 +15,24 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from .. import audit, teams
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
-from ..models import Assignment, NodeAssignee, NodeKind, NodeLive, NodeStatus, PlanNode, Project, ProjectMember, User
+from ..models import (
+    Assignment,
+    NodeAssignee,
+    NodeKind,
+    NodeLive,
+    NodeStatus,
+    PlanNode,
+    Project,
+    ProjectMember,
+    ProjectTeam,
+    Team,
+    TeamMember,
+    TeamRole,
+    User,
+)
 from ..security import Action, is_allowed
 
 router = APIRouter(tags=["vues"])
@@ -70,8 +84,7 @@ class BoardSettings(BaseModel):
 async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Tâches où l'utilisateur est affecté (seul ou avec d'autres), interventions actives seulement."""
     bypass = admin_bypass(user)
-    q_roles = select(ProjectMember.project_id, ProjectMember.role).where(ProjectMember.user_id == user.id)
-    roles = dict((await db.execute(q_roles)).all())
+    roles = await teams.project_roles(db, user.id)
     mine = select(NodeAssignee.node_id).where(NodeAssignee.user_id == user.id)
     team_free = select(Assignment.node_id).where(Assignment.user_id == user.id)
     q = (
@@ -133,6 +146,12 @@ class PersonStats(BaseModel):
     overdue: int
     completed: int
     upcoming: int
+    # False : intervenant sans connexion
+    has_login: bool = True
+    # Je suis manager d'une de ses équipes
+    managed: bool = False
+    # Équipes que nous avons en commun
+    teams: list[str] = []
 
 
 class HomeStats(BaseModel):
@@ -148,11 +167,12 @@ async def home_stats(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Chiffres de l'accueil : pour chaque personne qui travaille avec moi (membre d'une de mes
-    interventions actives), ses tâches en retard, terminées sur la période et à venir d'ici sa fin.
+    """Chiffres de l'accueil : pour chaque membre de mes équipes et chaque personne qui travaille
+    avec moi (membre d'une de mes interventions actives, ou intervenant affecté à leurs tâches),
+    ses tâches en retard, terminées sur la période et à venir d'ici sa fin.
 
     La période vient du navigateur, pour que « cette semaine » suive le fuseau de l'utilisateur.
-    Seules les interventions dont je suis membre comptent, même pour un administrateur : l'accueil
+    Seules les interventions où j'ai un rôle comptent, même pour un administrateur : l'accueil
     parle de mon équipe, pas de toute l'installation.
     """
     if start.tzinfo is None or end.tzinfo is None:
@@ -160,27 +180,48 @@ async def home_stats(
     if not start < end or end - start > timedelta(days=62):
         raise HTTPException(422, "période de 62 jours au plus")
     now = datetime.now(UTC)
-    q_mine = (
-        select(ProjectMember.project_id)
-        .join(Project, Project.id == ProjectMember.project_id)
-        .where(ProjectMember.user_id == user.id, Project.deleted_at.is_(None))
-    )
-    pids = [p for (p,) in (await db.execute(q_mine)).all()]
-    if not pids:
-        return HomeStats(completed_by_me=0, people=[])
-    q_members = select(ProjectMember.user_id).where(ProjectMember.project_id.in_(pids))
-    q = (
-        select(NodeAssignee.user_id, PlanNode.status, PlanNode.due_at, NodeLive.finished_at)
-        .join(PlanNode, PlanNode.id == NodeAssignee.node_id)
-        .outerjoin(NodeLive, NodeLive.node_id == PlanNode.id)
-        .where(PlanNode.project_id.in_(pids), PlanNode.kind != NodeKind.phase)
-    )
-    work = (await db.execute(q)).all()
-    # Membres de mes interventions, et intervenants sans compte affectés à leurs tâches.
-    uids = {u for (u,) in (await db.execute(q_members)).all()} | {row[0] for row in work}
-    q_names = select(User.id, User.display_name).where(User.id.in_(uids), User.deleted_at.is_(None))
-    names = dict((await db.execute(q_names)).all())
-    stats = {uid: {"overdue": 0, "completed": 0, "upcoming": 0} for uid in names}
+    roles = await teams.project_roles(db, user.id)
+    q_alive = select(Project.id).where(Project.id.in_(list(roles)), Project.deleted_at.is_(None))
+    pids = list((await db.execute(q_alive)).scalars().all()) if roles else []
+
+    # Mes équipes et leurs membres : ils apparaissent même sans intervention en commun.
+    my_teams = await teams.team_ids(db, user.id)
+    mates: dict[uuid.UUID, dict] = {}
+    if my_teams:
+        q_mates = (
+            select(TeamMember.user_id, TeamMember.team_id, Team.name)
+            .join(Team, Team.id == TeamMember.team_id)
+            .where(TeamMember.team_id.in_(list(my_teams)))
+        )
+        for uid, tid, name in (await db.execute(q_mates)).all():
+            m = mates.setdefault(uid, {"teams": [], "managed": False})
+            m["teams"].append(name)
+            if my_teams.get(tid) == TeamRole.manager:
+                m["managed"] = True
+
+    uids: set[uuid.UUID] = set(mates)
+    work: list = []
+    if pids:
+        q_members = select(ProjectMember.user_id).where(ProjectMember.project_id.in_(pids))
+        q_team_members = (
+            select(TeamMember.user_id)
+            .join(ProjectTeam, ProjectTeam.team_id == TeamMember.team_id)
+            .where(ProjectTeam.project_id.in_(pids))
+        )
+        q = (
+            select(NodeAssignee.user_id, PlanNode.status, PlanNode.due_at, NodeLive.finished_at)
+            .join(PlanNode, PlanNode.id == NodeAssignee.node_id)
+            .outerjoin(NodeLive, NodeLive.node_id == PlanNode.id)
+            .where(PlanNode.project_id.in_(pids), PlanNode.kind != NodeKind.phase)
+        )
+        work = list((await db.execute(q)).all())
+        uids |= {u for (u,) in (await db.execute(q_members)).all()}
+        uids |= {u for (u,) in (await db.execute(q_team_members)).all()}
+        uids |= {row[0] for row in work}
+    uids.add(user.id)
+    q_names = select(User.id, User.display_name, User.has_login).where(User.id.in_(uids), User.deleted_at.is_(None))
+    found = {uid: (name, login) for uid, name, login in (await db.execute(q_names)).all()}
+    stats = {uid: {"overdue": 0, "completed": 0, "upcoming": 0} for uid in found}
     for uid, status, due, finished in work:
         if uid not in stats:
             continue
@@ -192,7 +233,18 @@ async def home_stats(
             stats[uid]["overdue"] += 1
         elif due is not None and due < end:
             stats[uid]["upcoming"] += 1
-    people = [PersonStats(user_id=uid, display_name=names[uid], **c) for uid, c in stats.items() if uid != user.id]
+    people = [
+        PersonStats(
+            user_id=uid,
+            display_name=found[uid][0],
+            has_login=found[uid][1],
+            managed=mates.get(uid, {}).get("managed", False),
+            teams=sorted(mates.get(uid, {}).get("teams", [])),
+            **c,
+        )
+        for uid, c in stats.items()
+        if uid != user.id
+    ]
     # Les plus occupés d'abord : ce sont ceux dont on veut des nouvelles.
     people.sort(key=lambda p: (-(p.overdue * 3 + p.upcoming + p.completed), p.display_name.lower()))
     return HomeStats(completed_by_me=stats.get(user.id, {}).get("completed", 0), people=people)

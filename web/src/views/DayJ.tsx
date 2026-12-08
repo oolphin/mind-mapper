@@ -306,7 +306,7 @@ export function DayJ({ projectId, onClose }: { projectId: string; onClose: () =>
               ))}
               {b.unassigned.length > 0 && (
                 <article className="dj-person">
-                  <header><strong className="grow">{t("Sans personne affectée")}</strong></header>
+                  <header><strong className="grow">{t("Sans intervenant affecté")}</strong></header>
                   {b.unassigned.map((task) => <TaskLine key={task.id} task={task} now={now} can={b.can_act} act={onAct} />)}
                 </article>
               )}

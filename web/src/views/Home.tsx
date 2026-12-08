@@ -2,11 +2,11 @@
 //
 // En haut, la date et une salutation, avec ce qui a été bouclé sur la semaine (ou le mois).
 // En dessous, des widgets que chacun choisit, range et élargit : mes tâches, mes interventions,
-// les personnes avec qui je travaille, les prochaines fenêtres d'intervention, un bloc-notes.
+// mon équipe (membres de mes équipes et de mes interventions, avec leur fiche), les prochaines fenêtres d'intervention, un bloc-notes.
 // La disposition reste dans le navigateur, propre à chaque compte.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
-import { api, ApiError, KIND_LABEL, type Me, type MyTask, type PlanNode, type Project } from "../api";
+import { api, ApiError, type HomePerson, KIND_LABEL, type Me, type MyTask, type PlanNode, type Project } from "../api";
 import { focusNode } from "../components/CommandPalette";
 import { Icon, type IconName } from "../components/Icon";
 import { initials } from "../components/ModeSwitch";
@@ -22,7 +22,7 @@ import { useStored } from "./work/shared";
 const WIDGET_INFO: Record<WidgetId, { label: string; tip: string; icon: IconName }> = {
   taches: { label: "Mes tâches", tip: "Ce qui vous est confié : à venir, en retard, terminé", icon: "mytasks" },
   interventions: { label: "Interventions", tip: "Vos interventions, les dernières ouvertes en premier", icon: "list" },
-  personnes: { label: "Personnes", tip: "Qui a du retard, qui avance, qui a des échéances, chez ceux avec qui vous travaillez", icon: "people" },
+  personnes: { label: "Mon équipe", tip: "Vos équipes et ceux avec qui vous travaillez : qui a du retard, qui avance, qui a des échéances. Un clic ouvre la fiche.", icon: "people" },
   echeances: { label: "Prochaines fenêtres", tip: "Les interventions à venir, par date de début de fenêtre", icon: "calendar" },
   notes: { label: "Bloc-notes", tip: "Des notes pour vous seul, gardées par ce navigateur", icon: "note" },
 };
@@ -42,8 +42,8 @@ export function rememberProject(id: string) {
   } catch { /* stockage refusé : pas de récentes */ }
 }
 
-export function Home({ me, projects, onOpen, onNew }: {
-  me: Me; projects: Project[]; onOpen: (projectId: string) => void; onNew: () => void;
+export function Home({ me, projects, onOpen, onNew, onPerson }: {
+  me: Me; projects: Project[]; onOpen: (projectId: string) => void; onNew: () => void; onPerson: (userId: string) => void;
 }) {
   const [slots, setSlots] = useStored<WidgetSlot[]>(`mm.accueil.${me.id}`, DEFAULT_WIDGETS, isWidgetSlots);
   const [period, setPeriod] = useStored<HomePeriod>("mm.accueil.periode", "semaine", isPeriod);
@@ -64,7 +64,7 @@ export function Home({ me, projects, onOpen, onNew }: {
   const body: Record<WidgetId, ReactNode> = {
     taches: <TasksWidget me={me} projects={projects} onOpen={onOpen} />,
     interventions: <ProjectsWidget projects={projects} onOpen={onOpen} onNew={onNew} />,
-    personnes: <PeopleWidget period={period} onPeriod={setPeriod} people={people} loading={stats.isPending} error={stats.error?.message} />,
+    personnes: <PeopleWidget period={period} onPeriod={setPeriod} people={people} loading={stats.isPending} error={stats.error?.message} onPerson={onPerson} />,
     echeances: <WindowsWidget projects={projects} onOpen={onOpen} />,
     notes: <NotesWidget userId={me.id} />,
   };
@@ -82,7 +82,7 @@ export function Home({ me, projects, onOpen, onNew }: {
             <option value="mois">{t("Mon mois")}</option>
           </select>
           <span className="hstat"><Icon name="check" size={14} />{t("{n} tâche(s) terminée(s)", { n: stats.data?.completed_by_me ?? 0 })}</span>
-          <span className="hstat"><Icon name="people" size={14} />{t("{n} collaborateur(s)", { n: people.length })}</span>
+          <span className="hstat"><Icon name="people" size={14} />{t("{n} membre(s) d'équipe", { n: people.length })}</span>
           <button type="button" className="btn ghost small" onClick={toggleAdd} aria-haspopup="dialog" aria-expanded={!!addAt}>
             <Icon name="widgets" /><span>{t("Widgets")}</span>
           </button>
@@ -306,9 +306,9 @@ function ProjectsWidget({ projects, onOpen, onNew }: { projects: Project[]; onOp
   );
 }
 
-function PeopleWidget({ period, onPeriod, people, loading, error }: {
-  period: HomePeriod; onPeriod: (p: HomePeriod) => void; people: { user_id: string; display_name: string; overdue: number; completed: number; upcoming: number }[];
-  loading: boolean; error?: string;
+function PeopleWidget({ period, onPeriod, people, loading, error, onPerson }: {
+  period: HomePeriod; onPeriod: (p: HomePeriod) => void; people: HomePerson[];
+  loading: boolean; error?: string; onPerson: (userId: string) => void;
 }) {
   const [more, setMore] = useState(false);
   const shown = more ? people : people.slice(0, 6);
@@ -317,12 +317,16 @@ function PeopleWidget({ period, onPeriod, people, loading, error }: {
       <Tabs label={t("Période")} value={period} onChange={onPeriod} items={[["semaine", t("Cette semaine")], ["mois", t("Ce mois-ci")]]} />
       {loading && <p className="note">{t("Chargement…")}</p>}
       {error && <p className="err small">{error}</p>}
-      {!loading && people.length === 0 && <p className="wempty">{t("Personne d'autre dans vos interventions pour l'instant.")}</p>}
+      {!loading && people.length === 0 && <p className="wempty">{t("Pas encore d'équipe ni de collègue sur vos interventions. L'onglet Équipes permet d'en créer une.")}</p>}
       <ul className="wlist people">
         {shown.map((p) => (
           <li key={p.user_id}>
-            <span className="avatar" aria-hidden="true">{initials(p.display_name)}</span>
-            <span className="pname">{p.display_name}</span>
+            <span className={`avatar${p.has_login === false ? " ext" : ""}`} aria-hidden="true">{initials(p.display_name)}</span>
+            <button type="button" className="rowtitle pname" onClick={() => onPerson(p.user_id)}
+              title={p.has_login === false ? t("Ouvrir la fiche de {name} (intervenant sans connexion)", { name: p.display_name }) : t("Ouvrir la fiche de {name}", { name: p.display_name })}>
+              <span className="pnm">{p.display_name}</span>
+              {p.managed && <span className="tag mgr" title={t("Vous êtes manager d'une de ses équipes")}>{t("Mon équipe")}</span>}
+            </button>
             <span className={`pcount${p.overdue ? " late" : ""}`}>{t("{n} en retard", { n: p.overdue })}</span>
             <span className="pcount">{t("{n} terminée(s)", { n: p.completed })}</span>
             <span className="pcount">{t("{n} à venir", { n: p.upcoming })}</span>

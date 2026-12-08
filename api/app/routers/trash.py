@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, trash
+from .. import audit, teams, trash
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
-from ..models import NodeTrash, Project, ProjectMember, ProjectRole, User
+from ..models import NodeTrash, Project, ProjectRole, User
 from ..schemas import RestoreResult, TrashedNode, TrashedProject
 from ..security import Action
 
@@ -27,12 +27,7 @@ async def _can_restore(db: AsyncSession, project_id: uuid.UUID, user: User) -> b
     """L'administrateur, ou un chef de projet de l'intervention."""
     if user.is_admin:
         return True
-    role = (
-        await db.execute(
-            select(ProjectMember.role).where(ProjectMember.project_id == project_id, ProjectMember.user_id == user.id)
-        )
-    ).scalar_one_or_none()
-    return role == ProjectRole.chef_projet
+    return await teams.role_on(db, project_id, user.id) == ProjectRole.chef_projet
 
 
 async def _trashed(db: AsyncSession, project_id: uuid.UUID, user: User) -> Project:
@@ -52,9 +47,8 @@ async def list_trashed_projects(user: User = Depends(current_user), db: AsyncSes
     days = await trash.retention_days(db)
     q = select(Project).where(Project.deleted_at.is_not(None)).order_by(Project.deleted_at.desc())
     if not (user.is_admin or admin_bypass(user)):
-        q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(
-            ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.chef_projet
-        )
+        roles = await teams.project_roles(db, user.id)
+        q = q.where(Project.id.in_([p for p, r in roles.items() if r == ProjectRole.chef_projet]))
     projects = (await db.execute(q)).scalars().all()
     names = await _names(db, {p.deleted_by for p in projects})
     return [

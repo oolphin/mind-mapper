@@ -105,7 +105,7 @@ function factRow(f: Fact): [string, string] {
     case "no_return": return [t("Point de non-retour"), t("pas de retour arrière une fois commencée")];
     case "rollback": return [t("Retour arrière"), [f.text, f.min ? fmtDuration(f.min) : ""].filter(Boolean).join(" · ")];
     case "weight": return [t("Poids"), f.weight === 0 ? t("0 (ne compte pas dans le parent)") : String(f.weight)];
-    case "nobody": return [t("Personnes"), t("personne n'est affecté")];
+    case "nobody": return [t("Intervenants"), t("personne n'est affecté")];
   }
 }
 
@@ -877,12 +877,12 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
           </button>
           <span className="popwrap">
             <button className={`btn ghost small tb${pop === "people" ? " on" : ""}`} aria-expanded={pop === "people"} aria-haspopup="dialog"
-              aria-label={t("Affecter des personnes")} title={t("Personnes à glisser sur une tâche pour les affecter")}
+              aria-label={t("Affecter des personnes")} title={t("Intervenants à glisser sur une tâche pour les affecter")}
               onClick={() => setPop((v) => (v === "people" ? null : "people"))}>
               <Icon name="assign" /><span className="lbl">{t("Affecter")}</span>
             </button>
             {pop === "people" && (
-              <div className="pop card" role="dialog" aria-label={t("Personnes à glisser sur une tâche")}>
+              <div className="pop card" role="dialog" aria-label={t("Intervenants à glisser sur une tâche")}>
                 <p className="note small">{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</p>
                 <div className="pills">
                   {people.map((p) => (
@@ -898,13 +898,13 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         </>
       )}
       {data.length > 0 && (
-        <select className="focussel" aria-label={t("Mettre en avant")} title={t("Mettre en avant les tâches d'une personne")}
+        <select className="focussel" aria-label={t("Mettre en avant")} title={t("Mettre en avant les tâches d'un intervenant")}
           value={focus ?? ""} onChange={(e) => setFocus(e.target.value || null)}>
           <option value="">{t("Toutes les tâches")}</option>
           {work.filter((w) => w.id).map((w) => (
             <option key={w.id} value={w.id!}>{t("{name} ({pct} %)", { name: nameOf(w.id!), pct: w.pct })}</option>
           ))}
-          {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans personne")}</option>}
+          {work.some((w) => !w.id) && <option value={NOBODY}>{t("Tâches sans intervenant")}</option>}
         </select>
       )}
       </>}

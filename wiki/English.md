@@ -32,6 +32,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Check-lists](Check-lists) | pasted lists, ticking on the map, automatic checks |
 | [Chronologie et retour arrière](Chronologie-et-retour-arrière) | Gantt, critical path, point of no return |
 | [Les vues](Les-vues) | tree, list, board, calendar, workload, home page, my tasks, reordering |
+| [Équipes](Équipes) | teams, managers, field workers, shared tasks, member profile |
 | [Diagrammes](Diagrammes) | the 38 diagram types and governance registers |
 | [Plan d'adressage](Plan-d'adressage) | addressing plan and checks |
 | [Jour J](Jour-J) | D-Day screen |

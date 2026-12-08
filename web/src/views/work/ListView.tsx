@@ -24,7 +24,7 @@ import { Grip, MoveButtons, type MoveFn, type TreeMove, useTreeMove } from "./tr
 /** Colonnes qu'on peut afficher en plus du nom, dans l'ordre du tableau. */
 type Col = "personnes" | "echeance" | "priorite" | "statut" | "debut" | "avancement" | "checklist";
 const COLS: { id: Col; label: string }[] = [
-  { id: "personnes", label: "Personnes" },
+  { id: "personnes", label: "Intervenants" },
   { id: "echeance", label: "Échéance" },
   { id: "priorite", label: "Priorité" },
   { id: "statut", label: "Statut" },
@@ -36,7 +36,7 @@ const DEFAULT_COLS: Col[] = ["personnes", "echeance", "priorite"];
 const isCols = (v: unknown): v is Col[] => Array.isArray(v) && v.every((x) => COLS.some((c) => c.id === x));
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
-const GROUP_LABEL: Record<ListGroup, string> = { phase: "Phase", personne: "Personne", statut: "Statut", priorite: "Priorité", echeance: "Échéance" };
+const GROUP_LABEL: Record<ListGroup, string> = { phase: "Phase", personne: "Intervenant", statut: "Statut", priorite: "Priorité", echeance: "Échéance" };
 const SORT_LABEL: Record<ListSort, string> = { carte: "Ordre de la carte", echeance: "Échéance", priorite: "Priorité", nom: "Nom", statut: "Statut" };
 const BUCKET_LABEL: Record<Bucket, string> = {
   retard: "En retard", aujourdhui: "Aujourd'hui", semaine: "Cette semaine", plus_tard: "Plus tard", sans_date: "Sans date", termine: "Terminées",
@@ -89,7 +89,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
   const secLabel = (key: string, node: PlanNode | null): string => {
     if (node) return node.title;
     if (key === LOOSE_KEY) return t("Hors phase");
-    if (group === "personne") return key === NOBODY_KEY ? t("Sans personne") : nameOf(key);
+    if (group === "personne") return key === NOBODY_KEY ? t("Sans intervenant") : nameOf(key);
     if (group === "statut") return STATUS_LABEL[key as Status] ?? key;
     if (group === "priorite") return key === "none" ? t("Sans priorité") : t(PRIORITY_LABEL[key as Moscow]);
     if (group === "echeance") return t(BUCKET_LABEL[key as Bucket]);
@@ -411,13 +411,13 @@ function PeopleCell({ node, who, people, canEdit, onAssign }: {
   return (
     <>
       <button type="button" className="cellbtn" onClick={toggle} aria-haspopup="dialog" aria-expanded={!!at}
-        aria-label={who.length ? t("Personnes de « {title} » : {names}", { title: node.title, names: who.map((w) => w.name).join(", ") })
-          : t("Affecter une personne à « {title} »", { title: node.title })}>
+        aria-label={who.length ? t("Intervenants de « {title} » : {names}", { title: node.title, names: who.map((w) => w.name).join(", ") })
+          : t("Affecter un intervenant à « {title} »", { title: node.title })}>
         {content}
       </button>
       {at && (
-        <Popover anchor={at} onClose={close} label={t("Personnes de « {title} »", { title: node.title })} className="peoplepop">
-          <input type="search" autoFocus value={q} placeholder={t("Chercher une personne")} aria-label={t("Chercher une personne")}
+        <Popover anchor={at} onClose={close} label={t("Intervenants de « {title} »", { title: node.title })} className="peoplepop">
+          <input type="search" autoFocus value={q} placeholder={t("Chercher un intervenant")} aria-label={t("Chercher un intervenant")}
             onChange={(e) => setQ(e.target.value)} />
           <div className="menu scroll">
             {list.map((p) => {

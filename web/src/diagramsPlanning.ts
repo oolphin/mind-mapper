@@ -232,7 +232,7 @@ function ganttPeople(input: DiagramInput): Scene {
   const lanesOf = (p: string) => Math.max(1, ...packed.get(p)!.map((x) => x.lane + 1));
   const { ys, bottom } = rows(s, people.map((p) => {
     const total = byPerson.get(p)!.reduce((a, l) => a + plan.get(l.id)!.dur, 0);
-    const name = p === NOBODY ? input.t("Sans personne") : input.nameOf(p);
+    const name = p === NOBODY ? input.t("Sans intervenant") : input.nameOf(p);
     return { id: p, label: `${name} · ${fmtMin(total, input.t("j"))}`, h: lanesOf(p) * LANE + 10, title: lanesOf(p) > 1 ? input.t("{name} : jusqu'à {n} tâches en même temps", { name, n: lanesOf(p) }) : name };
   }), top, GW, LABEL);
   const f = timeAxis(s, input, r[0], r[1], 20 + LABEL + 10, GW - 20, top - 16, bottom);
@@ -583,7 +583,7 @@ function histogramme(input: DiagramInput): Scene {
       const v = load.get(p)![i];
       if (v <= 0) return;
       const y1 = c.Y(acc + v), y2 = c.Y(acc);
-      s.boxes.push({ id: `h-${i}-${p}`, x: c.X(b) + 2, y: y1, w: Math.max(2, bw - 4), h: Math.max(1, y2 - y1), shape: "rect", tone: `c${(j % 8) as 0}` as Tone, heat: 0.85, lines: [], title: `${p === NOBODY ? input.t("Sans personne") : input.nameOf(p)} : ${hours(v)}` });
+      s.boxes.push({ id: `h-${i}-${p}`, x: c.X(b) + 2, y: y1, w: Math.max(2, bw - 4), h: Math.max(1, y2 - y1), shape: "rect", tone: `c${(j % 8) as 0}` as Tone, heat: 0.85, lines: [], title: `${p === NOBODY ? input.t("Sans intervenant") : input.nameOf(p)} : ${hours(v)}` });
       acc += v;
     });
   });
@@ -596,7 +596,7 @@ function histogramme(input: DiagramInput): Scene {
   people.forEach((p, j) => {
     const x = c.x0 + c.w + 24, y = c.y0 + j * 22;
     s.boxes.push({ id: `hl-${p}`, x, y, w: 14, h: 14, shape: "round", tone: `c${(j % 8) as 0}` as Tone, heat: 1, lines: [] });
-    s.labels.push({ id: `hlt-${p}`, x: x + 20, y: y + 11, text: clip(p === NOBODY ? input.t("Sans personne") : input.nameOf(p), 170, 11), size: 11 });
+    s.labels.push({ id: `hlt-${p}`, x: x + 20, y: y + 11, text: clip(p === NOBODY ? input.t("Sans intervenant") : input.nameOf(p), 170, 11), size: 11 });
   });
   return fit(s);
 }
@@ -629,7 +629,7 @@ function pareto(input: DiagramInput): Scene {
   let cum = 0;
   const pts: [number, number][] = [];
   bars.forEach(([who, v], i) => {
-    const name = who === NOBODY ? input.t("Sans personne") : input.nameOf(who);
+    const name = who === NOBODY ? input.t("Sans intervenant") : input.nameOf(who);
     const x = x0 + i * bw + 10;
     s.boxes.push({ id: `b-${who}`, x, y: Y(v), w: bw - 20, h: y0 + h - Y(v), shape: "rect", tone: "accent", heat: 0.8, lines: [], title: `${name} : ${hours(v)}` });
     s.labels.push({ id: `bv-${who}`, x: x + (bw - 20) / 2, y: Y(v) - 6, text: hours(v), anchor: "middle", size: 10 });
@@ -639,7 +639,7 @@ function pareto(input: DiagramInput): Scene {
   });
   s.lines.push({ id: "cumul", d: seg(...pts), kind: "real" });
   pts.forEach(([x, y], i) => s.boxes.push({ id: `pt-${i}`, x: x - 4, y: y - 4, w: 8, h: 8, shape: "circle", tone: "root", lines: [] }));
-  s.labels.push({ id: "titre", x: x0, y: y0 - 16, text: input.t("Travail restant par personne ({total} en tout) et part cumulée", { total: hours(total) }), size: 12, bold: true });
+  s.labels.push({ id: "titre", x: x0, y: y0 - 16, text: input.t("Travail restant par intervenant ({total} en tout) et part cumulée", { total: hours(total) }), size: 12, bold: true });
   return fit(s, 40);
 }
 

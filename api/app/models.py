@@ -188,16 +188,30 @@ class LoginAttempt(Base):
     result: Mapped[str] = mapped_column(String(16))
 
 
+class TeamRole(enum.StrEnum):
+    # Responsable de l'équipe : gère ses membres, voit leur travail, pilote ses interventions.
+    manager = "manager"
+    membre = "membre"
+
+
 class Team(Timestamped, Base):
+    """Équipe autonome : ses membres (comptes et intervenants sans connexion), ses interventions
+    et les tâches qu'on lui confie. Voir app/teams.py pour les droits qu'elle donne."""
+
     __tablename__ = "team"
     name: Mapped[str] = mapped_column(String(120), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
+    # Couleur de la pastille (#rrggbb) ; vide = couleur calculée à partir du nom.
+    color: Mapped[str | None] = mapped_column(String(16))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
 
 
 class TeamMember(Base):
     __tablename__ = "team_member"
     team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), default=TeamRole.membre, server_default="membre")
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Client(Timestamped, Base):
@@ -265,6 +279,23 @@ class ProjectEntry(Timestamped, Base):
     links: Mapped[list | None] = mapped_column(JSON)
 
 
+class ProjectTeam(Base):
+    """Équipe rattachée à une intervention. Une intervention peut avoir plusieurs équipes :
+    celle qui la porte (owner) et celles qui y collaborent.
+
+    Les membres de l'équipe reçoivent le rôle « role » sur l'intervention. Les managers d'une
+    équipe propriétaire la pilotent (chef de projet) ; ceux d'une équipe associée ont le même
+    rôle que leurs membres. Un rôle donné directement dans « Membres » reste valable s'il est
+    plus élevé.
+    """
+
+    __tablename__ = "project_team"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team.id", ondelete="CASCADE"), primary_key=True)
+    owner: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    role: Mapped[ProjectRole] = mapped_column(E(ProjectRole), default=ProjectRole.technicien)
+
+
 class ProjectMember(Base):
     __tablename__ = "project_member"
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
@@ -308,6 +339,8 @@ class PlanNode(Timestamped, Base):
     assignees: Mapped[list["NodeAssignee"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="NodeAssignee.is_lead.desc()"
     )
+    # Équipes à qui la tâche est confiée (partage entre équipes)
+    teams: Mapped[list["NodeTeam"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
 
 class Assignment(Base):
@@ -325,6 +358,15 @@ class NodeAssignee(Base):
     node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
     is_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class NodeTeam(Base):
+    """Équipe à qui une tâche est confiée, en plus des intervenants nommés. Une tâche peut être
+    partagée entre plusieurs équipes."""
+
+    __tablename__ = "node_team"
+    node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_node.id", ondelete="CASCADE"), primary_key=True)
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class ChecklistItem(Timestamped, Base):

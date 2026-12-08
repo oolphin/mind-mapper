@@ -143,7 +143,7 @@ test("PERT : chemin critique et dates au plus tôt", () => {
 
 test("couloirs : une bande par personne, la tâche suit son responsable", () => {
   const s = buildDiagram("couloirs", input());
-  assert.deepEqual(s.labels.map((l) => l.text), ["Ana", "Bob", "Sans personne"]);
+  assert.deepEqual(s.labels.map((l) => l.text), ["Ana", "Bob", "Sans intervenant"]);
   const bob = s.areas.find((a) => a.id === "lane-bob")!;
   const y = s.boxes.find((b) => b.id === "Débrancher")!.y;
   const [, top] = bob.d.match(/^M[\d.]+,([\d.]+)/)!.map(Number);

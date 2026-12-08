@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
+import { ExportThemesEditor } from "./ExportThemesEditor";
 import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type OrgColors, type Status, type Statuses } from "../api";
 import { ColorField, ColorFormatSelect } from "../components/ColorField";
 import { parseColor, parseColorLines, TASK_PALETTES, type TaskPaletteKey } from "../colors";
@@ -455,6 +456,9 @@ export function Customize() {
       </Section>
       <Section title={t("Couleurs des tâches")} custom={custom("colors")} onReset={() => reset.mutate("colors")}>
         <ColorsForm value={s.colors} busy={save.isPending} save={(colors) => save.mutate({ colors })} />
+      </Section>
+      <Section title={t("Thèmes des fichiers exportés")} custom={custom("exports")} onReset={() => reset.mutate("exports")}>
+        <ExportThemesEditor value={s.exports} busy={save.isPending} save={(exports) => save.mutate({ exports })} />
       </Section>
       <Section title={t("États des tâches")} custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />

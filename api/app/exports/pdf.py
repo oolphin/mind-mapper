@@ -10,6 +10,7 @@ from typing import Any
 from .. import report
 from .data import PRIORITIES, PRIORITY_COLORS, RISK_COLORS, STATUSES, Dataset, cell_text
 from .figures import clip, donut, esc, gantt_frame, gantt_svg, map_svg, pill, risk_matrix_svg
+from .themes import presets, resolve
 from .xlsx import mix, on, safe_color
 
 GANTT_ROWS_PER_PAGE = 30
@@ -17,10 +18,10 @@ TASK_ROWS_LIMIT = 2000
 
 CSS = """
 @page { size: A4 landscape; margin: 14mm 12mm 13mm 12mm;
-  @bottom-left { content: "{footer}"; font-size: 7pt; color: #6b7280; }
-  @bottom-right { content: "{page} " counter(page) " {of} " counter(pages); font-size: 7pt; color: #6b7280; } }
+  @bottom-left { content: "{footer}"; font-size: 7pt; color: {pagetext}; }
+  @bottom-right { content: "{page} " counter(page) " {of} " counter(pages); font-size: 7pt; color: {pagetext}; } }
 * { box-sizing: border-box; }
-html { font-family: "Inter", "DejaVu Sans", "Liberation Sans", Arial, sans-serif; font-size: 8.6pt; color: #1f2933;
+html { font-family: {font}; font-size: 8.6pt; color: #1f2933;
   line-height: 1.4; }
 h1, h2, h3 { margin: 0; color: #111827; }
 h2 { font-size: 14pt; margin: 0 0 6pt; padding-bottom: 3pt; border-bottom: 1.6pt solid var(--accent);
@@ -28,9 +29,9 @@ h2 { font-size: 14pt; margin: 0 0 6pt; padding-bottom: 3pt; border-bottom: 1.6pt
 h3 { font-size: 10pt; margin: 8pt 0 4pt; break-after: avoid; }
 section { break-before: page; }
 section.first { break-before: auto; }
-.band { background: var(--accent); color: var(--on); border-radius: 8pt; padding: 12pt 16pt; margin-bottom: 10pt;
+.band { background: {cover}; color: {oncover}; border-radius: 8pt; padding: 12pt 16pt; margin-bottom: 10pt;
   display: flex; justify-content: space-between; align-items: center; }
-.band h1 { color: var(--on); font-size: 20pt; }
+.band h1 { color: {oncover}; font-size: 20pt; }
 .band .kicker { font-size: 8pt; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
 .band .sub { opacity: .92; font-size: 9pt; }
 .band img { height: 28pt; max-width: 120pt; object-fit: contain; background: #fff; border-radius: 4pt; padding: 2pt; }
@@ -48,7 +49,7 @@ section.first { break-before: auto; }
 .facts td:first-child { color: #6b7280; width: 42%; }
 table.t { width: 100%; border-collapse: collapse; font-size: 7.8pt; margin-bottom: 6pt; }
 table.t thead { display: table-header-group; }
-table.t th { background: var(--head); color: #fff; text-align: left; font-weight: 600; padding: 3pt 4pt;
+table.t th { background: var(--head); color: var(--on-head); text-align: left; font-weight: 600; padding: 3pt 4pt;
   font-size: 7.2pt; }
 table.t td { padding: 2.5pt 4pt; border-bottom: .5pt solid #e5e7eb; vertical-align: top; }
 table.t tr { break-inside: avoid; }
@@ -106,13 +107,19 @@ def render(ds: Dataset) -> str:
     t = ds.t
     p = ds.project
     k = ds.kpi
-    accent = safe_color(ds.accent)
+    look = ds.look or resolve(presets()[0], safe_color(ds.accent))
     footer = f"{ds.app_name} · {p.code} · {t('dossier_title')} · {t('copyright')}"
     css = (
         CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
         .replace("{page}", t("page"))
         .replace("{of}", t("of"))
-    )
+        .replace("{pagetext}", look.muted if look.plain else look.text_muted)
+        .replace("{font}", look.font_css)
+        .replace("{cover}", look.accent if look.style == "classique" else look.css_background(for_cover=True))
+        .replace("{oncover}", look.text)
+    ) + look.css_sheet()
+    if look.style == "bandeau" and look.theme.band == "gauche":
+        css += ".band { padding-left: 24pt; }"
     out: list[str] = []
     w = out.append
     w(
@@ -120,8 +127,8 @@ def render(ds: Dataset) -> str:
         f"{esc(t('dossier_title'))}</title>"
     )
     w(
-        f"<style>:root{{--accent:{accent};--on:{on(accent)};--ink:{report._ink(accent)};"
-        f"--soft:{mix(accent, '#ffffff', 0.9)};--head:{mix(accent, '#000000', 0.2)}}}{css}</style></head><body>"
+        f"<style>:root{{--accent:{look.accent};--ink:{look.accent_ink};--on-head:{look.on_head};"
+        f"--soft:{look.soft};--head:{look.head}}}{css}</style></head><body>"
     )
 
     # 1. Synthèse
@@ -159,7 +166,7 @@ def render(ds: Dataset) -> str:
             f'<div class="n">{esc(note)}</div></div>'
         )
     w("</div>")
-    w('<div class="grid"><div style="flex:0 0 190pt">')
+    w('<div class="grid"><div style="flex:0 0 175pt">')
     w(f'<div class="figure">{donut(ds)}</div><div class="legend">')
     for s in STATUSES:
         w(
@@ -180,7 +187,7 @@ def render(ds: Dataset) -> str:
             f"<td>{_bar(g.pct)}</td><td class='num{' late' if g.late else ''}'>{g.late}</td>"
             f"<td class='num'>{g.minutes / 60:.1f}</td></tr>"
         )
-    w("</tbody></table></div><div style='flex:0 0 230pt'>")
+    w("</tbody></table></div><div style='flex:0 0 205pt'>")
     facts = [
         (t("k_window"), " → ".join(x for x in (ds.fmt(k["window_start"]), ds.fmt(k["window_end"])) if x) or "—"),
         (t("k_end"), ds.fmt(k["end"]) or "—"),

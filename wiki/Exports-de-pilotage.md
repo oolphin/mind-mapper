@@ -53,7 +53,7 @@ Le PDF est fabriqué sur le serveur par le même moteur que le rapport d'interve
 
 <img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/exports/presentation.png" alt="Six diapositives : couverture, synthèse, avancement par phase, planning, risques, carte" width="720">
 
-Format 16:9, aux couleurs de la Personnalisation : couverture, synthèse, avancement par phase, charge par intervenant, planning, points d'attention, recette, risques, carte, tâches (14 lignes par diapositive) et décisions attendues.
+Format 16:9, dans le thème choisi (voir [Thèmes des exports](Thèmes-des-exports)) : couverture, synthèse, avancement par phase, charge par intervenant, planning, points d'attention, recette, risques, carte, tâches (14 lignes par diapositive) et décisions attendues.
 
 Rien n'est une image. Les graphiques sont des graphiques PowerPoint : clic droit, « Modifier les données » pour les retoucher. Le Gantt, la carte et la matrice des risques sont des formes qu'on peut déplacer, recolorer ou annoter avant la réunion. Les tableaux sont de vrais tableaux. LibreOffice Impress et Keynote ouvrent aussi le fichier.
 

@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { TintDot } from "../../components/ColorPicker";
 import { tints } from "../../colors";
 import { lang, t } from "../../i18n";
+import { chosenThemeKey } from "../../components/ExportMenu";
 
 const FILTERS: { id: AcceptanceFilter; label: string }[] = [
   { id: "tout", label: "Toutes" },
@@ -39,7 +40,7 @@ export function AcceptanceView({ projectId, data, selected, onSelect }: {
 
   async function pdf() {
     setBusy(true);
-    try { await api.acceptancePdf(projectId, lang()); } finally { setBusy(false); }
+    try { await api.acceptancePdf(projectId, lang(), chosenThemeKey()); } finally { setBusy(false); }
   }
 
   return (

@@ -2,6 +2,7 @@
 import { type Lang, lang, t } from "./i18n";
 import type { Source } from "./pasteList";
 import type { TaskPaletteKey } from "./colors";
+import type { ExportTheme, ExportThemes } from "./exportThemes";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
 
@@ -519,7 +520,11 @@ const timeZone = () => {
 
 /** Format d'un export de pilotage. */
 export type ExportFormat = "xlsx" | "pdf" | "pptx" | "csv";
-export interface ExportBody { view?: string; ids?: string[]; columns?: string[]; lang?: Lang; tz?: string }
+export interface ExportBody {
+  view?: string; ids?: string[]; columns?: string[]; lang?: Lang; tz?: string;
+  /** Thème de présentation (clé) ou thème ajusté pour cet export seulement. */
+  theme?: string; theme_custom?: ExportTheme;
+}
 
 /** Export de pilotage : le serveur reçoit ce que la vue affiche et renvoie le fichier. */
 async function downloadExportView(pid: string, fmt: ExportFormat, body: ExportBody): Promise<void> {
@@ -548,14 +553,16 @@ export const api = {
   report: (pid: string) => call<ReportData>("GET", `/projects/${pid}/report`),
   saveReport: (pid: string, body: Omit<ReportTexts, "version"> & { version: number }) =>
     call<ReportData>("PUT", `/projects/${pid}/report`, body),
-  reportPdf: (pid: string, l: Lang) => {
+  reportPdf: (pid: string, l: Lang, theme?: string | null) => {
     const q = new URLSearchParams({ lang: l });
+    if (theme) q.set("theme", theme);
     const tz = timeZone();
     if (tz) q.set("tz", tz);
     return downloadFile(`/projects/${pid}/report.pdf?${q}`, "rapport.pdf");
   },
-  acceptancePdf: (pid: string, l: Lang) => {
+  acceptancePdf: (pid: string, l: Lang, theme?: string | null) => {
     const q = new URLSearchParams({ lang: l });
+    if (theme) q.set("theme", theme);
     const tz = timeZone();
     if (tz) q.set("tz", tz);
     return downloadFile(`/projects/${pid}/acceptance.pdf?${q}`, "pv-recette.pdf");
@@ -760,7 +767,7 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks" | "colors";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks" | "colors" | "exports";
 /** Couleurs proposées pour les tâches : jeu prédéfini, couleurs de l'organisation, saisie libre. */
 export interface OrgColors { palette: TaskPaletteKey; custom: { name: string; hex: string }[]; allow_free: boolean }
 export interface ChecksSettings {
@@ -774,6 +781,7 @@ export interface PublicSettings {
   /** Domaines dont les comptes se connectent par RADIUS ; null si RADIUS est coupé. */
   radius_domains?: string[] | null;
   colors?: OrgColors;
+  exports?: ExportThemes;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -785,6 +793,7 @@ export interface KindDef { key: string; label: string; label_en?: string | null;
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
   theme: Theme; trash: { days: number }; map: MapMove; checks: ChecksSettings; colors: OrgColors;
+  exports: ExportThemes;
   customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
@@ -801,6 +810,10 @@ export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 export const RADIUS: { domains: string[] | null } = { domains: null };
 /** Couleurs des tâches réglées par l'administrateur (mis à jour par applySettings). */
 export const ORG_COLORS: OrgColors = { palette: "standard", custom: [], allow_free: true };
+/** Thèmes des fichiers exportés, réglés par l'administrateur (mis à jour par applySettings). */
+export const EXPORT_THEMES: ExportThemes = { items: [], default: "classique", allow_custom: true };
+/** Couleur principale de l'application : accent des thèmes d'export qui n'en fixent pas. */
+export const APP_ACCENT = { value: "#ff2e7e" };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -814,6 +827,8 @@ export function applySettings(s: PublicSettings) {
   Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
   RADIUS.domains = s.radius_domains ?? null;
   Object.assign(ORG_COLORS, { palette: "standard", custom: [], allow_free: true }, s.colors);
+  Object.assign(EXPORT_THEMES, { items: [], default: "classique", allow_custom: true }, s.exports);
+  APP_ACCENT.value = s.theme?.accent ?? s.branding.accent;
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

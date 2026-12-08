@@ -20,6 +20,8 @@ from pptx.util import Emu, Inches, Pt
 
 from .data import PRIORITY_COLORS, RISK_COLORS, STATUSES, Dataset, cell_text
 from .figures import clip, gantt_frame, map_layout
+from .themes import Look, ink_on, readable_on, resolve, soft_text
+from .themes import presets as theme_presets
 from .xlsx import mix, on, safe_color
 
 W, H = Inches(13.333), Inches(7.5)
@@ -96,15 +98,73 @@ class Deck:
         self.prs = Presentation()
         self.prs.slide_width, self.prs.slide_height = W, H
         self.blank = self.prs.slide_layouts[6]
-        self.accent = safe_color(ds.accent)
+        self.look: Look = ds.look or resolve(theme_presets()[0], safe_color(ds.accent))
+        self.accent = safe_color(self.look.accent)
         self.count = 0
         self.logo = _logo(ds.logo)
+        L = self.look
+        # Texte du contenu (sur le fond clair du contenu) : secondaire et titres
+        self.muted = L.muted
+        self.title_ink = ink_on(mix(self.accent, "#000000", 0.3), L.surface)
+
+    def background(self, s, cover: bool) -> None:
+        """Pose le fond du thème : couleur unie, dégradé, bandeau ou diagonale."""
+        L = self.look
+        fill = s.background.fill
+        if L.style == "degrade":
+            fill.gradient()
+            fill.gradient_angle = {"horizontal": 0, "vertical": 90, "diagonal": 45}[L.theme.direction]
+            stops = fill.gradient_stops
+            stops[0].color.rgb = rgb(L.bg)
+            stops[0].position = 0
+            stops[1].color.rgb = rgb(L.bg2)
+            stops[1].position = 1.0
+            return
+        fill.solid()
+        fill.fore_color.rgb = rgb(L.bg)
+        if L.style == "bandeau":
+            band = L.theme.band
+            if band == "gauche":
+                _box(s, 0, 0, Inches(3.0) if cover else Inches(0.28), H, fill=L.bg2)
+            elif band == "haut":
+                _box(s, 0, 0, W, Inches(1.15) if cover else Inches(0.14), fill=L.bg2)
+            else:
+                tall = Inches(2.3) if cover else Inches(0.1)
+                _box(s, 0, H - tall, W, tall, fill=L.bg2)
+        elif L.style == "diagonale":
+            if cover:
+                pts = [(W, int(H * 0.38)), (W, H), (int(W * 0.42), H)]
+            else:
+                pts = [(W - Inches(2.6), 0), (W, 0), (W, Inches(1.05))]
+            ff = s.shapes.build_freeform(*pts[0], scale=1.0)
+            ff.add_line_segments(pts[1:], close=True)
+            tri = ff.convert_to_shape()
+            tri.fill.solid()
+            tri.fill.fore_color.rgb = rgb(L.bg2)
+            tri.line.fill.background()
+            tri.shadow.inherit = False
 
     def slide(self, title: str, subtitle: str | None = None):
         s = self.prs.slides.add_slide(self.blank)
         self.count += 1
-        ds = self.ds
-        _box(s, 0, 0, W, Inches(0.12), fill=self.accent)
+        ds, L = self.ds, self.look
+        if L.plain:
+            _box(s, 0, 0, W, Inches(0.12), fill=self.accent)
+            title_color, soft_color = self.title_ink, MUTED
+        else:
+            self.background(s, cover=False)
+            # Le contenu (tableaux, graphiques) est posé sur un panneau clair
+            _box(
+                s,
+                Inches(0.3),
+                Inches(1.2),
+                W - Inches(0.6),
+                H - Inches(1.2) - Inches(0.48),
+                fill=L.surface,
+                shape=MSO_SHAPE.ROUNDED_RECTANGLE,
+                radius=0.025,
+            )
+            title_color, soft_color = L.text, L.text_muted
         _label(
             s,
             MARGIN,
@@ -114,17 +174,17 @@ class Deck:
             title,
             size=24,
             bold=True,
-            color=mix(self.accent, "#000000", 0.3),
+            color=title_color,
         )
         if subtitle:
-            _label(s, MARGIN, Inches(0.8), W - 2 * MARGIN, Inches(0.35), subtitle, size=11, color=MUTED)
+            _label(s, MARGIN, Inches(0.8), W - 2 * MARGIN, Inches(0.35), subtitle, size=11, color=soft_color)
         if self.logo:
             try:
                 s.shapes.add_picture(io.BytesIO(self.logo), W - MARGIN - Inches(1.4), Inches(0.25), height=Inches(0.5))
             except Exception:  # noqa: BLE001 - logo illisible : on continue sans lui
                 self.logo = None
         foot = f"{ds.app_name} · {ds.project.code} · {ds.t('deck_title')} · {ds.t('copyright')}"
-        _label(s, MARGIN, H - Inches(0.4), W - 2 * MARGIN - Inches(1), Inches(0.3), foot, size=8, color=MUTED)
+        _label(s, MARGIN, H - Inches(0.4), W - 2 * MARGIN - Inches(1), Inches(0.3), foot, size=8, color=soft_color)
         _label(
             s,
             W - MARGIN - Inches(1),
@@ -133,10 +193,36 @@ class Deck:
             Inches(0.3),
             str(self.count),
             size=8,
-            color=MUTED,
+            color=soft_color,
             align=PP_ALIGN.RIGHT,
         )
         return s
+
+
+def _fonts(prs, font: str) -> None:
+    """Applique la police du thème à tout le texte (formes, tableaux, graphiques)."""
+
+    def frame(tf) -> None:
+        for para in tf.paragraphs:
+            for run in para.runs:
+                run.font.name = font
+
+    def walk(shapes) -> None:
+        for sh in shapes:
+            if sh.shape_type is not None and sh.shape_type == 6:  # groupe
+                walk(sh.shapes)
+                continue
+            if sh.has_text_frame:
+                frame(sh.text_frame)
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    for cell in row.cells:
+                        frame(cell.text_frame)
+            if getattr(sh, "has_chart", False) and sh.has_chart:
+                sh.chart.font.name = font
+
+    for slide in prs.slides:
+        walk(slide.shapes)
 
 
 def _logo(value: str | None) -> bytes | None:
@@ -163,6 +249,8 @@ def build(ds: Dataset) -> bytes:
     _map(d)
     _tasks(d)
     _decisions(d)
+    if d.look.font != FONT:
+        _fonts(d.prs, d.look.font)
     out = io.BytesIO()
     d.prs.core_properties.title = f"{ds.project.code} · {ds.project.title}"
     d.prs.core_properties.subject = ds.t("deck_title")
@@ -176,52 +264,52 @@ def build(ds: Dataset) -> bytes:
 
 
 def _cover(d: Deck) -> None:
-    ds, t = d.ds, d.ds.t
+    ds, t, L = d.ds, d.ds.t, d.look
     s = d.prs.slides.add_slide(d.blank)
     d.count += 1
-    _box(s, 0, 0, W, H, fill=d.accent)
-    _box(s, 0, Inches(5.2), W, Inches(2.3), fill=mix(d.accent, "#000000", 0.25))
-    fg = on(d.accent)
+    x, width, title_w = Inches(0.8), Inches(11.5), Inches(11.5)
+    if L.style == "classique":
+        _box(s, 0, 0, W, H, fill=d.accent)
+        low = mix(d.accent, "#000000", 0.25)
+        _box(s, 0, Inches(5.2), W, Inches(2.3), fill=low)
+        fg = readable_on([d.accent])
+        lower = readable_on([low])
+        lower_soft = soft_text(lower, [low])
+    else:
+        d.background(s, cover=True)
+        fg = lower = L.text
+        lower_soft = L.text_muted
+        if L.style == "bandeau" and L.theme.band == "gauche":
+            x = Inches(3.6)
+            width = title_w = W - x - Inches(0.6)
+        elif L.style == "bandeau" and L.theme.band == "bas":
+            # Le bas de la couverture est dans la couleur du bandeau
+            lower = readable_on([L.bg2])
+            lower_soft = soft_text(lower, [L.bg2])
+        elif L.style == "diagonale":
+            title_w, width = Inches(10.2), Inches(5.4)
     _label(
         s,
-        Inches(0.8),
+        x,
         Inches(1.4),
-        Inches(11.5),
+        title_w,
         Inches(0.5),
         f"{t('deck_title')} · {ds.app_name}".upper(),
         size=14,
         bold=True,
         color=fg,
     )
-    _label(s, Inches(0.8), Inches(2.0), Inches(11.5), Inches(1.6), ds.project.title, size=40, bold=True, color=fg)
-    _label(
-        s,
-        Inches(0.8),
-        Inches(3.6),
-        Inches(11.5),
-        Inches(0.5),
-        f"{ds.project.code} · {ds.kind_label}",
-        size=18,
-        color=fg,
-    )
+    _label(s, x, Inches(2.0), title_w, Inches(1.6), ds.project.title, size=40, bold=True, color=fg)
+    _label(s, x, Inches(3.6), title_w, Inches(0.5), f"{ds.project.code} · {ds.kind_label}", size=18, color=fg)
     when = ds.now.astimezone(ds.tz).strftime("%d/%m/%Y %H:%M")
-    _label(
-        s,
-        Inches(0.8),
-        Inches(5.55),
-        Inches(11.5),
-        Inches(0.4),
-        t("generated", date=when, zone=ds.zone_name),
-        size=14,
-        color="#ffffff",
-    )
-    _label(s, Inches(0.8), Inches(6.0), Inches(11.5), Inches(0.4), ds.scope_text(), size=12, color="#E5E7EB")
+    _label(s, x, Inches(5.55), width, Inches(0.4), t("generated", date=when, zone=ds.zone_name), size=14, color=lower)
+    _label(s, x, Inches(6.0), width, Inches(0.4), ds.scope_text(), size=12, color=lower_soft)
     leads = ", ".join(ds.leads)
     if leads:
-        _label(s, Inches(0.8), Inches(6.4), Inches(11.5), Inches(0.4), leads, size=12, color="#E5E7EB")
+        _label(s, x, Inches(6.4), width, Inches(0.4), leads, size=12, color=lower_soft)
     if d.logo:
         try:
-            pic = s.shapes.add_picture(io.BytesIO(d.logo), Inches(0.8), Inches(0.5), height=Inches(0.7))
+            pic = s.shapes.add_picture(io.BytesIO(d.logo), x, Inches(0.5), height=Inches(0.7))
             pic.line.fill.background()
         except Exception:  # noqa: BLE001
             d.logo = None
@@ -239,7 +327,7 @@ def _summary(d: Deck) -> None:
         (t("k_items"), f"{k['items_done']}/{k['items_total']}", False),
     ]
     tw = (W - 2 * MARGIN - Inches(0.15) * 5) / 6
-    soft = mix(d.accent, "#ffffff", 0.9)
+    soft = d.look.soft
     for i, (label, value, hot) in enumerate(tiles):
         x = MARGIN + i * (tw + Inches(0.15))
         _box(s, x, Inches(1.3), tw, Inches(1.25), fill=soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08)
@@ -252,7 +340,7 @@ def _summary(d: Deck) -> None:
             label.upper(),
             size=10,
             bold=True,
-            color=MUTED,
+            color=d.muted,
         )
         _label(
             s,
@@ -263,7 +351,7 @@ def _summary(d: Deck) -> None:
             value,
             size=32,
             bold=True,
-            color="#B91C1C" if hot else mix(d.accent, "#000000", 0.3),
+            color="#B91C1C" if hot else d.title_ink,
         )
     # Anneau des statuts
     data = CategoryChartData()
@@ -299,7 +387,7 @@ def _summary(d: Deck) -> None:
     tbl.columns[0].width = Inches(2.8)
     tbl.columns[1].width = Inches(3.8)
     for i, (label, value) in enumerate(facts):
-        _cell(tbl.cell(i, 0), label, size=12, color=MUTED, fill="#FFFFFF" if i % 2 else "#F9FAFB")
+        _cell(tbl.cell(i, 0), label, size=12, color=d.muted, fill="#FFFFFF" if i % 2 else "#F9FAFB")
         hot = label == t("k_overrun") and k["overrun_min"]
         _cell(
             tbl.cell(i, 1),
@@ -493,13 +581,13 @@ def _gantt(d: Deck) -> None:
                 xa = x0 + int(chart_w * frame.x(a, 1))
                 xb = x0 + int(chart_w * frame.x(b, 1))
                 _box(s, xa, top - Inches(0.05), xb - xa, height + Inches(0.1), fill=mix(d.accent, "#ffffff", 0.88))
-                _label(s, xa, top - Inches(0.42), Inches(1.5), Inches(0.25), t("t_window"), size=8, color=MUTED)
+                _label(s, xa, top - Inches(0.42), Inches(1.5), Inches(0.25), t("t_window"), size=8, color=d.muted)
         for when, text in frame.ticks[:: max(1, len(frame.ticks) // 14)]:
             x = x0 + int(chart_w * frame.x(when, 1))
             ln = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, x, top - Inches(0.08), x, top + height)
             ln.line.color.rgb = rgb("#E5E7EB")
             ln.line.width = Pt(0.75)
-            _label(s, x - Inches(0.05), top - Inches(0.3), Inches(0.9), Inches(0.22), text, size=8, color=MUTED)
+            _label(s, x - Inches(0.05), top - Inches(0.3), Inches(0.9), Inches(0.22), text, size=8, color=d.muted)
         for i, r in enumerate(part):
             y = top + row_h * i
             indent = Inches(0.12) * min(r.depth, 6)
@@ -574,7 +662,7 @@ def _attention(d: Deck) -> None:
     alerts = ds.alerts
     if not alerts:
         s = d.slide(t("s_attention"), ds.scope_text())
-        _label(s, MARGIN, Inches(1.5), Inches(10), Inches(0.5), t("t_empty"), size=16, color=MUTED)
+        _label(s, MARGIN, Inches(1.5), Inches(10), Inches(0.5), t("t_empty"), size=16, color=d.muted)
         return
     pages = [alerts[i : i + 10] for i in range(0, min(len(alerts), 30), 10)]
     for n, part in enumerate(pages, start=1):
@@ -660,7 +748,7 @@ def _risks(d: Deck) -> None:
     ds, t = d.ds, d.ds.t
     s = d.slide(t("s_risks"))
     if not ds.risks:
-        _label(s, MARGIN, Inches(1.5), Inches(11), Inches(0.5), t("r_none"), size=16, color=MUTED)
+        _label(s, MARGIN, Inches(1.5), Inches(11), Inches(0.5), t("r_none"), size=16, color=d.muted)
         return
     cell = Inches(0.78)
     x0, y0 = MARGIN + Inches(0.5), Inches(1.4)
@@ -692,7 +780,7 @@ def _risks(d: Deck) -> None:
             Inches(0.3),
             str(i),
             size=10,
-            color=MUTED,
+            color=d.muted,
             align=PP_ALIGN.CENTER,
         )
         _label(
@@ -703,7 +791,7 @@ def _risks(d: Deck) -> None:
             Inches(0.3),
             str(i),
             size=10,
-            color=MUTED,
+            color=d.muted,
             align=PP_ALIGN.CENTER,
         )
     _label(
@@ -871,7 +959,7 @@ def _tasks(d: Deck) -> None:
             Inches(0.3),
             t("t_more", n=len(rows_all) - TABLE_ROWS * 10),
             size=9,
-            color=MUTED,
+            color=d.muted,
         )
 
 

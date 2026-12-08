@@ -36,6 +36,7 @@ class PublicSettings(BaseModel):
     trash_days: int
     checks_enabled: bool = True
     map: custom.MapMove = custom.MapMove()
+    exports: custom.ExportThemes = custom.ExportThemes()
     # Comptes du domaine (RADIUS) actifs : l'écran de connexion l'indique, avec les domaines
     radius_domains: list[str] | None = None
 
@@ -50,6 +51,7 @@ class AllSettings(BaseModel):
     trash: custom.Trash
     checks: custom.Checks
     map: custom.MapMove
+    exports: custom.ExportThemes
     customized: list[str]
 
 
@@ -63,6 +65,7 @@ class SettingsIn(BaseModel):
     trash: custom.Trash | None = None
     checks: custom.Checks | None = None
     map: custom.MapMove | None = None
+    exports: custom.ExportThemes | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -91,6 +94,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         trash_days=(await custom.load(db, "trash")).days,
         checks_enabled=(await custom.load(db, "checks")).enabled,
         map=await custom.load(db, "map"),
+        exports=await custom.load(db, "exports"),
         radius_domains=radius.domains if radius.enabled else None,
     )
 
@@ -106,6 +110,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         trash=await custom.load(db, "trash"),
         checks=await custom.load(db, "checks"),
         map=await custom.load(db, "map"),
+        exports=await custom.load(db, "exports"),
         customized=sorted(await custom.customized(db)),
     )
 

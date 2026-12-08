@@ -653,28 +653,28 @@ CSS = """
   size: A4;
   margin: 22mm 16mm 20mm 16mm;
   @top-left { content: element(head); }
-  @bottom-left { content: "{footer}"; font-size: 7.5pt; color: #6b7280; }
-  @bottom-right { content: "{page} " counter(page) " {of} " counter(pages); font-size: 7.5pt; color: #6b7280; }
+  @bottom-left { content: "{footer}"; font-size: 7.5pt; color: {pagetext}; }
+  @bottom-right { content: "{page} " counter(page) " {of} " counter(pages); font-size: 7.5pt; color: {pagetext}; }
 }
 @page :first { @top-left { content: none; } }
 * { box-sizing: border-box; }
-html { font-family: "Inter", "DejaVu Sans", "Liberation Sans", Arial, sans-serif; font-size: 9pt; color: #1f2933;
+html { font-family: {font}; font-size: 9pt; color: #1f2933;
   line-height: 1.45; }
 h1, h2, h3 { font-weight: 700; color: #111827; margin: 0; }
 h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.5pt solid var(--accent);
   break-after: avoid; }
 h3 { font-size: 10pt; margin: 10pt 0 4pt; break-after: avoid; }
 p { margin: 0 0 5pt; }
-.runhead { position: running(head); font-size: 7.5pt; color: #6b7280; display: flex; justify-content: space-between;
+.runhead { position: running(head); font-size: 7.5pt; color: {pagetext}; display: flex; justify-content: space-between;
   border-bottom: 0.5pt solid #d1d5db; padding-bottom: 3pt; width: 100%; }
 .runhead span:last-child { float: right; }
-.cover { background: var(--accent); color: var(--on-accent); border-radius: 8pt; padding: 16pt 18pt;
+.cover { background: {cover}; color: {oncover}; border-radius: 8pt; padding: 16pt 18pt;
   margin-bottom: 14pt; }
 .cover .brand { display: flex; align-items: center; gap: 8pt; font-size: 9pt; opacity: .9; margin-bottom: 14pt; }
 .cover .brand img { height: 22pt; max-width: 120pt; object-fit: contain; background: #fff; border-radius: 4pt;
   padding: 2pt; }
 .cover .kicker { font-size: 8pt; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
-.cover h1 { color: var(--on-accent); font-size: 20pt; line-height: 1.2; margin: 2pt 0 4pt; }
+.cover h1 { color: {oncover}; font-size: 20pt; line-height: 1.2; margin: 2pt 0 4pt; }
 .cover .code { font-size: 10pt; opacity: .9; }
 .facts { display: flex; flex-wrap: wrap; gap: 6pt; margin-bottom: 8pt; }
 .fact { flex: 1 1 30%; border: 0.75pt solid #e5e7eb; border-radius: 6pt; padding: 5pt 7pt; }
@@ -783,6 +783,7 @@ def render_html(
     statuses: dict[str, dict[str, str]],
     tz: ZoneInfo | None = None,
     only_pv: bool = False,
+    look: Any = None,
 ) -> str:
     """Page HTML du rapport, prête pour WeasyPrint. Tout texte variable est échappé.
 
@@ -791,7 +792,7 @@ def render_html(
     """
     token = _TZ.set(tz or ZoneInfo("UTC"))
     try:
-        return _render(data, app_name=app_name, accent=accent, logo=logo, statuses=statuses, only_pv=only_pv)
+        return _render(data, app_name=app_name, accent=accent, logo=logo, statuses=statuses, only_pv=only_pv, look=look)
     finally:
         _TZ.reset(token)
 
@@ -804,14 +805,18 @@ def _render(
     logo: str | None,
     statuses: dict[str, dict[str, str]],
     only_pv: bool = False,
+    look: Any = None,
 ) -> str:
+    from .exports.themes import presets, resolve
+
+    look = look or resolve(presets()[0], accent)
+    accent = look.accent
     lang = data["lang"]
     e = html.escape
     T = lambda key, **kw: e(tr(lang, key, **kw))  # noqa: E731
     p = data["project"]
     rep = data["report"]
     prog = data["progress"]
-    on_accent = "#ffffff" if _lum(accent) < 0.4 else "#111827"
 
     def status_pill(s: str) -> str:
         st = statuses.get(s, {})
@@ -836,13 +841,17 @@ def _render(
         CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
         .replace("{page}", tr(lang, "page"))
         .replace("{of}", tr(lang, "of"))
-    )
+        .replace("{font}", look.font_css)
+        .replace("{cover}", look.accent if look.style == "classique" else look.css_background(for_cover=True))
+        .replace("{oncover}", look.text)
+        .replace("{pagetext}", look.muted if look.plain else look.text_muted)
+    ) + look.css_sheet().replace("section, .sheet", ".sheet")
     w(f'<!DOCTYPE html><html lang="{e(lang)}"><head><meta charset="utf-8"><title>{e(footer)}</title>')
     w(
-        f"<style>:root{{--accent:{accent};--on-accent:{on_accent};--accent-ink:{_ink(accent)};"
-        f"--soft:{_mix(accent, '#ffffff', 0.92)}}}{css}</style></head><body>"
+        f"<style>:root{{--accent:{accent};--accent-ink:{look.accent_ink};"
+        f"--soft:{_mix(accent, look.surface, 0.92)}}}{css}</style></head><body>"
     )
-    w(f'<div class="runhead"><span>{e(app_name)} · {e(p["code"])} · {e(p["title"])}</span></div>')
+    w(f'<div class="runhead"><span>{e(app_name)} · {e(p["code"])} · {e(p["title"])}</span></div><div class="sheet">')
 
     # Couverture
     logo_html = f'<img src="{e(logo)}" alt="">' if logo else ""
@@ -867,7 +876,7 @@ def _render(
         w(f"<h2>{T('signatures')}</h2><div class='sign'>")
         w(f"<div><b>{T('client')}</b>{e(rep['signed_by_client'] or '')}</div>")
         w(f"<div><b>{T('provider')}</b>{e(', '.join(p['leads']))}</div>")
-        w("</div></body></html>")
+        w("</div></div></body></html>")
         return "".join(out)
 
     # Avancement
@@ -1018,7 +1027,7 @@ def _render(
     when = T("signed_on", date=_date(rep["signed_at"], lang)) if rep["signed_at"] else ""
     w(f"<div><b>{T('client')}</b>{e(signed)}<div class='note'>{when}</div></div>")
     w(f"<div><b>{T('provider')}</b>{e(', '.join(p['leads']))}</div>")
-    w("</div></body></html>")
+    w("</div></div></body></html>")
     return "".join(out)
 
 
@@ -1094,8 +1103,13 @@ def render_pdf(page: str) -> bytes:
     return HTML(string=page, url_fetcher=_only_data_urls).write_pdf()
 
 
-async def settings_for_pdf(db: AsyncSession, lang: str) -> dict[str, Any]:
-    """Nom, logo, couleur et libellés d'états définis dans la Personnalisation."""
+async def settings_for_pdf(db: AsyncSession, lang: str, export_theme: Any = None) -> dict[str, Any]:
+    """Nom, logo, couleur, libellés d'états et thème d'export définis dans la Personnalisation.
+
+    export_theme : clé d'un thème d'export, ou un thème ajusté ; absent = le thème par défaut.
+    """
+    from .exports.themes import ExportTheme, resolve
+
     branding = await custom.load(db, "branding")
     theme = await custom.load(db, "theme")
     statuses = await custom.load(db, "statuses")
@@ -1104,4 +1118,13 @@ async def settings_for_pdf(db: AsyncSession, lang: str) -> dict[str, Any]:
         st = getattr(statuses, key)
         label = (st.label_en or kinds.en(st.label)) if lang == "en" else st.label
         styles[key] = {"label": label, "color": st.color}
-    return {"app_name": branding.app_name, "accent": theme.accent, "logo": branding.logo, "statuses": styles}
+    if not isinstance(export_theme, ExportTheme):
+        export_theme = (await custom.load(db, "exports")).pick(export_theme)
+    look = resolve(export_theme, theme.accent)
+    return {
+        "app_name": branding.app_name,
+        "accent": look.accent,
+        "logo": branding.logo,
+        "statuses": styles,
+        "look": look,
+    }

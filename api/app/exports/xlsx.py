@@ -22,6 +22,7 @@ from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
 
 from .data import BOOK_COLUMNS, PRIORITIES, PRIORITY_COLORS, RISK_COLORS, STATUSES, Dataset, Row, cell_value
 from .pivot import add_pivot
+from .themes import Look, presets, resolve
 
 # Nature de chaque colonne : format et largeur.
 KIND = {
@@ -98,15 +99,17 @@ def safe_color(color: str | None, fallback: str = "#2563eb") -> str:
 class Formats:
     """Formats créés à la demande (XlsxWriter en limite le nombre)."""
 
-    def __init__(self, wb: xlsxwriter.Workbook, accent: str):
+    def __init__(self, wb: xlsxwriter.Workbook, accent: str, font: str = "Calibri"):
         self.wb = wb
         self.accent = accent
+        self.font = font
+        self.look: Look | None = None
         self.cache: dict[tuple, Any] = {}
 
     def __call__(self, **props: Any):
         key = tuple(sorted(props.items()))
         if key not in self.cache:
-            base = {"font_name": "Calibri", "font_size": 10, "font_color": INK, "valign": "vcenter"}
+            base = {"font_name": self.font, "font_size": 10, "font_color": INK, "valign": "vcenter"}
             self.cache[key] = self.wb.add_format(base | props)
         return self.cache[key]
 
@@ -133,8 +136,10 @@ def build(ds: Dataset) -> bytes:
         }
     )
     wb.set_calc_mode("auto")
-    accent = safe_color(ds.accent)
-    F = Formats(wb, accent)
+    look = ds.look or resolve(presets()[0], safe_color(ds.accent))
+    accent = safe_color(look.accent)
+    F = Formats(wb, accent, look.font)
+    F.look = look
     t = ds.t
 
     # Feuilles dans l'ordre de lecture ; la synthèse est remplie en dernier (elle lit les autres).
@@ -161,6 +166,8 @@ def build(ds: Dataset) -> bytes:
     _checklists_sheet(wb, wb.add_worksheet(t("s_checklists")[:31]), ds, F)
     _acceptance_sheet(wb, wb.add_worksheet(t("s_acceptance")[:31]), ds, F)
     _summary(wb, ws_sum, ds, F, phase_ref, person_ref, status_ref)
+    for sheet in wb.worksheets():
+        sheet.set_tab_color(accent)
     ws_sum.activate()
     wb.close()
     data = out.getvalue()
@@ -1146,6 +1153,38 @@ def _acceptance_sheet(wb, ws, ds: Dataset, F: Formats) -> None:
 # --- Synthèse -------------------------------------------------------------------------------
 
 
+def _title_band(ws, F: Formats, lines: list[tuple[str, dict]]) -> None:
+    """Bandeau de titre aux couleurs du thème d'export (colonnes B à M, lignes 2 et 3).
+
+    Une cellule n'a pas de dégradé : on colore chaque colonne d'une teinte intermédiaire, le texte
+    déborde sur les cellules vides voisines. Bandeau et diagonale : la couleur 2 sur un côté.
+    """
+    look = F.look
+    cols = list(range(1, 13))
+
+    def color(i: int) -> str:
+        if look.style == "classique":
+            return look.accent
+        if look.style == "degrade":
+            return mix(look.bg, look.bg2, i / (len(cols) - 1))
+        if look.style == "bandeau" and look.theme.band == "gauche":
+            return look.bg2 if i == 0 else look.bg
+        if look.style == "diagonale":
+            return look.bg2 if i >= len(cols) - 2 else look.bg
+        return look.bg
+
+    band = look.theme.band if look.style == "bandeau" else None
+    first = 1 if band == "gauche" else 0
+    for r, (text, props) in enumerate(lines, start=1):
+        if band == "bas" and r == len(lines):
+            props = props | {"bottom": 5, "bottom_color": look.bg2}
+        if band == "haut" and r == 1:
+            props = props | {"top": 5, "top_color": look.bg2}
+        for i, c in enumerate(cols):
+            fmt = F(bg_color=color(i), font_color=look.text, indent=1, **props)
+            ws.write_string(r, c, text if i == first else "", fmt)
+
+
 def _summary(wb, ws, ds: Dataset, F: Formats, phase_ref: dict, person_ref: dict, status_ref: dict) -> None:
     t = ds.t
     k = ds.kpi
@@ -1155,16 +1194,13 @@ def _summary(wb, ws, ds: Dataset, F: Formats, phase_ref: dict, person_ref: dict,
     ws.set_column(0, 0, 2)
     ws.set_column(1, 12, 13)
     ws.set_row(1, 34)
-    ws.merge_range(
-        1, 1, 1, 12, f"{p.title}", F(bold=True, font_size=20, font_color="#ffffff", bg_color=accent, indent=1)
-    )
-    ws.merge_range(
-        2,
-        1,
-        2,
-        12,
-        f"{p.code} · {ds.kind_label} · {t('book_title')}",
-        F(font_color="#ffffff", bg_color=accent, indent=1),
+    _title_band(
+        ws,
+        F,
+        [
+            (f"{p.title}", {"bold": True, "font_size": 20}),
+            (f"{p.code} · {ds.kind_label} · {t('book_title')}", {}),
+        ],
     )
     when = ds.now.astimezone(ds.tz).strftime("%d/%m/%Y %H:%M")
     ws.merge_range(

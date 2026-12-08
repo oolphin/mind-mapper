@@ -38,6 +38,7 @@ from ..models import (
     User,
 )
 from .text import tr
+from .themes import ExportTheme, Look, resolve
 
 STATUSES = ("a_faire", "en_cours", "termine", "bloque")
 PRIORITIES = ("must", "should", "could", "wont")
@@ -236,6 +237,8 @@ class Dataset:
     # Procès-verbal de recette (même forme que dans le rapport : items, counts, reserves_open)
     acceptance: dict[str, Any] = field(default_factory=lambda: {"items": [], "counts": {}, "reserves_open": 0})
     all_nodes: list[PlanNode] = field(default_factory=list)
+    # Thème de présentation résolu (couleurs de fond, accent, police, contrastes vérifiés)
+    look: Look | None = None
 
     def t(self, key: str, **kw: Any) -> str:
         return tr(self.lang, key, **kw)
@@ -363,6 +366,7 @@ async def gather(
     ids: list[uuid.UUID] | None = None,
     columns: list[str] | None = None,
     now: datetime | None = None,
+    export_theme: str | ExportTheme | None = None,
 ) -> Dataset:
     pid = project.id
     now = schedule.aware(now) or datetime.now(UTC)
@@ -605,6 +609,10 @@ async def gather(
         risks=risks,
         all_nodes=nodes,
     )
+    if not isinstance(export_theme, ExportTheme):
+        export_theme = (await custom.load(db, "exports")).pick(export_theme)
+    ds.look = resolve(export_theme, ds.accent)
+    ds.accent = ds.look.accent
     ds.acceptance = report.acceptance_record(
         acceptances, nodes, [(n, d) for n, d, _ in ordered], lambda u: names.get(u) if u else None
     )

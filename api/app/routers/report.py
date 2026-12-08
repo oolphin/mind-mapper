@@ -114,11 +114,12 @@ async def report_pdf(
     request: Request,
     lang: Literal["fr", "en"] | None = Query(None, description="Langue du rapport (sinon celle de l'utilisateur)"),
     tz: str | None = Query(None, max_length=64, description="Fuseau horaire des heures (Europe/Paris...)"),
+    theme: str | None = Query(None, max_length=40, description="Thème d'export (sinon celui par défaut)"),
     user: User = Depends(require(Action.view)),
     db: AsyncSession = Depends(get_db),
 ):
     """Le rapport complet en PDF, aux couleurs de la Personnalisation."""
-    return await _pdf(project_id, request, lang, tz, user, db, only_pv=False)
+    return await _pdf(project_id, request, lang, tz, user, db, only_pv=False, theme=theme)
 
 
 @router.get("/{project_id}/acceptance.pdf")
@@ -127,18 +128,19 @@ async def acceptance_pdf(
     request: Request,
     lang: Literal["fr", "en"] | None = Query(None, description="Langue du document (sinon celle de l'utilisateur)"),
     tz: str | None = Query(None, max_length=64, description="Fuseau horaire des heures (Europe/Paris...)"),
+    theme: str | None = Query(None, max_length=40, description="Thème d'export (sinon celui par défaut)"),
     user: User = Depends(require(Action.view)),
     db: AsyncSession = Depends(get_db),
 ):
     """Le procès-verbal de recette seul, à faire signer."""
-    return await _pdf(project_id, request, lang, tz, user, db, only_pv=True)
+    return await _pdf(project_id, request, lang, tz, user, db, only_pv=True, theme=theme)
 
 
-async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool) -> Response:
+async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool, theme: str | None = None) -> Response:
     project = await _project(db, project_id)
     lang = lang or request_lang(request)
     data = await report.collect(db, project, lang)
-    look = await report.settings_for_pdf(db, lang)
+    look = await report.settings_for_pdf(db, lang, theme)
     page = report.render_html(data, **look, tz=report.zone(tz), only_pv=only_pv)
     try:
         pdf = await run_in_threadpool(report.render_pdf, page)
@@ -155,7 +157,7 @@ async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool) -> Res
         action="acceptance_pdf" if only_pv else "report_pdf",
         object_type="project",
         object_id=project.id,
-        after={"lang": lang, "size": len(pdf)},
+        after={"lang": lang, "size": len(pdf), "theme": look["look"].theme.key},
     )
     await db.commit()
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", project.code)

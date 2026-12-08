@@ -244,6 +244,7 @@ MESSAGES: dict[str, str] = {
         "The report was changed in the meantime: reload it before saving"
     ),
     "Rapport verrouillé : déverrouillez-le pour le modifier": "Report locked: unlock it to edit it",
+    "Les thèmes ajustés à l'export sont désactivés": "Adjusted export themes are turned off",
     "Le moteur PDF n'est pas disponible sur ce serveur : relancez l'installateur pour le mettre en place": (
         "The PDF engine is not available on this server: run the installer again to set it up"
     ),

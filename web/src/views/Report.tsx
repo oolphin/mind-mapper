@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type ReportData, STATUS_LABEL, type Status } from "../api";
 import { fmtDateTime, lang, t } from "../i18n";
+import { chosenThemeKey } from "../components/ExportMenu";
 
 const STATUSES: Status[] = ["a_faire", "en_cours", "termine", "bloque"];
 
@@ -31,7 +32,7 @@ export function Report({ projectId }: { projectId: string }) {
   const q = useQuery({ queryKey: ["report", projectId], queryFn: () => api.report(projectId), staleTime: 0 });
   const [message, setMessage] = useState("");
   const pdf = useMutation({
-    mutationFn: (l: "fr" | "en") => api.reportPdf(projectId, l),
+    mutationFn: (l: "fr" | "en") => api.reportPdf(projectId, l, chosenThemeKey()),
     onSuccess: () => setMessage(""),
     onError: (e: Error) => setMessage(why(e)),
   });

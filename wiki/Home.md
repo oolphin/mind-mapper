@@ -29,6 +29,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Couleurs](Couleurs)** : une couleur par phase, tâche ou intervention, reprise dans toutes les vues et les exports.
 - **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
 - **[Exports de pilotage](Exports-de-pilotage)** : classeur Excel avec tableaux croisés, dossier PDF et présentation PowerPoint pour un comité.
+- **[Thèmes des exports](Thèmes-des-exports)** : fond uni, dégradé, bandeau ou diagonale, aux couleurs de son choix, pour la présentation, le PDF, le classeur et le rapport.
 
 ## Administrer
 

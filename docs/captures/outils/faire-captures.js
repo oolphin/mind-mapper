@@ -366,6 +366,36 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'themes-export') {
+    // Thèmes des fichiers exportés : l'éditeur de la Personnalisation sur « Océan », puis le choix
+    // du thème dans le bouton Exporter, avec « Mes couleurs » ajustées. Rien n'est enregistré.
+    const a = await session(b, 'admin@demo.fr');
+    await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
+    const sec = a.p.locator('.card:has(h2:text-is("Thèmes des fichiers exportés"))').first();
+    await sec.locator('.xtcard:has-text("Océan")').click(); await a.p.waitForTimeout(300);
+    await sec.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(500);
+    await sec.screenshot({ path: OUT + 'themes-export-personnalisation.png' });
+    await a.ctx.close();
+
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', { viewport: { width: 1600, height: 1300 } });
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(900);
+    await p.click('.mapbar .exportbtn'); await p.waitForTimeout(500);
+    await p.click('.exportpop .xtcard:has-text("Mes couleurs")'); await p.waitForTimeout(300);
+    await p.click('.exportpop .xtadjust summary'); await p.waitForTimeout(300);
+    const pick = p.locator('.exportpop .palset:has-text("Bandeau")');
+    await pick.click(); await p.waitForTimeout(300);
+    const pop = p.locator('.exportpop');
+    const fill = async (label, v) => {
+      const i = pop.locator(`input[aria-label="${label} : code (hex, RGB ou HSL)"]`);
+      await i.fill(v); await i.press('Enter');
+    };
+    await fill('Couleur du fond', '#fefce8');
+    await fill('Couleur du bandeau', '#7c2d12');
+    await p.waitForTimeout(300);
+    await pop.screenshot({ path: OUT + 'themes-export-menu.png' });
+    await ctx.close();
+  }
+
   if (!only || only === 'secours') {
     // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
     const lines = [

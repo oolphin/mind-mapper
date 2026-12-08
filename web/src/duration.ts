@@ -34,3 +34,17 @@ export function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 export const fromLocalInput = (v: string): string | null => (v ? new Date(v).toISOString() : null);
+
+/** Temps de travail en heures, sans passer aux jours : 90 → « 1 h 30 », 1500 → « 25 h ». */
+export function fmtHours(min: number): string {
+  const sign = min < 0 ? "−" : "";
+  const a = Math.abs(Math.round(min));
+  if (a < 60) return sign + t("{n} min", { n: a });
+  const h = Math.floor(a / 60), m = a % 60;
+  return sign + (m ? `${t("{n} h", { n: h })} ${String(m).padStart(2, "0")}` : t("{n} h", { n: h }));
+}
+
+/** Date du jour au format a-m-j (heure locale), pour les champs date et la feuille de temps. */
+export function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}

@@ -15,6 +15,9 @@ import { type MapActions, useMapActions } from "../mapActions";
 import { MOSCOW } from "../registers";
 import { tints, usedColors } from "../colors";
 import { teamColor } from "../teamsView";
+import { AVAIL_LABEL } from "../components/Availability";
+import { TimeSpent } from "../components/TimeSpent";
+import { periodDuring } from "../availability";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
@@ -395,6 +398,10 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
   const qc = useQueryClient();
   const actions = useMapActions(projectId);
   const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
+  // Disponibilités : une personne affectée pendant son congé est signalée ici et dans la liste de choix.
+  const avail = useQuery({ queryKey: ["project-availability", projectId], queryFn: () => api.projectAvailability(projectId) });
+  const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId) });
+  const refreshAvail = () => { void qc.invalidateQueries({ queryKey: ["project-availability", projectId] }); void qc.invalidateQueries({ queryKey: ["project-time", projectId] }); };
   const [creating, setCreating] = useState(false);
   const onError = (e: Error) => {
     alertMsg(e instanceof ApiError && e.status === 409 ? e.message || t("Ce nœud a été modifié par quelqu'un d'autre, la carte est rechargée.")
@@ -403,6 +410,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
   };
   const patch = useMutation({
     mutationFn: (body: NodeChanges) => actions.patch(node, body),
+    onSuccess: refreshAvail,
     onError,
   });
   const add = useMutation({
@@ -416,10 +424,12 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
   const nameOf = (id: string) => people.data?.find((p) => p.id === id)?.display_name ?? "?";
   const addPerson = useMutation({
     mutationFn: ({ id, lead, name }: { id: string; lead?: boolean; name?: string }) => actions.assign(node, id, name ?? nameOf(id), lead),
+    onSuccess: refreshAvail,
     onError,
   });
   const dropPerson = useMutation({
     mutationFn: (id: string) => actions.unassign(node, id, nameOf(id)),
+    onSuccess: refreshAvail,
     onError,
   });
   const person = useMutation({
@@ -450,6 +460,12 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
   const list = (people.data ?? []).filter((p) => p.display_name !== "Compte supprimé");
   const name = new Map(list.map((p) => [p.id, p.display_name]));
   const taken = new Set(node.assignees.map((a) => a.user_id));
+  const slot = sched.data?.items.find((i) => i.id === node.id);
+  const isParent = all.some((n) => n.parent_id === node.id);
+  const conflicts = (avail.data?.conflicts ?? []).filter((c) => c.node_id === node.id);
+  const fmtWhen = (iso: string) => fmtDateTime(iso, { dateStyle: "short", timeStyle: "short" });
+  // Absent pendant la tâche : marqué dans la liste de choix, pour ne pas l'affecter par erreur.
+  const awayOf = (id: string) => (slot && avail.data && !isParent ? periodDuring(avail.data.periods, id, slot.start, slot.end) : null);
 
   return (
     <aside className="card panel" aria-label={t("Détail du nœud")}>
@@ -491,13 +507,27 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
             </li>
           ))}
         </ul>
+        {conflicts.length > 0 && (
+          <ul className="avwarn" role="status">
+            {conflicts.map((c) => (
+              <li key={`${c.user_id}${c.availability_id}`}>
+                {t("{name} est en {kind} du {a} au {b}, pendant cette tâche.", {
+                  name: name.get(c.user_id) ?? "?", kind: t(AVAIL_LABEL[c.kind]).toLowerCase(), a: fmtWhen(c.start_at), b: fmtWhen(c.end_at),
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
         <select aria-label={t("Ajouter un intervenant")} value="" onChange={(e) => {
           if (e.target.value === "__new") { setCreating(true); return; }
           if (e.target.value) addPerson.mutate({ id: e.target.value });
         }}>
           <option value="">{t("+ Ajouter un intervenant…")}</option>
           {list.filter((p) => !taken.has(p.id)).map((p) => (
-            <option key={p.id} value={p.id}>{p.display_name}{p.has_login ? "" : t(" (intervenant)")}</option>
+            <option key={p.id} value={p.id}>
+              {p.display_name}{p.has_login ? "" : t(" (intervenant)")}
+              {awayOf(p.id) ? ` — ${t("absent(e) : {kind}", { kind: t(AVAIL_LABEL[awayOf(p.id)!.kind]).toLowerCase() })}` : ""}
+            </option>
           ))}
           <option value="__new">{t("+ Nouvel intervenant…")}</option>
         </select>
@@ -542,6 +572,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
       <Planning node={node} canEdit={canEdit} onSave={(body) => patch.mutate(body)} />
+      <TimeSpent projectId={projectId} node={node} isParent={isParent} nameOf={(id) => name.get(id) ?? "?"} />
       <Checklist projectId={projectId} node={node} canEdit={canEdit} canCheck={canCheck} onError={onError} actions={actions} />
       <AcceptanceCard key={node.id} projectId={projectId} nodeId={node.id} kind={node.kind} status={node.status} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>

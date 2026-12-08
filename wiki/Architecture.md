@@ -36,6 +36,7 @@ Ce document pose la stack, le découpage de l'application, le modèle de donnée
 | Tâches de fond | Redis + arq | Synchronisation supervision, génération de PDF, imports CSV. |
 | Fichiers | Stockage disque local (ou MinIO installé nativement) + scan ClamAV à l'upload | Les livrables restent chez vous, pas sur un cloud tiers. |
 | PDF du rapport | WeasyPrint (HTML vers PDF) | Le rapport est un template HTML, facile à habiller à la charte LAB-INF0. |
+| Exports de pilotage | XlsxWriter, python-pptx, WeasyPrint | `app/exports/` : `data.py` rassemble les lignes et les synthèses une fois, `xlsx.py`, `pdf.py` et `pptx.py` les mettent en forme. XlsxWriter écrit les formules avec leur valeur calculée ; `pivot.py` ajoute le tableau croisé dynamique (cache actualisé à l'ouverture). Les diapositives sont faites de formes et de graphiques natifs. Rien ne sort du serveur. |
 | Plans réseau | diagrams.net auto-hébergé en iframe | Le fichier `.drawio` est stocké comme livrable versionné, éditable directement depuis l'application. |
 | Déploiement | Installation native sur Debian, Ubuntu, RHEL et dérivés, Fedora : services systemd, PostgreSQL sur l'hôte, Caddy ou nginx en frontal, SELinux et firewalld pris en compte | Pas de conteneur à maintenir, tout se gère avec les outils habituels d'un admin Linux. |
 
@@ -165,7 +166,7 @@ Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `n
 | `deliverable` | project_id, kind (plan_reseau, plan_adressage, matrice_flux, dat, procedure, backup_config, pv_recette, autre), title, owner_id, status (brouillon, relecture, valide, livre) |
 | `deliverable_version` | deliverable_id, number, object_key (MinIO), sha256, size, mime, scan_status, uploaded_by |
 | `incident` | project_id, node_id optionnel, severity (mineur, majeur, critique), description, resolution, opened_at, closed_at |
-| `report` | project_id, summary, deviations, recommendations, generated_pdf_key, signed_by_client, signed_at, locked. Le PDF est fabriqué à la demande (`app/report.py`, WeasyPrint), il n'est pas stocké. |
+| `report` | project_id, summary, deviations, recommendations, generated_pdf_key, signed_by_client, signed_at, locked. Le PDF est fabriqué à la demande (`app/report.py`, WeasyPrint), il n'est pas stocké. Les exports de pilotage (`/projects/{id}/exports/{xlsx,pdf,pptx,csv}`) ne stockent rien non plus : ils lisent les mêmes tables, sans migration. |
 | `template` | name, description, tree (contenu au format d'export d'intervention, remis à zéro, échéances en décalage par rapport au début), kind, source_code, created_by. Voir `app/library.py`. |
 | `audit_log` | at, user_id, ip, action, object_type, object_id, before et after en JSONB. Table en ajout seul : pas d'UPDATE ni de DELETE accordés au rôle applicatif. |
 

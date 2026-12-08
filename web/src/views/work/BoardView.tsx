@@ -12,6 +12,7 @@ import {
   boardItems, boardLanes, type Filter, isLanes, type Lanes, matches, NOBODY_KEY, pathOf, STATUS_ORDER, treeOrder, wipState,
 } from "../../workViews";
 import { Due, Faces, PriorityPill, useStored } from "./shared";
+import { useExportScope } from "../../components/ExportMenu";
 
 const CARD = "application/x-mind-mapper-task";
 /** Chemin court sur une carte : la racine commune à toutes les tâches n'apprend rien, on garde la fin. */
@@ -34,6 +35,13 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
   const items = useMemo(() => boardItems(data).filter((n) => matches(n, filter)), [data, filter]);
   const treeIds = useMemo(() => treeOrder(data).map((r) => r.node.id), [data]);
+  // Export : les cartes du tableau, colonne par colonne, dans l'ordre de la carte.
+  useExportScope({
+    view: "tableau", filtered: true,
+    ids: [...items].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status)
+      || treeIds.indexOf(a.id) - treeIds.indexOf(b.id)).map((n) => n.id),
+    columns: ["wbs", "title", "phase", "status", "pct", "priority", "assignees", "due", "checklist"],
+  });
   const grid = useMemo(() => boardLanes(items, data, lanes, lanes === "phase" ? treeIds : people), [items, data, lanes, people, treeIds]);
   // Le compte de chaque colonne porte sur tout le tableau (filtre compris), tous couloirs confondus.
   const totals = useMemo(() => {

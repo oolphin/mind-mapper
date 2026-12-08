@@ -21,6 +21,8 @@ dependencies = [
   "defusedxml>=0.7",
   "segno>=1.6",
   "weasyprint>=66",
+  "XlsxWriter>=3.2",
+  "python-pptx>=1.0",
 ]
 
 [project.optional-dependencies]

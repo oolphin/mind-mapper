@@ -1,0 +1,834 @@
+"""Présentation de pilotage (.pptx, 16:9) faite de formes et de graphiques PowerPoint natifs.
+
+Rien n'est une image : les graphiques se modifient dans PowerPoint (clic droit > Modifier les
+données), le Gantt, la carte et la matrice des risques sont des formes qu'on peut déplacer ou
+recolorer avant la séance.
+"""
+
+import base64
+import binascii
+import io
+from typing import Any
+
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Emu, Inches, Pt
+
+from .data import PRIORITY_COLORS, RISK_COLORS, STATUSES, Dataset, cell_text
+from .figures import clip, gantt_frame, map_layout
+from .xlsx import mix, on, safe_color
+
+W, H = Inches(13.333), Inches(7.5)
+MARGIN = Inches(0.5)
+FONT = "Calibri"
+INK = "1F2933"
+MUTED = "6B7280"
+GANTT_ROWS = 22
+TABLE_ROWS = 14
+
+
+def rgb(color: str) -> RGBColor:
+    return RGBColor.from_string(safe_color(color).lstrip("#").upper())
+
+
+def _text(
+    shape, text: str, size: float = 12, bold: bool = False, color: str = INK, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP
+) -> None:
+    tf = shape.text_frame
+    tf.clear()
+    tf.word_wrap = True
+    tf.vertical_anchor = anchor
+    tf.margin_left = tf.margin_right = Inches(0.08)
+    tf.margin_top = tf.margin_bottom = Inches(0.04)
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        para.alignment = align
+        run = para.add_run()
+        run.text = line
+        run.font.size = Pt(size)
+        run.font.bold = bold
+        run.font.name = FONT
+        run.font.color.rgb = rgb("#" + color.lstrip("#"))
+
+
+def _box(
+    slide,
+    x,
+    y,
+    w,
+    h,
+    fill: str | None = None,
+    line: str | None = None,
+    shape=MSO_SHAPE.RECTANGLE,
+    radius: float | None = None,
+):
+    s = slide.shapes.add_shape(shape, x, y, w, h)
+    if radius is not None and shape == MSO_SHAPE.ROUNDED_RECTANGLE:
+        s.adjustments[0] = radius
+    if fill:
+        s.fill.solid()
+        s.fill.fore_color.rgb = rgb(fill)
+    else:
+        s.fill.background()
+    if line:
+        s.line.color.rgb = rgb(line)
+        s.line.width = Pt(1)
+    else:
+        s.line.fill.background()
+    s.shadow.inherit = False
+    return s
+
+
+def _label(slide, x, y, w, h, text: str, **kw):
+    tb = slide.shapes.add_textbox(x, y, w, h)
+    _text(tb, text, **kw)
+    return tb
+
+
+class Deck:
+    def __init__(self, ds: Dataset):
+        self.ds = ds
+        self.prs = Presentation()
+        self.prs.slide_width, self.prs.slide_height = W, H
+        self.blank = self.prs.slide_layouts[6]
+        self.accent = safe_color(ds.accent)
+        self.count = 0
+        self.logo = _logo(ds.logo)
+
+    def slide(self, title: str, subtitle: str | None = None):
+        s = self.prs.slides.add_slide(self.blank)
+        self.count += 1
+        ds = self.ds
+        _box(s, 0, 0, W, Inches(0.12), fill=self.accent)
+        _label(
+            s,
+            MARGIN,
+            Inches(0.25),
+            W - 2 * MARGIN - Inches(1.6),
+            Inches(0.6),
+            title,
+            size=24,
+            bold=True,
+            color=mix(self.accent, "#000000", 0.3),
+        )
+        if subtitle:
+            _label(s, MARGIN, Inches(0.8), W - 2 * MARGIN, Inches(0.35), subtitle, size=11, color=MUTED)
+        if self.logo:
+            try:
+                s.shapes.add_picture(io.BytesIO(self.logo), W - MARGIN - Inches(1.4), Inches(0.25), height=Inches(0.5))
+            except Exception:  # noqa: BLE001 - logo illisible : on continue sans lui
+                self.logo = None
+        foot = f"{ds.app_name} · {ds.project.code} · {ds.t('deck_title')} · {ds.t('copyright')}"
+        _label(s, MARGIN, H - Inches(0.4), W - 2 * MARGIN - Inches(1), Inches(0.3), foot, size=8, color=MUTED)
+        _label(
+            s,
+            W - MARGIN - Inches(1),
+            H - Inches(0.4),
+            Inches(1),
+            Inches(0.3),
+            str(self.count),
+            size=8,
+            color=MUTED,
+            align=PP_ALIGN.RIGHT,
+        )
+        return s
+
+
+def _logo(value: str | None) -> bytes | None:
+    if not value or not value.startswith("data:image/") or ";base64," not in value:
+        return None
+    if value.startswith("data:image/svg"):
+        return None  # PowerPoint n'accepte pas de SVG par cette voie
+    try:
+        return base64.b64decode(value.split(",", 1)[1], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def build(ds: Dataset) -> bytes:
+    d = Deck(ds)
+    _cover(d)
+    _summary(d)
+    _phases(d)
+    _people(d)
+    _gantt(d)
+    _attention(d)
+    _risks(d)
+    _map(d)
+    _tasks(d)
+    _decisions(d)
+    out = io.BytesIO()
+    d.prs.core_properties.title = f"{ds.project.code} · {ds.project.title}"
+    d.prs.core_properties.subject = ds.t("deck_title")
+    d.prs.core_properties.author = ds.app_name
+    d.prs.core_properties.comments = ds.t("copyright")
+    d.prs.save(out)
+    return out.getvalue()
+
+
+# --- Diapositives ----------------------------------------------------------------------------
+
+
+def _cover(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    s = d.prs.slides.add_slide(d.blank)
+    d.count += 1
+    _box(s, 0, 0, W, H, fill=d.accent)
+    _box(s, 0, Inches(5.2), W, Inches(2.3), fill=mix(d.accent, "#000000", 0.25))
+    fg = on(d.accent)
+    _label(
+        s,
+        Inches(0.8),
+        Inches(1.4),
+        Inches(11.5),
+        Inches(0.5),
+        f"{t('deck_title')} · {ds.app_name}".upper(),
+        size=14,
+        bold=True,
+        color=fg,
+    )
+    _label(s, Inches(0.8), Inches(2.0), Inches(11.5), Inches(1.6), ds.project.title, size=40, bold=True, color=fg)
+    _label(
+        s,
+        Inches(0.8),
+        Inches(3.6),
+        Inches(11.5),
+        Inches(0.5),
+        f"{ds.project.code} · {ds.kind_label}",
+        size=18,
+        color=fg,
+    )
+    when = ds.now.astimezone(ds.tz).strftime("%d/%m/%Y %H:%M")
+    _label(
+        s,
+        Inches(0.8),
+        Inches(5.55),
+        Inches(11.5),
+        Inches(0.4),
+        t("generated", date=when, zone=ds.zone_name),
+        size=14,
+        color="#ffffff",
+    )
+    _label(s, Inches(0.8), Inches(6.0), Inches(11.5), Inches(0.4), ds.scope_text(), size=12, color="#E5E7EB")
+    leads = ", ".join(ds.leads)
+    if leads:
+        _label(s, Inches(0.8), Inches(6.4), Inches(11.5), Inches(0.4), leads, size=12, color="#E5E7EB")
+    if d.logo:
+        try:
+            pic = s.shapes.add_picture(io.BytesIO(d.logo), Inches(0.8), Inches(0.5), height=Inches(0.7))
+            pic.line.fill.background()
+        except Exception:  # noqa: BLE001
+            d.logo = None
+
+
+def _summary(d: Deck) -> None:
+    ds, t, k = d.ds, d.ds.t, d.ds.kpi
+    s = d.slide(t("s_summary"), ds.scope_text())
+    tiles = [
+        (t("k_progress"), f"{k['pct']} %", False),
+        (t("k_tasks"), str(k["tasks"]), False),
+        (t("k_done"), str(k["done"]), False),
+        (t("k_blocked"), str(k["blocked"]), k["blocked"] > 0),
+        (t("k_late"), str(k["late"]), k["late"] > 0),
+        (t("k_items"), f"{k['items_done']}/{k['items_total']}", False),
+    ]
+    tw = (W - 2 * MARGIN - Inches(0.15) * 5) / 6
+    soft = mix(d.accent, "#ffffff", 0.9)
+    for i, (label, value, hot) in enumerate(tiles):
+        x = MARGIN + i * (tw + Inches(0.15))
+        _box(s, x, Inches(1.3), tw, Inches(1.25), fill=soft, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08)
+        _label(
+            s,
+            x + Inches(0.1),
+            Inches(1.35),
+            tw - Inches(0.2),
+            Inches(0.3),
+            label.upper(),
+            size=10,
+            bold=True,
+            color=MUTED,
+        )
+        _label(
+            s,
+            x + Inches(0.1),
+            Inches(1.65),
+            tw - Inches(0.2),
+            Inches(0.8),
+            value,
+            size=32,
+            bold=True,
+            color="#B91C1C" if hot else mix(d.accent, "#000000", 0.3),
+        )
+    # Anneau des statuts
+    data = CategoryChartData()
+    data.categories = [ds.status_label(st) for st in STATUSES]
+    data.add_series(t("t_tasks"), [k["by_status"][st] for st in STATUSES])
+    gf = s.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, MARGIN, Inches(2.8), Inches(5.2), Inches(4.1), data)
+    chart = gf.chart
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.RIGHT
+    chart.legend.include_in_layout = False
+    chart.legend.font.size = Pt(11)
+    plot = chart.plots[0]
+    plot.has_data_labels = True
+    plot.data_labels.font.size = Pt(11)
+    plot.data_labels.font.bold = True
+    plot.data_labels.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    for i, st in enumerate(STATUSES):
+        pt = plot.series[0].points[i]
+        pt.format.fill.solid()
+        pt.format.fill.fore_color.rgb = rgb(ds.status_color(st))
+    # Dates et repères
+    facts = [
+        (t("k_window"), " → ".join(x for x in (ds.fmt(k["window_start"]), ds.fmt(k["window_end"])) if x) or "—"),
+        (t("k_end"), ds.fmt(k["end"]) or "—"),
+        (t("k_rollback"), ds.fmt(k["no_return"]) or "—"),
+        (t("k_overrun"), f"{k['overrun_min'] / 60:.1f} h" if k["overrun_min"] else "—"),
+        (t("k_critical"), str(k["critical"])),
+        (t("k_keypoints"), str(k["keypoints"])),
+        (t("k_risks"), str(k["risks_open"])),
+        (t("k_load"), f"{k['hours']} h"),
+    ]
+    tbl = s.shapes.add_table(len(facts), 2, Inches(6.2), Inches(2.95), Inches(6.6), Inches(0.42) * len(facts)).table
+    tbl.columns[0].width = Inches(2.8)
+    tbl.columns[1].width = Inches(3.8)
+    for i, (label, value) in enumerate(facts):
+        _cell(tbl.cell(i, 0), label, size=12, color=MUTED, fill="#FFFFFF" if i % 2 else "#F9FAFB")
+        hot = label == t("k_overrun") and k["overrun_min"]
+        _cell(
+            tbl.cell(i, 1),
+            value,
+            size=12,
+            bold=bool(hot),
+            color="#B91C1C" if hot else INK,
+            fill="#FFFFFF" if i % 2 else "#F9FAFB",
+        )
+
+
+def _cell(
+    cell,
+    text: str,
+    size: float = 10,
+    bold: bool = False,
+    color: str = INK,
+    fill: str | None = None,
+    align=PP_ALIGN.LEFT,
+) -> None:
+    cell.text = ""
+    tf = cell.text_frame
+    tf.word_wrap = True
+    para = tf.paragraphs[0]
+    para.alignment = align
+    run = para.add_run()
+    run.text = text
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.name = FONT
+    run.font.color.rgb = rgb("#" + color.lstrip("#"))
+    cell.margin_left = cell.margin_right = Inches(0.06)
+    cell.margin_top = cell.margin_bottom = Inches(0.03)
+    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+    if fill:
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = rgb(fill)
+
+
+def _table(
+    d: Deck,
+    slide,
+    heads: list[str],
+    rows: list[list[Any]],
+    x,
+    y,
+    w,
+    widths: list[float] | None = None,
+    size: float = 10,
+):
+    """rows : liste de cellules, chacune texte ou (texte, couleur de fond)."""
+    head_fill = mix(d.accent, "#000000", 0.2)
+    shape = slide.shapes.add_table(len(rows) + 1, len(heads), x, y, w, Inches(0.36) * (len(rows) + 1))
+    tbl = shape.table
+    if widths:
+        total = sum(widths)
+        for j, wj in enumerate(widths):
+            tbl.columns[j].width = Emu(int(w * wj / total))
+    for j, h in enumerate(heads):
+        _cell(tbl.cell(0, j), h, size=size, bold=True, color=on(head_fill), fill=head_fill)
+    for i, row in enumerate(rows, start=1):
+        for j, v in enumerate(row):
+            fill = "#FFFFFF" if i % 2 else "#F9FAFB"
+            if isinstance(v, tuple):
+                text, bg = v
+                _cell(tbl.cell(i, j), text, size=size, bold=True, color=on(bg), fill=bg)
+            else:
+                _cell(tbl.cell(i, j), str(v), size=size, fill=fill)
+    return tbl
+
+
+def _phases(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    if not ds.by_phase:
+        return
+    s = d.slide(f"{t('s_progress')} · {t('t_phase')}", ds.scope_text())
+    data = CategoryChartData()
+    data.categories = [clip(g.label, 30) for g in ds.by_phase]
+    for st in STATUSES:
+        data.add_series(ds.status_label(st), [g.by_status[st] for g in ds.by_phase])
+    gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_STACKED, MARGIN, Inches(1.3), Inches(7.2), Inches(5.6), data)
+    ch = gf.chart
+    ch.has_legend = True
+    ch.legend.position = XL_LEGEND_POSITION.BOTTOM
+    ch.legend.include_in_layout = False
+    ch.category_axis.reverse_order = True
+    ch.category_axis.tick_labels.font.size = Pt(11)
+    ch.value_axis.tick_labels.font.size = Pt(10)
+    ch.value_axis.has_major_gridlines = True
+    ch.plots[0].gap_width = 60
+    for i, st in enumerate(STATUSES):
+        ser = ch.plots[0].series[i]
+        ser.format.fill.solid()
+        ser.format.fill.fore_color.rgb = rgb(ds.status_color(st))
+    rows = []
+    for g in ds.by_phase:
+        rows.append(
+            [clip(g.label, 28), str(g.tasks), f"{g.pct} %", str(g.late) if g.late else "", f"{g.minutes / 60:.1f}"]
+        )
+    _table(
+        d,
+        s,
+        [t("t_phase"), t("t_tasks"), t("k_progress"), t("k_late"), t("t_hours")],
+        rows[:13],
+        Inches(7.9),
+        Inches(1.4),
+        Inches(4.9),
+        [3.2, 1, 1.3, 1.1, 1.1],
+        size=11,
+    )
+
+
+def _people(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    groups = ds.by_person[:14]
+    if not groups:
+        return
+    s = d.slide(f"{t('k_load')} · {t('s_person')}", ds.scope_text())
+    data = CategoryChartData()
+    data.categories = [clip(g.label, 24) for g in groups]
+    data.add_series(t("t_hours"), [round(g.minutes / 60, 1) for g in groups])
+    gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, MARGIN, Inches(1.3), Inches(6.4), Inches(5.6), data)
+    ch = gf.chart
+    ch.has_legend = False
+    ch.category_axis.reverse_order = True
+    ch.category_axis.tick_labels.font.size = Pt(11)
+    ch.value_axis.has_major_gridlines = True
+    plot = ch.plots[0]
+    plot.gap_width = 50
+    plot.has_data_labels = True
+    plot.data_labels.font.size = Pt(10)
+    plot.data_labels.number_format = "0.0"
+    plot.data_labels.number_format_is_linked = False
+    plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
+    plot.series[0].format.fill.solid()
+    plot.series[0].format.fill.fore_color.rgb = rgb(d.accent)
+    rows = []
+    for g in groups:
+        rows.append(
+            [
+                clip(g.label, 24),
+                str(g.tasks),
+                str(g.by_status["termine"]),
+                str(g.by_status["en_cours"]),
+                (str(g.by_status["bloque"]), "#DC2626") if g.by_status["bloque"] else "",
+                f"{g.done_pct} %",
+            ]
+        )
+    _table(
+        d,
+        s,
+        [
+            t("t_person"),
+            t("t_tasks"),
+            ds.status_label("termine"),
+            ds.status_label("en_cours"),
+            ds.status_label("bloque"),
+            t("t_pct_done"),
+        ],
+        rows,
+        Inches(7.1),
+        Inches(1.4),
+        Inches(5.7),
+        [3, 1, 1.2, 1.2, 1.1, 1.2],
+        size=10,
+    )
+
+
+def _gantt(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    frame = gantt_frame(ds)
+    if frame is None:
+        return
+    rows = frame.rows
+    pages = [rows[i : i + GANTT_ROWS] for i in range(0, len(rows), GANTT_ROWS)][:8]
+    label_w = Inches(3.6)
+    x0 = MARGIN + label_w
+    chart_w = W - MARGIN - x0
+    for n, part in enumerate(pages, start=1):
+        title = t("s_gantt") + (f" ({n}/{len(pages)})" if len(pages) > 1 else "")
+        s = d.slide(title, t("gantt_note"))
+        top = Inches(1.55)
+        row_h = Inches(0.235)
+        height = row_h * len(part)
+        k = ds.kpi
+        if k.get("window_start") and k.get("window_end"):
+            a, b = max(k["window_start"], frame.lo), min(k["window_end"], frame.hi)
+            if b > a:
+                xa = x0 + int(chart_w * frame.x(a, 1))
+                xb = x0 + int(chart_w * frame.x(b, 1))
+                _box(s, xa, top - Inches(0.05), xb - xa, height + Inches(0.1), fill=mix(d.accent, "#ffffff", 0.88))
+                _label(s, xa, top - Inches(0.42), Inches(1.5), Inches(0.25), t("t_window"), size=8, color=MUTED)
+        for when, text in frame.ticks[:: max(1, len(frame.ticks) // 14)]:
+            x = x0 + int(chart_w * frame.x(when, 1))
+            ln = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, x, top - Inches(0.08), x, top + height)
+            ln.line.color.rgb = rgb("#E5E7EB")
+            ln.line.width = Pt(0.75)
+            _label(s, x - Inches(0.05), top - Inches(0.3), Inches(0.9), Inches(0.22), text, size=8, color=MUTED)
+        for i, r in enumerate(part):
+            y = top + row_h * i
+            indent = Inches(0.12) * min(r.depth, 6)
+            _label(
+                s,
+                MARGIN + indent,
+                y - Inches(0.03),
+                label_w - indent,
+                row_h,
+                f"{r.wbs}  {clip(r.title, 40)}",
+                size=9,
+                bold=not r.leaf,
+            )
+            xa = x0 + int(chart_w * frame.x(r.start, 1))
+            xb = x0 + int(chart_w * frame.x(r.end, 1))
+            if r.kind == "jalon" or xb - xa < Inches(0.03):
+                m = _box(
+                    s,
+                    xa - Inches(0.08),
+                    y + Inches(0.04),
+                    Inches(0.16),
+                    Inches(0.16),
+                    fill="#DC2626" if r.critical else "#111827",
+                    shape=MSO_SHAPE.DIAMOND,
+                )
+                m.name = r.title
+                continue
+            if not r.leaf:
+                _box(s, xa, y + Inches(0.09), max(xb - xa, Inches(0.03)), Inches(0.07), fill="#475569")
+                continue
+            color = safe_color(ds.status_color(r.status))
+            bar = _box(
+                s,
+                xa,
+                y + Inches(0.04),
+                max(xb - xa, Inches(0.04)),
+                row_h - Inches(0.08),
+                fill=mix(color, "#ffffff", 0.55),
+                line="#DC2626" if r.critical else color,
+            )
+            bar.name = r.title
+            if r.critical:
+                bar.line.width = Pt(1.75)
+            if r.pct:
+                _box(
+                    s,
+                    xa,
+                    y + Inches(0.04),
+                    max(int((xb - xa) * r.pct / 100), Inches(0.02)),
+                    row_h - Inches(0.08),
+                    fill=color,
+                )
+        if frame.lo <= ds.now <= frame.hi:
+            x = x0 + int(chart_w * frame.x(ds.now, 1))
+            ln = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, x, top - Inches(0.08), x, top + height)
+            ln.line.color.rgb = rgb("#DC2626")
+            ln.line.width = Pt(1.25)
+            _label(s, x + Inches(0.03), top + height, Inches(1.2), Inches(0.22), t("t_today"), size=8, color="#DC2626")
+
+
+def _attention(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    alerts = ds.alerts
+    if not alerts:
+        s = d.slide(t("s_attention"), ds.scope_text())
+        _label(s, MARGIN, Inches(1.5), Inches(10), Inches(0.5), t("t_empty"), size=16, color=MUTED)
+        return
+    pages = [alerts[i : i + 10] for i in range(0, min(len(alerts), 30), 10)]
+    for n, part in enumerate(pages, start=1):
+        title = t("s_attention") + (f" ({n}/{len(pages)})" if len(pages) > 1 else "")
+        s = d.slide(title, ds.scope_text())
+        rows = []
+        for r, why in part:
+            color = safe_color(ds.status_color(r.status))
+            rows.append(
+                [
+                    r.wbs,
+                    clip(r.title, 60),
+                    clip(r.phase or "", 26),
+                    (ds.status_label(r.status), color),
+                    ds.fmt(r.due),
+                    f"{r.late_days:.1f}" if r.late else "",
+                    clip(", ".join(r.assignees), 34),
+                    " · ".join(why),
+                ]
+            )
+        _table(
+            d,
+            s,
+            [
+                t("c_wbs"),
+                t("c_title"),
+                t("c_phase"),
+                t("c_status"),
+                t("c_due"),
+                t("c_late_days"),
+                t("c_assignees"),
+                t("t_reason"),
+            ],
+            rows,
+            MARGIN,
+            Inches(1.35),
+            W - 2 * MARGIN,
+            [0.7, 3, 1.6, 1.1, 1.4, 0.8, 2, 2.8],
+            size=10,
+        )
+
+
+def _risks(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    s = d.slide(t("s_risks"))
+    if not ds.risks:
+        _label(s, MARGIN, Inches(1.5), Inches(11), Inches(0.5), t("r_none"), size=16, color=MUTED)
+        return
+    cell = Inches(0.78)
+    x0, y0 = MARGIN + Inches(0.5), Inches(1.4)
+    for pv in range(1, 6):
+        for iv in range(1, 6):
+            score = pv * iv
+            level = 3 if score >= 15 else 2 if score >= 10 else 1 if score >= 5 else 0
+            x = x0 + (iv - 1) * cell
+            y = y0 + (5 - pv) * cell
+            box = _box(
+                s,
+                x,
+                y,
+                cell - Inches(0.04),
+                cell - Inches(0.04),
+                fill=mix(RISK_COLORS[level], "#ffffff", 0.5),
+                shape=MSO_SHAPE.ROUNDED_RECTANGLE,
+                radius=0.1,
+            )
+            n = sum(1 for r in ds.risks if r["p"] == pv and r["i"] == iv and r["state"] != "clos")
+            if n:
+                _text(box, str(n), size=18, bold=True, color="#111827", align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    for i in range(1, 6):
+        _label(
+            s,
+            x0 + (i - 1) * cell,
+            y0 + 5 * cell,
+            cell,
+            Inches(0.3),
+            str(i),
+            size=10,
+            color=MUTED,
+            align=PP_ALIGN.CENTER,
+        )
+        _label(
+            s,
+            x0 - Inches(0.35),
+            y0 + (5 - i) * cell + Inches(0.25),
+            Inches(0.3),
+            Inches(0.3),
+            str(i),
+            size=10,
+            color=MUTED,
+            align=PP_ALIGN.CENTER,
+        )
+    _label(
+        s,
+        x0,
+        y0 + 5 * cell + Inches(0.3),
+        5 * cell,
+        Inches(0.3),
+        f"{t('r_impact')} →",
+        size=11,
+        bold=True,
+        align=PP_ALIGN.CENTER,
+    )
+    tb = _label(
+        s,
+        x0 - Inches(1.35),
+        y0 + 2.3 * cell,
+        Inches(2),
+        Inches(0.3),
+        f"{t('r_proba')} →",
+        size=11,
+        bold=True,
+        align=PP_ALIGN.CENTER,
+    )
+    tb.rotation = -90
+    rows = []
+    for r in ds.risks[:11]:
+        color = RISK_COLORS[r["level"]]
+        rows.append(
+            [
+                clip(r["title"], 46),
+                t("r_" + r["state"]),
+                f"{r['p']}×{r['i']}",
+                (t(f"r_lvl{r['level']}"), color),
+                clip(r["owner"] or "", 20),
+                clip(r["notes"] or "", 70),
+            ]
+        )
+    _table(
+        d,
+        s,
+        [t("r_title"), t("r_state"), "P×I", t("r_level"), t("r_owner"), t("r_notes")],
+        rows,
+        Inches(5.0),
+        Inches(1.35),
+        W - MARGIN - Inches(5.0),
+        [3, 1.4, 0.7, 1, 1.4, 3.2],
+        size=9,
+    )
+
+
+def _map(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    pos = map_layout(ds)
+    if not pos or len(pos) > 160:
+        return
+    s = d.slide(t("s_map"), t("map_note"))
+    xs = [p[0] for p in pos.values()]
+    ys = [p[1] for p in pos.values()]
+    x0, y0 = min(xs), min(ys)
+    wv = max(p[0] + p[2] for p in pos.values()) - x0
+    hv = max(p[1] + p[3] for p in pos.values()) - y0
+    area_w, area_h = W - 2 * MARGIN, H - Inches(1.3) - Inches(0.5)
+    scale = min(area_w / wv, area_h / hv, Inches(1) / 90)
+    ox = MARGIN + (area_w - wv * scale) / 2
+    oy = Inches(1.25) + (area_h - hv * scale) / 2
+
+    def place(nid):
+        x, y, w, h = pos[nid]
+        return int(ox + (x - x0) * scale), int(oy + (y - y0) * scale), int(w * scale), int(h * scale)
+
+    shapes = {}
+    by_id = {r.id: r for r in ds.rows}
+    font = max(6, min(12, 11 * scale / (Inches(1) / 90)))
+    for nid in pos:
+        r = by_id[nid]
+        x, y, w, h = place(nid)
+        color = safe_color(ds.status_color(r.state))
+        fill = mix(d.accent, "#ffffff", 0.82) if r.kind == "phase" else "#ffffff"
+        box = _box(s, x, y, w, h, fill=fill, line=color, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.18)
+        box.line.width = Pt(2 if r.critical and r.leaf else 1.25)
+        box.name = r.title
+        _text(
+            box,
+            f"{clip(r.title, 34)}\n{ds.status_label(r.state)} · {r.pct} %",
+            size=font,
+            bold=r.kind == "phase" or not r.leaf,
+            anchor=MSO_ANCHOR.MIDDLE,
+        )
+        para = box.text_frame.paragraphs[1]
+        for run in para.runs:
+            run.font.size = Pt(max(5, font - 2))
+            run.font.bold = False
+            run.font.color.rgb = rgb("#4B5563")
+        shapes[nid] = box
+    for a, b, kind in ds.links:
+        if a not in shapes or b not in shapes:
+            continue
+        ax, ay, aw, ah = place(a)
+        bx, by, bw, bh = place(b)
+        if kind == "tree":
+            c = s.shapes.add_connector(MSO_CONNECTOR.CURVE, ax + aw, ay + ah // 2, bx, by + bh // 2)
+            c.begin_connect(shapes[a], 3)
+            c.end_connect(shapes[b], 1)
+            c.line.color.rgb = rgb("#94A3B8")
+            c.line.width = Pt(1.25)
+        else:
+            c = s.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, ax + aw // 2, ay + ah, bx + bw // 2, by)
+            c.line.color.rgb = rgb("#F59E0B")
+            c.line.width = Pt(1.25)
+            c.line.dash_style = 4  # tirets
+
+
+def _tasks(d: Deck) -> None:
+    ds, t = d.ds, d.ds.t
+    cols = [c for c in ds.columns if c != "description"][:9]
+    if "title" not in cols:
+        cols = ["title", *cols[:8]]
+    widths = {"title": 3.4, "phase": 1.6, "assignees": 1.8, "teams": 1.4, "parent": 1.6, "priority": 1.4}
+    rows_all = ds.rows
+    pages = [rows_all[i : i + TABLE_ROWS] for i in range(0, min(len(rows_all), TABLE_ROWS * 10), TABLE_ROWS)]
+    for n, part in enumerate(pages, start=1):
+        title = t("s_tasks") + (f" ({n}/{len(pages)})" if len(pages) > 1 else "")
+        s = d.slide(title, ds.scope_text())
+        rows = []
+        for r in part:
+            line = []
+            for c in cols:
+                if c == "status":
+                    line.append((ds.status_label(r.status), safe_color(ds.status_color(r.status))))
+                elif c == "priority" and r.priority:
+                    line.append((ds.priority_label(r.priority), PRIORITY_COLORS[r.priority]))
+                elif c == "title":
+                    line.append(("  " * min(r.depth, 6)) + clip(r.title, 58 - 2 * min(r.depth, 6)))
+                else:
+                    line.append(clip(cell_text(ds, r, c), 40))
+            rows.append(line)
+        _table(
+            d,
+            s,
+            [t(f"c_{c}") for c in cols],
+            rows,
+            MARGIN,
+            Inches(1.3),
+            W - 2 * MARGIN,
+            [widths.get(c, 1.0) for c in cols],
+            size=9,
+        )
+    if len(rows_all) > TABLE_ROWS * 10:
+        s = d.prs.slides[-1]
+        _label(
+            s,
+            MARGIN,
+            H - Inches(0.75),
+            Inches(8),
+            Inches(0.3),
+            t("t_more", n=len(rows_all) - TABLE_ROWS * 10),
+            size=9,
+            color=MUTED,
+        )
+
+
+def _decisions(d: Deck) -> None:
+    t = d.ds.t
+    s = d.slide(t("s_decisions"), t("decisions_hint"))
+    rows = [[str(i), "", "", ""] for i in range(1, 8)]
+    tbl = _table(
+        d,
+        s,
+        ["#", t("t_decision"), t("t_owner"), t("t_deadline")],
+        rows,
+        MARGIN,
+        Inches(1.4),
+        W - 2 * MARGIN,
+        [0.5, 7, 2.5, 2],
+        size=12,
+    )
+    for i in range(1, 8):
+        tbl.rows[i].height = Inches(0.6)

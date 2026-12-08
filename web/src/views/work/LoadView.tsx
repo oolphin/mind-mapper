@@ -19,6 +19,7 @@ import { fmtDateTime, fmtNumber, t } from "../../i18n";
 import { hideCollapsed, NOBODY_KEY, treeOrder } from "../../workViews";
 import { computeLoad, type LoadItem, loadLevel, type LoadPreset, presetRange, shiftRange } from "../../workload";
 import { useStored } from "./shared";
+import { useExportScope } from "../../components/ExportMenu";
 import { Grip, MoveButtons, type MoveFn, useTreeMove } from "./treeMove";
 
 interface Settings { unit: "h" | "j"; hoursPerDay: number; weekends: boolean | "auto"; warn: number; onlyPeriod: boolean }
@@ -75,6 +76,16 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
     return [...ids].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   }, [nodes, nameOf]);
   const load = useMemo(() => (range ? computeLoad(items, people, { ...opts, from: range.from, to: range.to }) : null), [items, people, opts, range]);
+  // Export : les lignes de la charge (tâches de la chronologie, limitées à la période si demandé).
+  const exportIds = useMemo(() => {
+    const inPlan = new Set(items.map((i) => i.id));
+    return treeOrder(nodes.filter((n) => inPlan.has(n.id)))
+      .filter((r) => !opts.onlyPeriod || !load || load.cells.has(r.node.id)).map((r) => r.node.id);
+  }, [items, nodes, opts.onlyPeriod, load]);
+  useExportScope(s ? {
+    view: "charge", ids: exportIds, filtered: opts.onlyPeriod || exportIds.length !== nodes.length,
+    columns: ["n", "wbs", "title", "assignees", "teams", "start", "end", "duration", "status", "pct"],
+  } : null);
 
   if (sched.isPending) return <div className="card workview"><p>{t("Chargement…")}</p></div>;
   if (sched.error || !s || !range || !load) return <div className="card workview"><p className="err">{sched.error?.message}</p></div>;

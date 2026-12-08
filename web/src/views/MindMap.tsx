@@ -25,6 +25,8 @@ import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute
 import { placeAll } from "../layout";
 import { newlyCleared } from "../pasteList";
 import { ChecklistProvider } from "../components/ChecklistBlock";
+import { ExportMenu, ExportScopeProvider } from "../components/ExportMenu";
+import type { ExportScope } from "../exportScope";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
 import { BoardView } from "./work/BoardView";
@@ -352,6 +354,8 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   // Vue choisie (carte, liste, tableau, calendrier) : toutes lisent les mêmes tâches.
   const [view, setView] = useStored<WorkView>("mm.vue", "carte", isWorkView);
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  // Ce que la vue affichée exporte (tâches filtrées, colonnes) ; la carte exporte tout.
+  const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   useEffect(() => setFilter(NO_FILTER), [projectId]);
   // Le statut se change avec le droit de suivre l'avancement : le technicien le peut, le lecteur non.
   const canStatus = canEdit || canCheck;
@@ -911,6 +915,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         </select>
       )}
       </>}
+      <ExportMenu projectId={projectId} scope={view === "carte" ? { view: "carte", filtered: false } : exportScope} onError={setMessage} />
       {canEdit && (
         <button className={`btn ghost small tb${trashOpen ? " on" : ""}`} aria-expanded={trashOpen} aria-label={t("Corbeille")}
           onClick={() => { setTrashOpen((v) => !v); setTodoOpen(false); setPop(null); }}
@@ -942,6 +947,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   return (
     <Workspace tools={tools} map={view !== "carte" ? (
       <ChecklistProvider value={listActions}>
+      <ExportScopeProvider onScope={setExportScope}>
       <div className="workwrap">
         <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
@@ -986,6 +992,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         {notice && <UndoToast message={notice.message} onClose={closeNotice}
           onUndo={() => { if (history.nextUndo === notice.step) void run("undo"); }} />}
       </div>
+      </ExportScopeProvider>
       </ChecklistProvider>
     ) : (
       <div className="card map">

@@ -10,6 +10,7 @@ import {
   boardItems, byDay, calendarDate, dayKey, type Filter, fromKey, matches, monthDays, moveToDay, weekDays,
 } from "../../workViews";
 import { useStored } from "./shared";
+import { useExportScope } from "../../components/ExportMenu";
 
 const TASK = "application/x-mind-mapper-day";
 type Span = "mois" | "semaine";
@@ -39,6 +40,12 @@ export function CalendarView({ projectId, data, filter, selected, onSelect, canE
   const days = useMemo(() => (span === "mois" ? monthDays(anchor.getFullYear(), anchor.getMonth()) : weekDays(anchor)), [span, anchor]);
   const map = useMemo(() => byDay(shown), [shown]);
   const undated = useMemo(() => boardItems(shown).filter((n) => !calendarDate(n) && n.status !== "termine"), [shown]);
+  // Export : les tâches de la période affichée, jour par jour.
+  useExportScope({
+    view: "calendrier", filtered: true,
+    ids: days.flatMap((d) => (map.get(dayKey(d)) ?? []).map((n) => n.id)),
+    columns: ["wbs", "title", "phase", "status", "due", "start", "assignees", "priority", "pct"],
+  });
   const today = dayKey(new Date());
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
 

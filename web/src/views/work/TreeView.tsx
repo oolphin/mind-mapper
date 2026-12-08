@@ -23,6 +23,8 @@ import { hideCollapsed, NOBODY_KEY, PRIORITIES, STATUS_ORDER, treeOrder } from "
 import { Menu } from "./ListView";
 import { Faces, PRIORITY_LABEL, useStored } from "./shared";
 import { Grip, MoveButtons, useTreeMove } from "./treeMove";
+import { useExportScope } from "../../components/ExportMenu";
+import { exportColumns, TREE_TO_EXPORT } from "../../exportScope";
 
 type Col = "id" | "prio" | "pct" | "est" | "passe" | "debut" | "echeance" | "personnes" | "statut";
 const COLS: { id: Col; label: string; tip: string }[] = [
@@ -102,11 +104,16 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
   };
   const sorted = useMemo(() => (sort.key ? sortTree(base, sortKey, sort.desc) : base), [base, sort, prog, est, spent]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtered = isTreeFiltered(filter);
+  const kept = useMemo(() => filterTree(sorted, filter), [sorted, filter]);
+  // Export : toutes les lignes retenues par les filtres, dans l'ordre affiché (branches repliées comprises).
+  useExportScope({
+    view: "arbre", ids: kept.map((r) => r.node.id), filtered: filtered || !!sort.key,
+    columns: exportColumns(cols, TREE_TO_EXPORT, ["title", "kind", "phase"]),
+  });
   const rows = useMemo(() => {
-    const kept = filterTree(sorted, filter);
     // Avec un filtre, tout est déplié : sinon une tâche trouvée resterait cachée sous sa phase.
     return filtered ? kept : hideCollapsed(kept, new Set(folded)) as typeof kept;
-  }, [sorted, filter, folded, filtered]);
+  }, [kept, folded, filtered]);
 
   const shown = COLS.filter((c) => cols.includes(c.id));
   // Reclasser : seulement dans l'ordre de la carte (trié par colonne, « monter » ne voudrait rien dire).

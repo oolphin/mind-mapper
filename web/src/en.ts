@@ -423,6 +423,7 @@ export const EN: Record<string, string> = {
   "Double authentification activée": "Two-factor authentication turned on",
   "Double authentification désactivée": "Two-factor authentication turned off",
   "Double authentification retirée par un admin": "Two-factor authentication removed by an admin",
+  "Accès de secours depuis le serveur": "Break-glass access from the server",
   "Code TOTP refusé à l'activation": "TOTP code refused at activation",
   "Certificat importé": "Certificate imported",
   "Retour au certificat interne": "Back to the internal certificate",

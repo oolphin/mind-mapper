@@ -66,7 +66,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | 📚 **A template library** | A successful intervention becomes a template in one click, and the next one starts from it, with due dates shifted to the new start. Teams share templates as files. |
 | 🔁 **Export, re-import** | A whole intervention fits in one versioned JSON file that you can load on another installation. |
 | 🏢 **Domain accounts over RADIUS** | Optional: teams sign in with their AD account through NPS, FreeRADIUS or privacyIDEA. PAP, CHAP, MS-CHAP v1 and v2, EAP-MD5, EAP-MSCHAPv2, the server's own second factor plus the app's TOTP, admin role taken from groups. A test screen shows the server's answer and attributes. Details (in French) in [docs/RADIUS.md](docs/RADIUS.md). |
-| 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Details in [SECURITY.md](SECURITY.md). |
+| 🔒 **Serious about security** | Local accounts with argon2id, TOTP, per-intervention roles, append-only audit log, strict headers, hardened systemd service. Locked-out admin: break-glass command for root on the server only ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md), in French). Details in [SECURITY.md](SECURITY.md). |
 | 📦 **Up and running in minutes** | One file, three questions, and everything else happens on its own: packages, database, Python, HTTPS, administrator account. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. No Docker. |
 
 ## Screenshots

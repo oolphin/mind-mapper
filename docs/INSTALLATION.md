@@ -69,7 +69,7 @@ sudo MM_DOMAIN=mindmapper.corp.local MM_PORT=8443 MM_ADMIN_EMAIL=admin@corp.loca
 | `--yes` | | aucune question | |
 | `--uninstall` | | désinstalle proprement, après une dernière sauvegarde de la base (voir plus bas) | |
 | `--purge` | | avec `--uninstall`, supprime aussi la base et les sauvegardes | |
-| `--reset-admin` | | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur | |
+| `--reset-admin` | | avec `--admin-email`, donne un nouveau mot de passe provisoire à cet administrateur (plus rapide : `sudo mind-mapper-secours`, voir [ACCES-SECOURS.md](ACCES-SECOURS.md)) | |
 | `--version` | | affiche la version contenue dans le fichier | |
 
 Le résumé final s'écrit de la même façon sans terminal : un outil de déploiement peut y relever l'identifiant et le mot de passe provisoire (ligne `Mot de passe : ...`).

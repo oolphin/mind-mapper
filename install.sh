@@ -217,6 +217,7 @@ uninstall() {
   log "Reverse proxy"
   rm -f /etc/nginx/conf.d/mind-mapper.conf /etc/nginx/mind-mapper-tls.conf /etc/caddy/mind-mapper-tls.caddy
   rm -f /etc/sysctl.d/60-mind-mapper-ping.conf
+  rm -f /usr/local/sbin/mind-mapper-secours
   if [[ -f /etc/nginx/.mind-mapper-site-defaut-retire ]]; then
     [[ -f /etc/nginx/sites-available/default ]] && ln -sf ../sites-available/default /etc/nginx/sites-enabled/default
     rm -f /etc/nginx/.mind-mapper-site-defaut-retire
@@ -896,6 +897,27 @@ if [[ -n $ADMIN_TEMP ]]; then
 else
   ok "comptes existants conservés"
 fi
+# Accès de secours : seule façon de reprendre la main sur un administrateur qui a perdu son
+# mot de passe ou son TOTP. Réservé à root sur le serveur, il n'existe aucune route web pour ça.
+cat > /usr/local/sbin/mind-mapper-secours <<EOF
+#!/bin/bash
+# Mind Mapper : accès de secours d'un administrateur (mot de passe ou TOTP perdu, compte bloqué).
+#   sudo mind-mapper-secours                          assistant pas à pas, avec retour arrière
+#   sudo mind-mapper-secours ADRESSE [--reset-mfa]    sans question : mot de passe provisoire
+# Copyright Guy SOW / LAB-INF0. Licence AGPL-3.0.
+set -euo pipefail
+[[ \$EUID -eq 0 ]] || { echo "À lancer en root : sudo mind-mapper-secours" >&2; exit 1; }
+cd "$PREFIX/api"
+set -a; . "$ENV_FILE"; set +a
+export MM_OPERATOR="\${SUDO_USER:-root}"
+if [[ \$# -eq 0 ]]; then
+  exec runuser -u mindmapper -- "$PREFIX/venv/bin/python" -m app.cli secours
+fi
+exec runuser -u mindmapper -- "$PREFIX/venv/bin/python" -m app.cli reset-admin "\$@"
+EOF
+chown root:root /usr/local/sbin/mind-mapper-secours
+chmod 700 /usr/local/sbin/mind-mapper-secours
+
 install -d "$PREFIX/web"
 rsync -a --delete "$SRC/web/dist/" "$PREFIX/web/dist/"
 ok "interface installée"
@@ -1535,7 +1557,7 @@ printf '  %sAu quotidien%s\n' "$B" "$N"
 printf '   État             systemctl status mind-mapper-api\n'
 printf '   Journaux         journalctl -u mind-mapper-api -f\n'
 printf '   Mise à jour      sudo bash %s   (sauvegarde automatique avant)\n' "$SCRIPT_NAME"
-printf '   Accès perdu      sudo bash %s --reset-admin --admin-email ADRESSE\n' "$SCRIPT_NAME"
+printf '   Accès perdu      sudo mind-mapper-secours   (mot de passe ou TOTP perdu, compte bloqué)\n'
 printf '   Désinstallation  sudo bash %s --uninstall\n' "$SCRIPT_NAME"
 printf '   Journal de cette installation : %s\n' "$INSTALL_LOG"
 rule

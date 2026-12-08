@@ -92,6 +92,8 @@ export interface PlanNode {
   checklist: ChecklistItem[];
   assignment: { team_id: string | null; user_id: string | null } | null;
   assignees: { user_id: string; is_lead: boolean }[];
+  /** Équipes à qui la tâche est confiée (absent sur une ancienne API). */
+  teams?: { team_id: string }[];
 }
 export type Moscow = "must" | "should" | "could" | "wont";
 /** Ligne d'un registre de pilotage ; le sens des champs dépend du registre (voir registers.ts). */
@@ -114,7 +116,50 @@ export interface MyTask {
 /** Chiffres de l'accueil sur une période : mes tâches terminées et l'activité de chaque collaborateur. */
 export interface HomeStats {
   completed_by_me: number;
-  people: { user_id: string; display_name: string; overdue: number; completed: number; upcoming: number }[];
+  people: HomePerson[];
+}
+export interface HomePerson {
+  user_id: string; display_name: string; overdue: number; completed: number; upcoming: number;
+  /** false : intervenant sans connexion. */
+  has_login?: boolean;
+  /** Je suis manager d'une de ses équipes. */
+  managed?: boolean;
+  /** Équipes que nous avons en commun. */
+  teams?: string[];
+}
+
+// --- Équipes -------------------------------------------------------------------------------
+export type TeamRole = "manager" | "membre";
+export const TEAM_ROLE_LABEL: Record<TeamRole, string> = { manager: "Manager", membre: "Membre" };
+export interface TeamSummary {
+  id: string; name: string; description: string | null; color: string | null; members: number; managers: string[];
+  projects: number; my_role: TeamRole | null; can_manage: boolean;
+}
+export interface TeamMemberRow {
+  user_id: string; display_name: string; email: string | null; has_login: boolean; role: TeamRole;
+  overdue: number; in_progress: number; upcoming: number; done: number;
+}
+export interface TeamProject {
+  id: string; code: string; title: string; kind: string; status: Status; window_start: string | null; window_end: string | null;
+  owner: boolean; role: ProjectRole; can_open: boolean;
+}
+/** Tâche vue depuis une équipe ou la fiche d'un membre. */
+export interface TaskRow {
+  id: string; project_id: string; project_code: string; project_title: string; title: string; kind: Kind; status: Status;
+  due_at: string | null; start_at: string | null; finished_at: string | null; is_lead: boolean; can_open: boolean;
+}
+export interface TeamDetail extends TeamSummary { member_list: TeamMemberRow[]; project_list: TeamProject[]; tasks: TaskRow[] }
+export interface ProjectTeamLink { team_id: string; name: string; color: string | null; owner: boolean; role: ProjectRole; members: number }
+export interface PersonProfile {
+  id: string; display_name: string; email: string | null; has_login: boolean;
+  /** full : manager, administrateur ou soi-même ; shared : même équipe ou même intervention. */
+  access: "full" | "shared";
+  teams: { id: string; name: string; color: string | null; role: TeamRole }[];
+  projects: {
+    id: string; code: string; title: string; kind: string; status: Status; window_start: string | null;
+    role: ProjectRole | null; can_open: boolean; tasks: number; done: number; overdue: number;
+  }[];
+  tasks: TaskRow[];
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
   | "rollback_plan" | "rollback_min" | "is_no_return" | "moscow">> & {
@@ -477,7 +522,7 @@ export const api = {
     csrf = r.csrf_token;
     return r.user;
   },
-  createProject: (body: { code: string; title: string; kind: ProjectKind; with_template: boolean }) =>
+  createProject: (body: { code: string; title: string; kind: ProjectKind; with_template: boolean; team_id?: string | null }) =>
     call<Project>("POST", "/projects", body),
   deleteProject: (pid: string, code: string) =>
     call<void>("DELETE", `/projects/${pid}?confirm=${encodeURIComponent(code)}`),
@@ -555,6 +600,22 @@ export const api = {
   board: (pid: string) => call<BoardSettings>("GET", `/projects/${pid}/board`),
   saveBoard: (pid: string, body: BoardSettings) => call<BoardSettings>("PUT", `/projects/${pid}/board`, body),
   myTasks: () => call<MyTask[]>("GET", "/me/tasks"),
+  teams: () => call<TeamSummary[]>("GET", "/teams"),
+  team: (id: string) => call<TeamDetail>("GET", `/teams/${id}`),
+  createTeam: (body: { name: string; description?: string | null; color?: string | null }) => call<TeamSummary>("POST", "/teams", body),
+  updateTeam: (id: string, body: { name?: string; description?: string | null; color?: string | null }) =>
+    call<TeamSummary>("PATCH", `/teams/${id}`, body),
+  deleteTeam: (id: string, confirm: string) => call<void>("DELETE", `/teams/${id}?confirm=${encodeURIComponent(confirm)}`),
+  setTeamMember: (id: string, user_id: string, role: TeamRole) => call<TeamDetail>("PUT", `/teams/${id}/members`, { user_id, role }),
+  removeTeamMember: (id: string, user_id: string) => call<TeamDetail | null>("DELETE", `/teams/${id}/members/${user_id}`),
+  createTeamPerson: (id: string, body: { display_name: string; email: string | null }) => call<Person>("POST", `/teams/${id}/people`, body),
+  projectTeams: (pid: string) => call<ProjectTeamLink[]>("GET", `/projects/${pid}/teams`),
+  linkTeam: (pid: string, body: { team_id: string; owner: boolean; role: ProjectRole }) =>
+    call<ProjectTeamLink[]>("PUT", `/projects/${pid}/teams`, body),
+  unlinkTeam: (pid: string, teamId: string) => call<ProjectTeamLink[]>("DELETE", `/projects/${pid}/teams/${teamId}`),
+  addNodeTeam: (pid: string, nodeId: string, teamId: string) => call<PlanNode>("PUT", `/projects/${pid}/nodes/${nodeId}/teams/${teamId}`),
+  removeNodeTeam: (pid: string, nodeId: string, teamId: string) => call<PlanNode>("DELETE", `/projects/${pid}/nodes/${nodeId}/teams/${teamId}`),
+  person: (id: string) => call<PersonProfile>("GET", `/people/${id}`),
   homeStats: (start: Date, end: Date) =>
     call<HomeStats>("GET", `/me/home?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`),
   patchNode: (pid: string, id: string, body: NodeChanges & { version: number }) =>

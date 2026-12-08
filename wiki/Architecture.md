@@ -101,8 +101,8 @@ Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` e
 | Table | Champs principaux |
 |---|---|
 | `user` | email, display_name, auth_source (oidc ou local), password_hash (argon2id, local seulement), mfa_secret chiffré, is_active, last_login_at |
-| `team` | name, description (ex. Réseau, Systèmes, Poste de travail, Sécurité, prestataire) |
-| `team_member` | team_id, user_id |
+| `team` | name, description, color, created_by (ex. Réseau, Systèmes, Poste de travail, Sécurité, prestataire) |
+| `team_member` | team_id, user_id, role (manager ou membre), added_at |
 | `client` | name, contact principal, notes |
 | `site` | client_id, name, adresse, contraintes d'accès (horaires, badge, interlocuteur sur place) |
 
@@ -112,8 +112,11 @@ Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` e
 |---|---|
 | `project` | client_id, site_id, code, title, kind (societe, site, serveurs, reseau, securite, wifi, postes, reip, mixte : chacun propose une carte de départ), status, window_start, window_end, rollback_deadline, template_id, deleted_at et deleted_by (intervention à la corbeille) |
 | `project_member` | project_id, user_id, role (chef_projet, technicien, lecteur) |
+| `project_team` | project_id, team_id, owner (équipe propriétaire ou associée), role donné à ses membres |
 | `plan_node` | project_id, parent_id, position, kind (phase, jalon, tache), title, description, status (a_faire, en_cours, termine, bloque), due_at, is_key_point, weight (0 à 10, poids dans l'avancement du parent), start_at et duration_min (planning), rollback_plan, rollback_min et is_no_return (retour arrière) |
 | `assignment` | node_id, team_id ou user_id (exactement l'un des deux, contrainte CHECK) |
+| `node_assignee` | node_id, user_id, is_lead : les intervenants de la tâche |
+| `node_team` | node_id, team_id : équipes à qui la tâche est confiée (migration `0021_equipes`) |
 | `checklist_item` | node_id, position, label, is_done, done_by, done_at, is_blocking |
 | `node_dependency` | node_id, depends_on_id (pour bloquer une tâche tant qu'une autre n'est pas finie) |
 | `node_trash` | project_id, root_id, title, count, payload (JSONB : tâches, check-lists, personnes, dépendances et incidents du sous-arbre, avec leurs identifiants d'origine), deleted_by, deleted_at |
@@ -122,6 +125,8 @@ Toutes les tables ont `id` (UUID v7), `created_at`, `updated_at`, `created_by` e
 L'avancement n'est pas stocké : il se calcule dans le navigateur à partir des tâches déjà chargées pour la carte (`web/src/progress.ts`, sans dépendance, testé par `npm test`). Rien à tenir à jour en base quand on coche un point, pas de risque qu'un pourcentage enregistré contredise la check-list, et la règle de calcul peut évoluer sans migration. Seul le poids de chaque tâche est enregistré, parce que c'est un choix du chef de projet.
 
 Les vues Liste, Tableau et Calendrier suivent la même règle : elles lisent les tâches déjà chargées pour la carte et passent par les mêmes actions (`web/src/mapActions.ts`), donc par le même historique d'annulation et les mêmes routes protégées par les rôles. La logique de tri, de filtre, de couloirs et de dates est dans `web/src/workViews.ts`, sans dépendance, testée par `npm test`. Deux choses seulement sont côté serveur : la route `GET /api/me/tasks`, qui rassemble les tâches de l'utilisateur dans toutes ses interventions actives, et les limites du tableau (`GET/PUT /api/projects/{id}/board`, colonne JSON `project.board`, migration `0018_vues_tableau`), partagées par l'équipe et modifiables par le chef de projet. Les choix d'affichage de chacun (vue, couloirs, sections repliées, tâches ouvertes, tri, regroupement, colonnes de la liste, mois ou semaine) restent dans le navigateur.
+
+Le rôle sur une intervention est le plus élevé de ceux qu'on tient de `project_member` et des équipes rattachées (`project_team`) : le rôle choisi pour l'équipe, ou chef de projet pour le manager d'une équipe propriétaire. Le calcul est dans `api/app/teams.py` (`project_roles`, `role_on`), utilisé par `deps.require`, la liste des interventions, Mes tâches, l'accueil et la corbeille. La même page décide qui voit la fiche d'un membre (`person_access`) : complète pour son manager et l'administrateur, limitée aux interventions partagées pour un collègue d'équipe ou d'intervention, introuvable sans lien. Les routes sont dans `api/app/routers/teams.py` (`/api/teams`, `/api/projects/{id}/teams`, `/api/projects/{id}/nodes/{node_id}/teams/{team_id}`, `/api/people/{id}`).
 
 Le reclassement (arbre, liste, charge, colonne de gauche de la chronologie) passe par `POST /api/projects/{id}/nodes/{node_id}/move` avec `parent_id` et `index`, le rang parmi les sœurs : le serveur renumérote la fratrie, refuse un déplacement dans sa propre branche et note l'ancienne et la nouvelle position au journal d'audit. Les calculs de place (monter, descendre, changer de niveau, dépôt avant, après ou dedans) sont dans `web/src/treeGrid.ts` (`stepMove`, `sistersOf`).
 

@@ -24,6 +24,20 @@ LANGS: tuple[Lang, ...] = ("fr", "en")
 MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
 
 MESSAGES: dict[str, str] = {
+    # Équipes
+    "Équipe introuvable": "Team not found",
+    "Réservé aux managers de l'équipe": "Team managers only",
+    "Une équipe porte déjà ce nom": "A team already has this name",
+    "Il doit rester au moins un manager dans l'équipe": "The team must keep at least one manager",
+    "Cette personne n'est pas dans l'équipe": "This person is not in the team",
+    "Nommez un autre manager avant de retirer le dernier de l'équipe": "Appoint another manager before removing the team's last one",
+    "Cette équipe n'est pas rattachée à l'intervention": "This team is not linked to the intervention",
+    "Cette équipe n'a pas cette tâche": "This task is not shared with this team",
+    "Fiche introuvable": "Profile not found",
+    "un intervenant sans connexion ne peut pas être manager": "a field worker without sign-in cannot be a manager",
+    "le nom saisi ne correspond pas à celui de l'équipe": "the name entered does not match the team's name",
+    "équipe inconnue, ou dont vous n'êtes pas membre": "unknown team, or one you are not a member of",
+    "couleur attendue au format #rrggbb": "colour expected as #rrggbb",
     # Connexion, session, droits
     "Authentification requise": "Authentication required",
     "Session expirée": "Session expired",

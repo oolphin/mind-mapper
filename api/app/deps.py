@@ -6,9 +6,10 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import teams
 from .config import get_settings
 from .db import get_db
-from .models import Project, ProjectMember, ProjectRole, User, UserSession
+from .models import Project, ProjectRole, User, UserSession
 from .security import Action, is_allowed, token_digest
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
@@ -84,10 +85,8 @@ def _aware(dt: datetime) -> datetime:
 
 
 async def project_role(db: AsyncSession, project_id: uuid.UUID, user: User) -> ProjectRole | None:
-    res = await db.execute(
-        select(ProjectMember.role).where(ProjectMember.project_id == project_id, ProjectMember.user_id == user.id)
-    )
-    return res.scalar_one_or_none()
+    """Rôle effectif : celui donné dans Membres ou par une équipe rattachée, le plus élevé."""
+    return await teams.role_on(db, project_id, user.id)
 
 
 def require(action: Action):

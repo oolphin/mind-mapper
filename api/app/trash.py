@@ -27,6 +27,7 @@ from .models import (
     NodeDependency,
     NodeKind,
     NodeStatus,
+    NodeTeam,
     NodeTrash,
     PlanNode,
     Project,
@@ -128,12 +129,13 @@ async def snapshot(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]
         )
     ).scalars()
     incidents = (await db.execute(select(Incident.id, Incident.node_id).where(Incident.node_id.in_(ids)))).all()
-    out_nodes, items, assignees, assignments = [], [], [], []
+    out_nodes, items, assignees, assignments, node_teams = [], [], [], [], []
     for nid in ids:
         n = nodes[nid]
         out_nodes.append({c: _out(getattr(n, c)) for c in NODE_COLUMNS})
         items += [{c: _out(getattr(i, c)) for c in ITEM_COLUMNS} for i in n.checklist]
         assignees += [{"node_id": str(nid), "user_id": str(a.user_id), "is_lead": a.is_lead} for a in n.assignees]
+        node_teams += [{"node_id": str(nid), "team_id": str(t.team_id)} for t in n.teams]
         if n.assignment is not None:
             assignments.append(
                 {
@@ -148,6 +150,7 @@ async def snapshot(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]
         "checklist": items,
         "assignees": assignees,
         "assignments": assignments,
+        "teams": node_teams,
         "dependencies": [{"node_id": str(d.node_id), "depends_on_id": str(d.depends_on_id)} for d in deps],
         "incidents": [{"id": str(i), "node_id": str(n)} for i, n in incidents],
     }
@@ -161,6 +164,7 @@ async def remove_nodes(db: AsyncSession, ids: list[uuid.UUID]) -> None:
         )
         await db.execute(delete(Assignment).where(Assignment.node_id == nid))
         await db.execute(delete(NodeAssignee).where(NodeAssignee.node_id == nid))
+        await db.execute(delete(NodeTeam).where(NodeTeam.node_id == nid))
         await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
         await db.execute(update(Incident).where(Incident.node_id == nid).values(node_id=None))
         await db.execute(delete(PlanNode).where(PlanNode.id == nid))
@@ -223,7 +227,8 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
         .scalars()
         .all()
     )
-    teams = set((await db.execute(select(Team.id))).scalars().all()) if payload["assignments"] else set()
+    need_teams = payload["assignments"] or payload.get("teams")
+    teams = set((await db.execute(select(Team.id))).scalars().all()) if need_teams else set()
 
     for i, n in enumerate(nodes):
         db.add(
@@ -290,6 +295,10 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
         team, user = _uuid(a["team_id"]), _uuid(a["user_id"])
         if (team and team in teams) or (user and user in people):
             db.add(Assignment(node_id=uuid.UUID(a["node_id"]), team_id=team, user_id=user))
+    # .get : les tâches mises à la corbeille avant les équipes n'ont pas cette liste.
+    for nt in payload.get("teams", []):
+        if uuid.UUID(nt["team_id"]) in teams:
+            db.add(NodeTeam(node_id=uuid.UUID(nt["node_id"]), team_id=uuid.UUID(nt["team_id"])))
 
     edges = {
         (n, d)

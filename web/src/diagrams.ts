@@ -615,7 +615,7 @@ function couloirs(input: DiagramInput): Scene {
     const rows = Math.max(1, ...work.map((w) => cell.get(`${o}|${w.sec.id}`)?.length ?? 0));
     const lh = rows * (H + GAP) + GAP;
     s.areas.push({ id: `lane-${o}`, d: `M${x0},${y} h${width} v${lh} h${-width} Z`, tone: li % 2 ? "lane" : "muted" });
-    s.labels.push({ id: `ln-${o}`, x: x0 + 10, y: y + lh / 2 + 4, text: clip(o === NOBODY ? input.t("Sans personne") : input.nameOf(o), LANE - 20, 12), bold: true });
+    s.labels.push({ id: `ln-${o}`, x: x0 + 10, y: y + lh / 2 + 4, text: clip(o === NOBODY ? input.t("Sans intervenant") : input.nameOf(o), LANE - 20, 12), bold: true });
     work.forEach((w, i) => {
       (cell.get(`${o}|${w.sec.id}`) ?? []).forEach((l, j) => {
         const n = l.node!;
@@ -662,7 +662,7 @@ function sequence(input: DiagramInput): Scene {
   const bottom = y0 + HEAD + 20 + steps.length * ROW + 10;
   owners.forEach((o) => {
     const x = cx(o);
-    s.boxes.push({ id: `p-${o}`, x: x - W / 2, y: y0, w: W, h: HEAD - 6, shape: "round", tone: "root", lines: [clip(o === NOBODY ? input.t("Sans personne") : input.nameOf(o), W - 16, 12)] });
+    s.boxes.push({ id: `p-${o}`, x: x - W / 2, y: y0, w: W, h: HEAD - 6, shape: "round", tone: "root", lines: [clip(o === NOBODY ? input.t("Sans intervenant") : input.nameOf(o), W - 16, 12)] });
     s.lines.push({ id: `life-${o}`, d: seg([x, y0 + HEAD - 6], [x, bottom]), kind: "life" });
   });
   const preds = new Map<string, string[]>();
@@ -1063,7 +1063,7 @@ function charge(input: DiagramInput): Scene {
   if (!load.size) return { ...s, empty: input.t("Aucune tâche à dessiner.") };
   const max = Math.max(...[...load.values()].map((v) => v.min), 1);
   const rows = [...people].sort((a, b) => (a === NOBODY ? 1 : b === NOBODY ? -1 : input.nameOf(a).localeCompare(input.nameOf(b))))
-    .map((p) => ({ id: p, label: p === NOBODY ? input.t("Sans personne") : input.nameOf(p) }));
+    .map((p) => ({ id: p, label: p === NOBODY ? input.t("Sans intervenant") : input.nameOf(p) }));
   const cols = secs.map((sec) => ({ id: sec.id, label: sec.title, tone: "phase" as Tone }));
   return matrix(s, cols, rows, (r, c) => {
     const v = load.get(`${r}|${c}`);

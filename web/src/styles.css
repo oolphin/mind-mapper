@@ -1416,3 +1416,55 @@ tr:hover .rowmoves,tr.sel .rowmoves,.glrow:hover .rowmoves,.glrow.sel .rowmoves,
 .glrow:hover .rowmoves,.glrow.sel .rowmoves,.glrow .rowmoves:focus-within{display:inline-flex}
 .glrow .grip{width:12px}
 .tasklist.ld .tv-title .rowmoves{margin-left:auto;padding-left:8px}
+
+/* --- Équipes et fiche d'un membre --------------------------------------------------- */
+.teamspage{display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);gap:var(--s4);align-items:start}
+@media (max-width:860px){.teamspage{grid-template-columns:1fr}}
+.teamlist{display:grid;gap:var(--s3);position:sticky;top:var(--s3)}
+.tlhead{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s2)}
+.tlhead h2{margin:0;font-size:18px}
+.tlitems{list-style:none;margin:0;padding:0;display:grid;gap:2px;max-height:56vh;overflow:auto}
+.tlitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:var(--radius-sm);padding:7px 8px;cursor:pointer;color:inherit;font:inherit}
+.tlitem:hover{background:var(--sunken)}
+.tlitem.on{background:var(--accent-soft);border-color:var(--accent-line)}
+.tlname{flex:1;min-width:0;display:grid;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tlname small{font-weight:400;color:var(--muted);font-size:12px}
+.teambadge{flex:none;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;color:#fff;font:600 12px var(--font-head)}
+.teambadge.big,.avatar.big{width:52px;height:52px;font-size:18px;border-radius:14px}
+.avatar.big{border-radius:50%}
+.avatar.ext{background:var(--raised);color:var(--muted);border:1px dashed var(--line-strong)}
+.teamdot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;vertical-align:middle}
+.tag.mgr{color:var(--accent-ink);border-color:var(--accent-line);margin-left:6px}
+.teammain{min-width:0}
+.teamhead{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;border-top:4px solid var(--team,var(--accent))}
+.teamhead h2{margin:0 0 2px;font-size:20px}
+.teamhead .note{margin:2px 0}
+.teammembers select{flex:none;max-width:9em}
+.teammembers .pname{display:flex;align-items:center;gap:4px}
+.loadtag{flex:none;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunken);color:var(--muted);white-space:nowrap}
+.loadtag.l-libre{color:var(--st-termine);background:color-mix(in srgb,var(--st-termine) 12%,transparent)}
+.loadtag.l-normal{color:var(--st-en_cours);background:color-mix(in srgb,var(--st-en_cours) 12%,transparent)}
+.loadtag.l-charge{color:#9a5b00;background:color-mix(in srgb,#e8a33c 20%,transparent)}
+.loadtag.l-retard{color:#fff;background:var(--st-bloque)}
+.teamadd{display:flex;flex-wrap:wrap;align-items:end;gap:var(--s3);border-top:1px solid var(--line);padding-top:var(--s3)}
+.teamadd .seg,.teamadd .note{flex-basis:100%}
+.colorpick{display:flex;flex-wrap:wrap;gap:6px}
+.colorpick button{width:24px;height:24px;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}
+.colorpick button.on{box-shadow:0 0 0 2px var(--ink)}
+.teamchips{display:flex;flex-wrap:wrap;gap:8px}
+.teamchip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--raised);border-radius:999px;padding:4px 12px 4px 8px;cursor:pointer;font:inherit;color:inherit}
+.teamchip:hover{border-color:var(--accent-line)}
+.teamchip small{color:var(--muted);font-size:11.5px}
+.pkpis{display:flex;gap:var(--s3);flex-wrap:wrap}
+.pkpi{display:grid;justify-items:center;min-width:6.5em;padding:6px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--raised);font-size:12px;color:var(--muted)}
+.pkpi b{font:600 22px/1.1 var(--font-head);color:var(--ink);font-variant-numeric:tabular-nums}
+.pkpi.late b{color:var(--st-bloque)}
+.wlist .rowtitle:disabled{color:var(--muted);cursor:not-allowed}
+.wlist.people .rowtitle.pname{background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;font-size:14px;color:inherit;display:flex;align-items:center;gap:4px}
+.wlist.people .rowtitle.pname:hover{color:var(--accent-ink);text-decoration:underline}
+.tsec{display:flex;align-items:baseline;gap:8px}
+.tsec h3{margin:0;font-size:16px}
+.teammembers select{padding:3px 8px;font-size:13px;min-height:0;height:auto}
+.wlist.people .pname .pnm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tlname small{white-space:normal}
+.assignees .teamdot{flex:0 0 10px;width:10px;height:10px;padding:0}

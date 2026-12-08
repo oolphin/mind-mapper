@@ -32,7 +32,7 @@ const COLS: { id: Col; label: string; tip: string }[] = [
   { id: "passe", label: "Écoulé", tip: "Temps écoulé depuis la prise en main, jusqu'à la fin ou jusqu'à maintenant (une tâche maître couvre ses sous-tâches)" },
   { id: "debut", label: "Début", tip: "Début au plus tôt" },
   { id: "echeance", label: "Échéance", tip: "Date limite" },
-  { id: "personnes", label: "Personnes", tip: "Personnes affectées" },
+  { id: "personnes", label: "Intervenants", tip: "Intervenants affectés" },
   { id: "statut", label: "Statut", tip: "Statut de la tâche" },
 ];
 const DEFAULT_COLS: Col[] = ["id", "prio", "pct", "est", "passe", "echeance", "personnes", "statut"];
@@ -158,7 +158,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
             <option value="">{t("(tout le monde)")}</option>
             {meId && <option value={meId}>{t("Moi")}</option>}
             {people.filter((p) => p.id !== meId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value={NOBODY_KEY}>{t("Sans personne")}</option>
+            <option value={NOBODY_KEY}>{t("Sans intervenant")}</option>
           </select>
         </label>
         <label>{t("Statut")}

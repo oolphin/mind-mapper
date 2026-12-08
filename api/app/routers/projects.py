@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, custom, notify, trash
+from .. import audit, custom, notify, teams, trash
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..i18n import request_lang
@@ -19,6 +19,9 @@ from ..models import (
     Project,
     ProjectMember,
     ProjectRole,
+    ProjectTeam,
+    Team,
+    TeamMember,
     User,
 )
 from ..schemas import (
@@ -53,15 +56,16 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 @router.get("", response_model=list[ProjectOut])
 async def list_projects(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     await trash.purge_expired(db)
+    bypass = admin_bypass(user)
+    # Rôle donné dans Membres ou par une équipe rattachée à l'intervention.
+    roles = await teams.project_roles(db, user.id)
     q = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.window_start)
-    if not admin_bypass(user):
-        q = q.join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == user.id)
+    if not bypass:
+        q = q.where(Project.id.in_(list(roles)))
     projects = (await db.execute(q)).scalars().all()
-    q_roles = select(ProjectMember.project_id, ProjectMember.role).where(ProjectMember.user_id == user.id)
-    roles = {pid: role for pid, role in (await db.execute(q_roles)).all()}
     for p in projects:
-        p.can_edit = is_allowed(roles.get(p.id), Action.edit_structure, is_admin=admin_bypass(user))
-        p.can_check = is_allowed(roles.get(p.id), Action.update_monitoring, is_admin=admin_bypass(user))
+        p.can_edit = is_allowed(roles.get(p.id), Action.edit_structure, is_admin=bypass)
+        p.can_check = is_allowed(roles.get(p.id), Action.update_monitoring, is_admin=bypass)
     return projects
 
 
@@ -80,11 +84,19 @@ async def create_project(
             if same[0] is not None
             else "Ce code est déjà pris par une autre intervention",
         )
-    project = Project(**body.model_dump(exclude={"with_template"}))
+    team = None
+    if body.team_id is not None:
+        team = await db.get(Team, body.team_id)
+        if team is None or not (admin_bypass(user) or await db.get(TeamMember, (team.id, user.id))):
+            raise HTTPException(422, {"problems": ["équipe inconnue, ou dont vous n'êtes pas membre"]})
+    project = Project(**body.model_dump(exclude={"with_template", "team_id"}))
     db.add(project)
     await db.flush()
     # le créateur devient chef de projet
     db.add(ProjectMember(project_id=project.id, user_id=user.id, role=ProjectRole.chef_projet))
+    if team is not None:
+        # Intervention de l'équipe : ses membres y travaillent, ses managers la pilotent.
+        db.add(ProjectTeam(project_id=project.id, team_id=team.id, owner=True, role=ProjectRole.technicien))
     if body.with_template:
         for i, (phase, tasks) in enumerate(tree):
             parent = PlanNode(project_id=project.id, position=i, kind="phase", title=phase)

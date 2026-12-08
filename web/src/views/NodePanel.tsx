@@ -11,6 +11,7 @@ import type { Progress } from "../progress";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../duration";
 import { type MapActions, useMapActions } from "../mapActions";
 import { MOSCOW } from "../registers";
+import { teamColor } from "../teamsView";
 
 function descendants(id: string, all: PlanNode[]): number {
   return all.filter((n) => n.parent_id === id).reduce((acc, k) => acc + 1 + descendants(k.id, all), 0);
@@ -22,6 +23,49 @@ const KIND_NAME: Record<CheckKind, string> = {
   get http() { return t("Page web"); },
   get dns() { return t("DNS"); },
 };
+
+/**
+ * Équipes à qui la tâche est confiée. Confier une tâche à une équipe qui ne travaille pas encore
+ * sur l'intervention l'y associe (rôle technicien) : c'est ainsi que deux équipes se partagent le travail.
+ */
+function NodeTeams({ projectId, node, canEdit, onError }: { projectId: string; node: PlanNode; canEdit: boolean; onError: (e: Error) => void }) {
+  const qc = useQueryClient();
+  const teams = useQuery({ queryKey: ["teams"], queryFn: api.teams, staleTime: 60_000 });
+  const mine = new Set((node.teams ?? []).map((x) => x.team_id));
+  const done = (n: PlanNode) => {
+    qc.setQueryData<PlanNode[]>(["nodes", projectId], (old) => old?.map((x) => (x.id === n.id ? n : x)));
+    void qc.invalidateQueries({ queryKey: ["project-teams", projectId] });
+    void qc.invalidateQueries({ queryKey: ["team"] });
+  };
+  const add = useMutation({ mutationFn: (id: string) => api.addNodeTeam(projectId, node.id, id), onSuccess: done, onError });
+  const drop = useMutation({ mutationFn: (id: string) => api.removeNodeTeam(projectId, node.id, id), onSuccess: done, onError });
+  const all = teams.data ?? [];
+  if (!all.length && !mine.size) return null;
+  const byId = new Map(all.map((x) => [x.id, x]));
+  return (
+    <div>
+      <strong>{t("Équipes")}</strong>
+      {mine.size === 0 && <p className="note">{t("Aucune équipe : la tâche n'est confiée qu'aux intervenants ci-dessus.")}</p>}
+      <ul className="assignees">
+        {[...mine].map((id) => (
+          <li key={id}>
+            <span className="teamdot" style={{ background: teamColor(byId.get(id)?.name ?? id, byId.get(id)?.color) }} aria-hidden="true" />
+            <span>{byId.get(id)?.name ?? "?"}</span>
+            {canEdit && <button className="linkish" onClick={() => drop.mutate(id)}>{t("Retirer")}</button>}
+          </li>
+        ))}
+      </ul>
+      {canEdit && all.some((x) => !mine.has(x.id)) && (
+        <select aria-label={t("Confier à une équipe")} value="" disabled={add.isPending}
+          title={t("Une équipe qui ne travaille pas encore sur cette intervention y est associée, avec le rôle technicien.")}
+          onChange={(e) => { if (e.target.value) add.mutate(e.target.value); }}>
+          <option value="">{t("+ Confier à une équipe…")}</option>
+          {all.filter((x) => !mine.has(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
 
 /** Libellé court de la vérification : « Ping 10.69.20.5 », « Port TCP 10.69.20.5:22 »… */
 function checkSummary(c: CheckConfig): string {
@@ -432,8 +476,8 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
         </select>
       </label>
       <div>
-        <strong>{t("Personnes affectées")}</strong>
-        {node.assignees.length === 0 && <p className="note">{t("Personne pour l'instant.")}</p>}
+        <strong>{t("Intervenants affectés")}</strong>
+        {node.assignees.length === 0 && <p className="note">{t("Aucun intervenant pour l'instant.")}</p>}
         <ul className="assignees">
           {node.assignees.map((a) => (
             <li key={a.user_id}>
@@ -444,20 +488,21 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
             </li>
           ))}
         </ul>
-        <select aria-label={t("Ajouter une personne")} value="" onChange={(e) => {
+        <select aria-label={t("Ajouter un intervenant")} value="" onChange={(e) => {
           if (e.target.value === "__new") { setCreating(true); return; }
           if (e.target.value) addPerson.mutate({ id: e.target.value });
         }}>
-          <option value="">{t("+ Ajouter une personne…")}</option>
+          <option value="">{t("+ Ajouter un intervenant…")}</option>
           {list.filter((p) => !taken.has(p.id)).map((p) => (
             <option key={p.id} value={p.id}>{p.display_name}{p.has_login ? "" : t(" (intervenant)")}</option>
           ))}
-          <option value="__new">{t("+ Nouvelle personne…")}</option>
+          <option value="__new">{t("+ Nouvel intervenant…")}</option>
         </select>
       </div>
+      <NodeTeams projectId={projectId} node={node} canEdit={canEdit} onError={onError} />
       {creating && (
         <form className="subform" onSubmit={createPerson}>
-          <strong>{t("Nouvelle personne")}</strong>
+          <strong>{t("Nouvel intervenant")}</strong>
           <label>{t("Nom")}<input name="name" required minLength={2} autoFocus placeholder={t("Prénom Nom ou société")} /></label>
           <label>{t("E-mail (facultatif)")}<input name="email" type="email" /></label>
           <p className="note">{t("Elle pourra être affectée aux tâches sans avoir accès à l'application. Un administrateur peut lui ouvrir un accès plus tard.")}</p>

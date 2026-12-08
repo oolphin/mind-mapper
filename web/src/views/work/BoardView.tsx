@@ -40,7 +40,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
     return c;
   }, [data]);
 
-  const laneName = (key: string) => key === NOBODY_KEY ? (lanes === "phase" ? t("Hors phase") : t("Sans personne"))
+  const laneName = (key: string) => key === NOBODY_KEY ? (lanes === "phase" ? t("Hors phase") : t("Sans intervenant"))
     : lanes === "personne" ? nameOf(key) : byId.get(key)?.title ?? "?";
 
   function drop(e: DragEvent, status: Status) {
@@ -76,7 +76,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
           <span>{t("Couloirs")}</span>
           <select value={lanes} onChange={(e) => setLanes(e.target.value as Lanes)}>
             <option value="aucun">{t("Aucun")}</option>
-            <option value="personne">{t("Par personne")}</option>
+            <option value="personne">{t("Par intervenant")}</option>
             <option value="phase">{t("Par phase")}</option>
           </select>
         </label>

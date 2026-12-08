@@ -90,6 +90,8 @@ class ProjectBase(BaseModel):
 class ProjectIn(ProjectBase):
     # Crée la carte de départ proposée pour ce type d'intervention
     with_template: bool = True
+    # Équipe qui porte l'intervention (facultatif) : ses membres y ont accès d'office.
+    team_id: uuid.UUID | None = None
 
 
 class ProjectOut(ProjectBase):
@@ -132,6 +134,11 @@ class AssigneeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     user_id: uuid.UUID
     is_lead: bool
+
+
+class NodeTeamOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    team_id: uuid.UUID
 
 
 class AssigneeIn(BaseModel):
@@ -191,6 +198,8 @@ class NodeOut(BaseModel):
     checklist: list[ChecklistOut]
     assignment: AssignmentOut | None  # équipe affectée
     assignees: list[AssigneeOut] = []
+    # Équipes à qui la tâche est confiée
+    teams: list[NodeTeamOut] = []
 
 
 class TilePosition(BaseModel):

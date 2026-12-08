@@ -31,8 +31,9 @@ import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
 import { MyTasks } from "./views/MyTasks";
 import { Home, rememberProject } from "./views/Home";
+import { Teams } from "./views/Teams";
 
-type Tab = "accueil" | "mestaches" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "equipes" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -57,6 +58,8 @@ export function App() {
   const [current, setCurrent] = useState<Project | null>(linkedProject);
   // Un lien vers une intervention l'ouvre directement ; sinon on arrive sur l'accueil.
   const [tab, setTab] = useState<Tab>(() => (current ? "carte" : "accueil"));
+  // Fiche d'un membre ouverte dans l'onglet Équipes (depuis l'accueil ou une équipe)
+  const [person, setPerson] = useState<string | null>(null);
   const [dayj, setDayj] = useState(false);
   const closeDayj = useCallback(() => setDayj(false), []);
   const reloadMe = () => qc.invalidateQueries({ queryKey: ["me"] });
@@ -107,7 +110,7 @@ export function App() {
   const commands = useMemo<Command[]>(() => {
     const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
     const tabs: [Tab, string, boolean][] = [
-      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
+      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["equipes", "Équipes", true], ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
       ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
       ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
@@ -147,7 +150,7 @@ export function App() {
   if (me.data.must_change_password || me.data.mfa_required) return <FirstSteps me={me.data} onDone={reloadMe} />;
 
   const tabBtn = (id: Tab, label: string) => (
-    <button aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(label)}</button>
+    <button aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (id === "equipes") setPerson(null); }}>{t(label)}</button>
   );
   const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "rapport" || tab === "membres";
 
@@ -166,7 +169,7 @@ export function App() {
                 onChange={(e) => {
                   setCurrent(list.find((p) => p.id === e.target.value) ?? null);
                   // Depuis l'accueil, choisir une intervention l'ouvre.
-                  if (tab === "accueil" || tab === "mestaches") setTab("carte");
+                  if (tab === "accueil" || tab === "mestaches" || tab === "equipes") setTab("carte");
                 }}>
                 {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
               </select>
@@ -211,6 +214,7 @@ export function App() {
         <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("accueil", "Accueil")}
           {tabBtn("mestaches", "Mes tâches")}
+          {tabBtn("equipes", "Équipes")}
           {tabBtn("carte", "Mind map")}
           {tabBtn("chrono", "Chronologie")}
           {tabBtn("reip", "Plan d'adressage")}
@@ -239,6 +243,11 @@ export function App() {
         {project && tab === "carte" && <MindMap projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} onChrono={() => setTab("chrono")} />}
         {tab === "accueil" && (
           <Home me={me.data} projects={list} onNew={() => setTab("nouveau")}
+            onPerson={(id) => { setPerson(id); setTab("equipes"); }}
+            onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />
+        )}
+        {tab === "equipes" && (
+          <Teams me={me.data} personId={person} onPerson={setPerson}
             onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />
         )}
         {tab === "mestaches" && <MyTasks onOpen={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}

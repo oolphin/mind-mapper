@@ -48,12 +48,12 @@ export function FilterBar({ filter, onChange, people, meId }: {
     <div className="filterbar" role="group" aria-label={t("Filtres")}>
       <input type="search" className="fsearch" value={text} placeholder={t("Filtrer…")} aria-label={t("Filtrer les tâches par leur nom")}
         onChange={(e) => setText(e.target.value)} />
-      <select className="focussel" value={filter.person} aria-label={t("Personne")} title={t("Ne montrer que les tâches d'une personne")}
+      <select className="focussel" value={filter.person} aria-label={t("Intervenant")} title={t("Ne montrer que les tâches d'un intervenant")}
         onChange={(e) => onChange({ ...filter, person: e.target.value })}>
         <option value="">{t("Tout le monde")}</option>
         {meId && <option value={meId}>{t("Moi")}</option>}
         {people.filter((p) => p.id !== meId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value={NOBODY_KEY}>{t("Sans personne")}</option>
+        <option value={NOBODY_KEY}>{t("Sans intervenant")}</option>
       </select>
       <label className="fcheck" title={t("Masquer les tâches terminées")}>
         <input type="checkbox" checked={filter.hideDone} onChange={(e) => onChange({ ...filter, hideDone: e.target.checked })} />

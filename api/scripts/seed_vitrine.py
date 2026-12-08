@@ -2,7 +2,7 @@
 
 Ne jamais lancer en production. Toutes les sociétés, personnes et adresses sont fictives.
 
-Crée les tables si besoin (sans Alembic), six comptes et quatre interventions bien remplies :
+Crée les tables si besoin (sans Alembic), six comptes, trois équipes et quatre interventions bien remplies :
 carte avec phases, tâches, dépendances, plusieurs personnes par tâche, check-lists à moitié
 cochées, plans d'adressage, livrables et incidents. Les interventions passent par le même
 import que les fichiers d'export, ce qui garde le jeu cohérent avec le format.
@@ -26,7 +26,19 @@ from sqlalchemy import select
 
 from app import transfer
 from app.db import Base, SessionLocal, engine
-from app.models import NodeLive, NodeStatus, PlanNode, User
+from app.models import (
+    NodeLive,
+    NodeStatus,
+    NodeTeam,
+    PlanNode,
+    Project,
+    ProjectRole,
+    ProjectTeam,
+    Team,
+    TeamMember,
+    TeamRole,
+    User,
+)
 from app.security import hash_password
 
 ACCOUNTS = [
@@ -674,6 +686,42 @@ async def realise(db) -> None:
         db.add(NodeLive(node_id=n.id, started_at=start, finished_at=end))
 
 
+async def equipes(db, users: dict) -> None:
+    """Trois équipes : l'infra de Nantes porte le datacenter, la sécurité y est associée et prend
+    en charge les règles de pare-feu, le réseau porte la segmentation de Lyon."""
+    projects = {p.code: p for p in (await db.execute(select(Project))).scalars().all()}
+    people = {u.display_name: u for u in (await db.execute(select(User))).scalars().all()}
+
+    async def team(name, color, description, managers, members):
+        t = Team(name=name, color=color, description=description, created_by=users["admin"].id)
+        db.add(t)
+        await db.flush()
+        for who in managers:
+            db.add(TeamMember(team_id=t.id, user_id=people[who].id, role=TeamRole.manager))
+        for who in members:
+            db.add(TeamMember(team_id=t.id, user_id=people[who].id, role=TeamRole.membre))
+        return t
+
+    infra = await team(
+        "Infra Nantes",
+        "#0891b2",
+        "Serveurs, stockage et salle de Nantes",
+        ["Camille Durand"],
+        ["Julie Moreau", "Karim Benali", "Nicolas Petit (câblage)"],
+    )
+    secu = await team("Sécurité", "#dc2626", "Pare-feu, accès distants et durcissement", ["Thomas Lefèvre"], [])
+    reseau = await team("Réseau", "#4f46e5", "Cœur de réseau, VLAN et wifi", ["Karim Benali"], ["Camille Durand"])
+    db.add(ProjectTeam(project_id=projects["NTE-DC27"].id, team_id=infra.id, owner=True, role=ProjectRole.technicien))
+    db.add(ProjectTeam(project_id=projects["NTE-DC27"].id, team_id=secu.id, owner=False, role=ProjectRole.technicien))
+    db.add(ProjectTeam(project_id=projects["LYO-SEG"].id, team_id=reseau.id, owner=True, role=ProjectRole.technicien))
+    db.add(ProjectTeam(project_id=projects["BDX-WIFI"].id, team_id=reseau.id, owner=True, role=ProjectRole.technicien))
+    # Tâches du datacenter confiées à la sécurité : tout ce qui parle de pare-feu.
+    q = select(PlanNode).where(PlanNode.project_id == projects["NTE-DC27"].id)
+    for n in (await db.execute(q)).scalars().all():
+        if "pare-feu" in n.title.lower() or "firewall" in n.title.lower() or "vpn" in n.title.lower():
+            db.add(NodeTeam(node_id=n.id, team_id=secu.id))
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -689,8 +737,9 @@ async def main(password: str) -> None:
             await transfer.restore(db, transfer.parse(build()), users["camille.durand"])
         await db.flush()
         await realise(db)
+        await equipes(db, users)
         await db.commit()
-    print("Jeu de démonstration créé : 4 interventions, 6 comptes.")
+    print("Jeu de démonstration créé : 4 interventions, 6 comptes, 3 équipes.")
 
 
 if __name__ == "__main__":

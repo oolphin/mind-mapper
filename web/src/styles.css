@@ -1738,3 +1738,19 @@ tr:hover .colorbtn .swatch.nocolor,tr .colorbtn:focus-visible .swatch.nocolor,tr
 .xtadjust{display:grid;gap:6px}
 .xtadjust .xtgrid{grid-template-columns:1fr}
 .xtadjust .colorfield input[type=text]{width:10em}
+/* Modèles PowerPoint de la société */
+.ctprev{position:relative;width:100%;border-radius:4px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);background:#fff}
+.ctprev img{display:block;width:100%;height:100%;object-fit:cover}
+.ctprev.schema{display:grid;align-content:center;gap:4px;padding:8% 9%}
+.ctprev.schema .rule{position:absolute;left:0;top:0;bottom:0;width:5%}
+.ctprev.schema b{font-size:15px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctprev.schema span{font-size:11px;opacity:.8}
+.ctprev.schema .sws{display:flex;gap:3px;opacity:1}
+.ctprev.schema .sws i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0/.15)}
+.ctprev.small.schema{padding:6% 8%}
+.ctprev.small.schema b{font-size:10px}
+.ctprev.small.schema .sws i{width:7px;height:7px}
+.ctlink{justify-self:start;text-align:left}
+.ctfacts{display:grid;grid-template-columns:max-content 1fr;gap:2px var(--s2);margin:0;font-size:13px}
+.ctfacts dt{color:var(--muted)}
+.ctfacts dd{margin:0;overflow-wrap:anywhere}

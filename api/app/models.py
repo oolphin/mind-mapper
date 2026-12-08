@@ -13,6 +13,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -671,6 +672,30 @@ class NotifyPref(Base):
     webhook_url: Mapped[str | None] = mapped_column(String(1000))
     # {"assigned": true, "dependency_done": true, "blocked": true}
     events: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class ExportTemplate(Timestamped, Base):
+    """Modèle PowerPoint d'une société (.potx ou .pptx), importé par l'administrateur.
+
+    Les présentations exportées sont construites dessus : masques, dispositions, polices et
+    couleurs du thème, logo. Le fichier est gardé tel qu'il a été envoyé, après contrôle.
+    """
+
+    __tablename__ = "export_template"
+    name: Mapped[str] = mapped_column(String(80))
+    filename: Mapped[str] = mapped_column(String(200))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    # Ce que l'import a lu : format, dispositions, couleurs et polices du thème (voir exports/templates.py)
+    info: Mapped[dict] = mapped_column(Json, default=dict)
+    thumbnail: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Rang des dispositions retenues pour la couverture et les autres diapositives (vide : choix automatique)
+    cover_layout: Mapped[int | None] = mapped_column(Integer)
+    content_layout: Mapped[int | None] = mapped_column(Integer)
+    # Poser tableaux et graphiques sur un panneau clair (modèle à fond sombre)
+    panel: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
 
 
 class AppSetting(Base):

@@ -20,6 +20,7 @@
 - [Recette](Recette)
 - [Exports de pilotage](Exports-de-pilotage)
 - [Thèmes des exports](Thèmes-des-exports)
+- [Modèles PowerPoint](Modèles-PowerPoint)
 
 **Administrer**
 - [Comptes et personnalisation](Comptes-et-personnalisation)

@@ -396,6 +396,37 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'modeles-powerpoint') {
+    // Modèle PowerPoint de la société : import du modèle fictif « Ardent Réseaux » (fabriqué par
+    // modele-societe.py), rubrique de la Personnalisation, puis choix dans le bouton Exporter.
+    // Le modèle est supprimé à la fin : la démo revient à son état d'origine.
+    const modele = process.env.MODELE || path.join(os.tmpdir(), 'ardent-reseaux.potx');
+    const a = await session(b, 'admin@demo.fr');
+    await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
+    const sec = a.p.locator('.card:has(h2:text-is("Modèles PowerPoint de la société"))').first();
+    if (!(await sec.locator('.xtcard').count())) {
+      await sec.locator('input[type=file]').first().setInputFiles(modele);
+      await sec.locator('.xtcard').first().waitFor();
+      await sec.locator('button:text-is("Utiliser par défaut")').click(); await a.p.waitForTimeout(800);
+      await sec.locator('input[maxlength="80"]').fill('Ardent Réseaux 2027');
+      await sec.locator('button:text-is("Renommer")').click(); await a.p.waitForTimeout(800);
+    }
+    await sec.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(800);
+    await sec.screenshot({ path: OUT + 'modeles-powerpoint-personnalisation.png' });
+
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', { viewport: { width: 1600, height: 1300 } });
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(900);
+    await p.click('.mapbar .exportbtn'); await p.waitForTimeout(900);
+    await p.locator('.exportpop .ctprev img').first().waitFor().catch(() => {});
+    await p.waitForTimeout(400);
+    await p.locator('.exportpop').screenshot({ path: OUT + 'modeles-powerpoint-menu.png' });
+    await ctx.close();
+
+    a.p.once('dialog', (d) => d.accept());
+    await sec.locator('button:text-is("Supprimer")').click(); await a.p.waitForTimeout(800);
+    await a.ctx.close();
+  }
+
   if (!only || only === 'secours') {
     // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
     const lines = [

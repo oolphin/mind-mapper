@@ -1108,19 +1108,19 @@ async def settings_for_pdf(db: AsyncSession, lang: str, export_theme: Any = None
 
     export_theme : clé d'un thème d'export, ou un thème ajusté ; absent = le thème par défaut.
     """
-    from .exports.themes import ExportTheme, resolve
+    from .exports.choice import resolve_choice
 
     branding = await custom.load(db, "branding")
-    theme = await custom.load(db, "theme")
     statuses = await custom.load(db, "statuses")
     styles = {}
     for key in ("a_faire", "en_cours", "termine", "bloque"):
         st = getattr(statuses, key)
         label = (st.label_en or kinds.en(st.label)) if lang == "en" else st.label
         styles[key] = {"label": label, "color": st.color}
-    if not isinstance(export_theme, ExportTheme):
-        export_theme = (await custom.load(db, "exports")).pick(export_theme)
-    look = resolve(export_theme, theme.accent)
+    if isinstance(export_theme, str) or export_theme is None:
+        look = (await resolve_choice(db, theme=export_theme)).look
+    else:
+        look = (await resolve_choice(db, custom_theme=export_theme)).look
     return {
         "app_name": branding.app_name,
         "accent": look.accent,

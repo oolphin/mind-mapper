@@ -16,8 +16,10 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
+from . import templates
 from .data import PRIORITY_COLORS, RISK_COLORS, STATUSES, Dataset, cell_text
 from .figures import clip, gantt_frame, map_layout
 from .themes import Look, ink_on, readable_on, resolve, soft_text
@@ -95,9 +97,19 @@ def _label(slide, x, y, w, h, text: str, **kw):
 class Deck:
     def __init__(self, ds: Dataset):
         self.ds = ds
-        self.prs = Presentation()
-        self.prs.slide_width, self.prs.slide_height = W, H
-        self.blank = self.prs.slide_layouts[6]
+        # Modèle de société : on dessine sur une page logique de 13,33 × 7,5 pouces, puis chaque
+        # diapositive est mise à l'échelle dans la zone libre sous le titre du modèle (_fit).
+        self.tpl: templates.TemplateUse | None = ds.template
+        self.frames: dict[int, tuple[int, int]] = {}
+        if self.tpl:
+            self.prs = templates.open_presentation(self.tpl)
+            info = self.tpl.info
+            self.cover_layout = templates.layout(self.prs, self.tpl.cover_layout, info.get("cover"))
+            self.blank = templates.layout(self.prs, self.tpl.content_layout, info.get("content"))
+        else:
+            self.prs = Presentation()
+            self.prs.slide_width, self.prs.slide_height = W, H
+            self.blank = self.prs.slide_layouts[6]
         self.look: Look = ds.look or resolve(theme_presets()[0], safe_color(ds.accent))
         self.accent = safe_color(self.look.accent)
         self.count = 0
@@ -145,6 +157,8 @@ class Deck:
             tri.shadow.inherit = False
 
     def slide(self, title: str, subtitle: str | None = None):
+        if self.tpl:
+            return self._template_slide(title, subtitle)
         s = self.prs.slides.add_slide(self.blank)
         self.count += 1
         ds, L = self.ds, self.look
@@ -198,8 +212,125 @@ class Deck:
         )
         return s
 
+    def _template_slide(self, title: str, subtitle: str | None):
+        """Diapositive sur la disposition du modèle : son titre, son fond, son logo, ses filets."""
+        s = self.prs.slides.add_slide(self.blank)
+        self.count += 1
+        ph = _drop_empty_placeholders(s, keep_title=True)
+        tw = self.prs.slide_width
+        k = tw / W
+        if ph is not None:
+            ph.text = title
+            left, ptop, width, height = _geometry(ph, self.prs)
+            top = ptop + height
+            if subtitle:
+                height = int(Inches(0.32) * k)
+                sub = _label(s, left, top, width or tw, height, subtitle, size=10, color=MUTED)
+                sub.name = "mm-keep"
+                if self.tpl.panel:  # décor chargé : le sous-titre garde un fond lisible
+                    sub.fill.solid()
+                    sub.fill.fore_color.rgb = rgb(self.look.surface)
+                top += int(Inches(0.36) * k)
+            self.frames[s.slide_id] = (int(Inches(1.15)), top + int(Inches(0.08) * k))
+        else:
+            ink = self.title_ink
+            _label(s, MARGIN, Inches(0.25), W - 2 * MARGIN, Inches(0.6), title, size=24, bold=True, color=ink)
+            if subtitle:
+                _label(s, MARGIN, Inches(0.8), W - 2 * MARGIN, Inches(0.35), subtitle, size=11, color=MUTED)
+            self.frames[s.slide_id] = (0, int(Inches(0.1) * k))
+        if self.tpl.panel:
+            _box(
+                s,
+                Inches(0.3),
+                Inches(1.2),
+                W - Inches(0.6),
+                H - Inches(1.68),
+                fill=self.look.surface,
+                shape=MSO_SHAPE.ROUNDED_RECTANGLE,
+                radius=0.025,
+            )
+        return s
 
-def _fonts(prs, font: str) -> None:
+
+def _geometry(ph, prs) -> tuple[int, int, int, int]:
+    """Position d'une zone du modèle : la sienne, sinon celle de la disposition, sinon du masque."""
+    kind = ph.placeholder_format.type
+    sources = [ph]
+    layout = ph.part.slide_layout
+    sources += [p for p in layout.placeholders if p.placeholder_format.idx == ph.placeholder_format.idx]
+    sources += [p for p in prs.slide_master.placeholders if p.placeholder_format.type == kind]
+    if kind is not None and kind.name == "CENTER_TITLE":
+        sources += [p for p in prs.slide_master.placeholders if p.placeholder_format.type.name == "TITLE"]
+    for src in sources:
+        xfrm = src._element.spPr.find(qn("a:xfrm"))  # noqa: SLF001
+        if xfrm is not None and xfrm.find(qn("a:off")) is not None and xfrm.find(qn("a:ext")) is not None:
+            off, ext = xfrm.find(qn("a:off")), xfrm.find(qn("a:ext"))
+            return int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
+    return 0, 0, prs.slide_width, int(Inches(1.2) * prs.slide_width / W)
+
+
+def _drop_empty_placeholders(slide, keep_title: bool):
+    """Retire les zones du modèle que l'export ne remplit pas ; renvoie la zone de titre."""
+    title = None
+    for ph in list(slide.placeholders):
+        kind = ph.placeholder_format.type
+        name = kind.name.lower() if kind is not None else ""
+        if keep_title and title is None and name in ("title", "center_title"):
+            title = ph
+            continue
+        el = ph._element  # noqa: SLF001
+        el.getparent().remove(el)
+    return title
+
+
+def _fit(d: Deck) -> None:
+    """Met le contenu de chaque diapositive à l'échelle de la zone libre du modèle.
+
+    Le contenu a été dessiné sur la page logique (13,33 × 7,5 pouces) entre src_top et le bas.
+    Il est réduit ou agrandi d'un seul facteur, centré en largeur, posé sous le titre du modèle
+    et au-dessus de son pied de page.
+    """
+    tw, th = d.prs.slide_width, d.prs.slide_height
+    k = tw / W
+    margin, bottom = int(Inches(0.35) * k), int(Inches(0.5) * k)
+    for slide in d.prs.slides:
+        frame = d.frames.get(slide.slide_id)
+        if frame is None:
+            continue
+        src_top, top = frame
+        src_h = H - Inches(0.45) - src_top
+        avail_w, avail_h = tw - 2 * margin, th - top - bottom
+        f = min(avail_w / W, avail_h / src_h)
+        dx = margin + (avail_w - W * f) / 2
+        for sh in slide.shapes:
+            if sh.is_placeholder or sh.name == "mm-keep":
+                continue
+            sh.left = int(dx + sh.left * f)
+            sh.top = int(top + (sh.top - src_top) * f)
+            sh.width, sh.height = int(sh.width * f), int(sh.height * f)
+            _scale_text(sh, f)
+
+
+def _scale_text(sh, f: float) -> None:
+    def frame(tf) -> None:
+        for para in tf.paragraphs:
+            for run in para.runs:
+                if run.font.size:
+                    run.font.size = Pt(max(5, round(run.font.size.pt * f, 1)))
+
+    if sh.has_text_frame:
+        frame(sh.text_frame)
+    if getattr(sh, "has_table", False) and sh.has_table:
+        tbl = sh.table
+        for col in tbl.columns:
+            col.width = int(col.width * f)
+        for row in tbl.rows:
+            row.height = int(row.height * f)
+            for cell in row.cells:
+                frame(cell.text_frame)
+
+
+def _fonts(prs, font: str | None) -> None:
     """Applique la police du thème à tout le texte (formes, tableaux, graphiques)."""
 
     def frame(tf) -> None:
@@ -218,7 +349,7 @@ def _fonts(prs, font: str) -> None:
                 for row in sh.table.rows:
                     for cell in row.cells:
                         frame(cell.text_frame)
-            if getattr(sh, "has_chart", False) and sh.has_chart:
+            if getattr(sh, "has_chart", False) and sh.has_chart and font:
                 sh.chart.font.name = font
 
     for slide in prs.slides:
@@ -249,7 +380,11 @@ def build(ds: Dataset) -> bytes:
     _map(d)
     _tasks(d)
     _decisions(d)
-    if d.look.font != FONT:
+    if d.tpl:
+        _fit(d)
+        # Polices du thème du modèle : aucune police imposée dans le texte
+        _fonts(d.prs, None)
+    elif d.look.font != FONT:
         _fonts(d.prs, d.look.font)
     out = io.BytesIO()
     d.prs.core_properties.title = f"{ds.project.code} · {ds.project.title}"
@@ -263,7 +398,49 @@ def build(ds: Dataset) -> bytes:
 # --- Diapositives ----------------------------------------------------------------------------
 
 
+def _cover_template(d: Deck) -> None:
+    """Couverture sur la disposition de titre du modèle."""
+    ds, t = d.ds, d.ds.t
+    s = d.prs.slides.add_slide(d.cover_layout)
+    d.count += 1
+    title = None
+    sub = None
+    for ph in list(s.placeholders):
+        kind = ph.placeholder_format.type
+        name = kind.name.lower() if kind is not None else ""
+        if title is None and name in ("title", "center_title"):
+            title = ph
+        elif sub is None and name in ("subtitle", "body", "object"):
+            sub = ph
+        else:
+            el = ph._element  # noqa: SLF001
+            el.getparent().remove(el)
+    when = ds.now.astimezone(ds.tz).strftime("%d/%m/%Y %H:%M")
+    lines = [f"{ds.project.code} · {ds.kind_label}", t("generated", date=when, zone=ds.zone_name), ds.scope_text()]
+    if ds.leads:
+        lines.append(", ".join(ds.leads))
+    if title is not None:
+        title.text = ds.project.title
+    if sub is not None:
+        sub.text = "\n".join(lines)
+        for i, para in enumerate(sub.text_frame.paragraphs):
+            for run in para.runs:
+                run.font.size = Pt(20 if i == 0 else 14)
+    if title is None or sub is None:
+        # Pas de zone prévue : on écrit sur la page logique, mise à l'échelle comme le reste
+        y = Inches(2.0)
+        if title is None:
+            name = ds.project.title
+            _label(s, Inches(0.8), y, Inches(11.5), Inches(1.4), name, size=36, bold=True, color=d.title_ink)
+            y += Inches(1.6)
+        if sub is None:
+            _label(s, Inches(0.8), y, Inches(11.5), Inches(1.6), "\n".join(lines), size=14, color=INK)
+        d.frames[s.slide_id] = (0, int(Inches(0.1) * d.prs.slide_width / W))
+
+
 def _cover(d: Deck) -> None:
+    if d.tpl:
+        return _cover_template(d)
     ds, t, L = d.ds, d.ds.t, d.look
     s = d.prs.slides.add_slide(d.blank)
     d.count += 1

@@ -11,6 +11,7 @@ remplacée. Tableaux et graphiques sont posés sur un « fond du contenu » qui 
 rester lisibles et imprimables quel que soit le fond choisi.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -134,7 +135,7 @@ class ExportThemes(BaseModel):
     """Rubrique « exports » de la Personnalisation."""
 
     items: list[ExportTheme] = Field(default_factory=presets, min_length=1, max_length=30)
-    default: str = "classique"
+    default: str = Field(default="classique", max_length=60)
     # Chacun peut ajuster les couleurs le temps d'un export (sans rien enregistrer)
     allow_custom: bool = True
 
@@ -143,7 +144,8 @@ class ExportThemes(BaseModel):
         keys = [t.key for t in self.items]
         if len(keys) != len(set(keys)):
             raise ValueError("deux thèmes d'export ont la même clé")
-        if self.default not in keys:
+        # Le défaut peut aussi être un modèle PowerPoint importé : « modele:<identifiant> »
+        if self.default not in keys and not re.fullmatch(r"modele:[0-9a-f-]{36}", self.default):
             self.default = keys[0]
         return self
 
@@ -151,7 +153,7 @@ class ExportThemes(BaseModel):
         for t in self.items:
             if t.key == key:
                 return t
-        return next(t for t in self.items if t.key == self.default)
+        return next((t for t in self.items if t.key == self.default), self.items[0])
 
 
 # --- Couleurs --------------------------------------------------------------------------------

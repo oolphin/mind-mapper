@@ -50,7 +50,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 - 🕒 **La nuit de bascule sous contrôle.** Chemin critique, point de non-retour, plan de retour arrière et un écran jour J pour suivre l'heure et l'avancement.
 - 🧭 **Trente-huit diagrammes.** PERT, Gantt prévu / réel, burndown, courbe en S, Ishikawa, matrice des risques, SWOT… tous recalculés depuis la carte.
 - 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.
-- 🧾 **Le rapport, la recette et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, une recette par tâche, phase ou intervention (réserves comprises) avec son procès-verbal à signer, et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage.
+- 🧾 **Le rapport, la recette et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, une recette par tâche, phase ou intervention (réserves comprises) avec son procès-verbal à signer, et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage, construit si besoin sur le modèle PowerPoint de votre société.
 - 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
 - 📦 **Installé en quelques minutes.** Un seul fichier, trois questions, sans Docker, en français ou en anglais, clair ou sombre.
 

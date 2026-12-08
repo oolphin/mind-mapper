@@ -30,6 +30,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
 - **[Exports de pilotage](Exports-de-pilotage)** : classeur Excel avec tableaux croisés, dossier PDF et présentation PowerPoint pour un comité.
 - **[Thèmes des exports](Thèmes-des-exports)** : fond uni, dégradé, bandeau ou diagonale, aux couleurs de son choix, pour la présentation, le PDF, le classeur et le rapport.
+- **[Modèles PowerPoint](Modèles-PowerPoint)** : le modèle .potx ou .pptx de la société importé tel quel, et les présentations construites dessus (masques, logo, polices).
 
 ## Administrer
 

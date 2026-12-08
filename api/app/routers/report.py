@@ -114,7 +114,7 @@ async def report_pdf(
     request: Request,
     lang: Literal["fr", "en"] | None = Query(None, description="Langue du rapport (sinon celle de l'utilisateur)"),
     tz: str | None = Query(None, max_length=64, description="Fuseau horaire des heures (Europe/Paris...)"),
-    theme: str | None = Query(None, max_length=40, description="Thème d'export (sinon celui par défaut)"),
+    theme: str | None = Query(None, max_length=60, description="Thème d'export ou modele:<id> (sinon le défaut)"),
     user: User = Depends(require(Action.view)),
     db: AsyncSession = Depends(get_db),
 ):
@@ -128,7 +128,7 @@ async def acceptance_pdf(
     request: Request,
     lang: Literal["fr", "en"] | None = Query(None, description="Langue du document (sinon celle de l'utilisateur)"),
     tz: str | None = Query(None, max_length=64, description="Fuseau horaire des heures (Europe/Paris...)"),
-    theme: str | None = Query(None, max_length=40, description="Thème d'export (sinon celui par défaut)"),
+    theme: str | None = Query(None, max_length=60, description="Thème d'export ou modele:<id> (sinon le défaut)"),
     user: User = Depends(require(Action.view)),
     db: AsyncSession = Depends(get_db),
 ):
@@ -157,7 +157,7 @@ async def _pdf(project_id, request, lang, tz, user, db, *, only_pv: bool, theme:
         action="acceptance_pdf" if only_pv else "report_pdf",
         object_type="project",
         object_id=project.id,
-        after={"lang": lang, "size": len(pdf), "theme": look["look"].theme.key},
+        after={"lang": lang, "size": len(pdf), "theme": theme or "défaut"},
     )
     await db.commit()
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", project.code)

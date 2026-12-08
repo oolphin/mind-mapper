@@ -3,6 +3,7 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
 import { ExportThemesEditor } from "./ExportThemesEditor";
+import { CompanyTemplatesEditor } from "./CompanyTemplates";
 import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type OrgColors, type Status, type Statuses } from "../api";
 import { ColorField, ColorFormatSelect } from "../components/ColorField";
 import { parseColor, parseColorLines, TASK_PALETTES, type TaskPaletteKey } from "../colors";
@@ -459,6 +460,10 @@ export function Customize() {
       </Section>
       <Section title={t("Thèmes des fichiers exportés")} custom={custom("exports")} onReset={() => reset.mutate("exports")}>
         <ExportThemesEditor value={s.exports} busy={save.isPending} save={(exports) => save.mutate({ exports })} />
+      </Section>
+      <Section title={t("Modèles PowerPoint de la société")} custom={false} onReset={() => undefined}>
+        <CompanyTemplatesEditor currentDefault={s.exports.default} busy={save.isPending}
+          setDefault={(key) => save.mutate({ exports: { ...s.exports, default: key } })} />
       </Section>
       <Section title={t("États des tâches")} custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />

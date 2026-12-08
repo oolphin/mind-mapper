@@ -518,6 +518,39 @@ const timeZone = () => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
 };
 
+/** Modèle PowerPoint de la société importé par un administrateur. */
+export interface CompanyTemplate {
+  id: string; name: string; filename: string; size: number; has_thumbnail: boolean;
+  cover_layout: number | null; content_layout: number | null; panel: boolean; updated_at: string | null;
+  info: {
+    width_in: number; height_in: number; ratio: string; slides: number; dark: boolean; busy?: boolean;
+    layouts: { index: number; name: string; placeholders: string[] }[];
+    colors: Record<string, string>; fonts: { major?: string; minor?: string };
+    cover: number; content: number;
+  };
+}
+export interface CompanyTemplatePatch {
+  name?: string; cover_layout?: number | null; content_layout?: number | null; auto_layouts?: boolean; panel?: boolean;
+}
+/** Formats acceptés pour un modèle (les fichiers avec macros sont refusés). */
+export const TEMPLATE_ACCEPT = ".potx,.pptx";
+
+/** Envoie le fichier d'un modèle (nouveau, ou remplacement de celui d'un modèle existant). */
+async function uploadTemplate(file: File, name?: string, replace?: string): Promise<CompanyTemplate[]> {
+  const q = new URLSearchParams({ filename: file.name });
+  if (name) q.set("name", name);
+  const path = replace ? `/api/admin/export-templates/${replace}/file` : "/api/admin/export-templates";
+  const res = await fetch(`${path}?${q}`, {
+    method: replace ? "PUT" : "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf, "Accept-Language": lang() },
+    credentials: "same-origin",
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data;
+}
+
 /** Format d'un export de pilotage. */
 export type ExportFormat = "xlsx" | "pdf" | "pptx" | "csv";
 export interface ExportBody {
@@ -549,6 +582,14 @@ async function downloadExportView(pid: string, fmt: ExportFormat, body: ExportBo
 }
 
 export const api = {
+  companyTemplates: () => call<CompanyTemplate[]>("GET", "/export-templates"),
+  addCompanyTemplate: (file: File, name?: string) => uploadTemplate(file, name),
+  replaceCompanyTemplate: (id: string, file: File) => uploadTemplate(file, undefined, id),
+  updateCompanyTemplate: (id: string, body: CompanyTemplatePatch) =>
+    call<CompanyTemplate[]>("PUT", `/admin/export-templates/${id}`, body),
+  deleteCompanyTemplate: (id: string) => call<CompanyTemplate[]>("DELETE", `/admin/export-templates/${id}`),
+  downloadCompanyTemplate: (id: string, filename: string) => downloadFile(`/admin/export-templates/${id}/file`, filename),
+  companyTemplateThumb: (x: CompanyTemplate) => `/api/export-templates/${x.id}/thumbnail?v=${encodeURIComponent(x.updated_at ?? "")}`,
   exportView: downloadExportView,
   report: (pid: string) => call<ReportData>("GET", `/projects/${pid}/report`),
   saveReport: (pid: string, body: Omit<ReportTexts, "version"> & { version: number }) =>

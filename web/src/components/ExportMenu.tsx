@@ -8,6 +8,9 @@ import { api, APP_ACCENT, EXPORT_THEMES, type ExportBody, type ExportFormat } fr
 import { type ExportChoice, type ExportTheme, pickTheme, readChoice, writeChoice } from "../exportThemes";
 import { ExportThemeFields } from "../views/ExportThemesEditor";
 import { ExportThemePreview } from "./ExportThemePreview";
+import { CompanyTemplatePreview, useCompanyTemplates } from "../views/CompanyTemplates";
+import { knownTemplate, templateIdOf, templateKey } from "../companyTemplates";
+import type { CompanyTemplate } from "../api";
 import { exportBody, type ExportScope } from "../exportScope";
 import { t } from "../i18n";
 import { Icon, type IconName } from "./Icon";
@@ -39,18 +42,34 @@ export function chosenThemeKey(): string | null {
 }
 
 /** Choix du thème de présentation, dans le bouton Exporter. */
-function ThemeChooser({ choice, setChoice }: { choice: ExportChoice; setChoice: (c: ExportChoice) => void }) {
+function ThemeChooser({ choice, setChoice, templates }: {
+  choice: ExportChoice; setChoice: (c: ExportChoice) => void; templates: CompanyTemplate[];
+}) {
   const themes = EXPORT_THEMES;
   if (!themes.items.length) return null;
   const adjusted = choice.key === ADJUSTED && themes.allow_custom;
+  // Modèle retenu : celui choisi, ou celui réglé par défaut quand on n'a rien choisi.
+  const ordinary = !!choice.key && !templateIdOf(choice.key);
+  const tpl = adjusted || ordinary ? null : knownTemplate(choice.key, templates) ?? knownTemplate(themes.default, templates);
   const base = pickTheme(themes, adjusted ? choice.custom?.key ?? null : choice.key);
   const custom: ExportTheme = choice.custom && themes.allow_custom ? choice.custom : { ...base };
   return (
     <div className="xtchoose">
       <p className="mh">{t("Présentation")}</p>
+      {templates.length > 0 && (
+        <div className="xtlist mini" role="radiogroup" aria-label={t("Modèles de la société")}>
+          {templates.map((x) => (
+            <button key={x.id} type="button" role="radio" aria-checked={tpl?.id === x.id} className="xtcard"
+              title={t("Modèle de la société : {name}", { name: x.name })} onClick={() => setChoice({ key: templateKey(x.id), custom: choice.custom })}>
+              <CompanyTemplatePreview small tpl={x} />
+              <span className="nm">{x.name}{templateKey(x.id) === themes.default && <small> · {t("par défaut")}</small>}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="xtlist mini" role="radiogroup" aria-label={t("Thème des fichiers")}>
         {themes.items.map((x) => (
-          <button key={x.key} type="button" role="radio" aria-checked={!adjusted && x.key === base.key} className="xtcard"
+          <button key={x.key} type="button" role="radio" aria-checked={!adjusted && !tpl && x.key === base.key} className="xtcard"
             title={x.name} onClick={() => setChoice({ key: x.key, custom: choice.custom })}>
             <ExportThemePreview small theme={x} accent={APP_ACCENT.value} title={x.name} />
             <span className="nm">{x.name}{x.key === themes.default && <small> · {t("par défaut")}</small>}</span>
@@ -64,6 +83,7 @@ function ThemeChooser({ choice, setChoice }: { choice: ExportChoice; setChoice: 
           </button>
         )}
       </div>
+      {tpl && <p className="note small">{t("La présentation reprend le modèle « {name} » ; le PDF et l'Excel prennent sa couleur principale.", { name: tpl.name })}</p>}
       {adjusted && (
         <details className="xtadjust">
           <summary className="linkish">{t("Ajuster les couleurs de mes exports")}</summary>
@@ -94,6 +114,7 @@ export function ExportMenu({ projectId, scope, onError }: {
   const [choice, setChoiceState] = useState<ExportChoice>(() => readChoice(store()));
   const setChoice = (c: ExportChoice) => { setChoiceState(c); writeChoice(store(), c); };
   const filtered = !!scope?.filtered && !!scope.ids;
+  const templates = useCompanyTemplates(!!at).data ?? [];
 
   async function run(fmt: ExportFormat) {
     setBusy(fmt);
@@ -101,7 +122,7 @@ export function ExportMenu({ projectId, scope, onError }: {
     try {
       const body: ExportBody = exportBody(scope, filtered && onlyShown);
       if (choice.key === ADJUSTED && choice.custom && EXPORT_THEMES.allow_custom) body.theme_custom = { ...choice.custom, key: "ajuste" };
-      else if (choice.key && choice.key !== ADJUSTED) body.theme = choice.key;
+      else if (choice.key && choice.key !== ADJUSTED && (!templateIdOf(choice.key) || knownTemplate(choice.key, templates))) body.theme = choice.key;
       await api.exportView(projectId, fmt, body);
       setDone(t("Fichier téléchargé."));
       close();
@@ -147,7 +168,7 @@ export function ExportMenu({ projectId, scope, onError }: {
             ))}
           </div>
           {EXPORT_THEMES.items.length > 0 && <hr />}
-          <ThemeChooser choice={choice} setChoice={setChoice} />
+          <ThemeChooser choice={choice} setChoice={setChoice} templates={templates} />
           <p className="note small">{scope?.columns?.length
             ? t("Colonnes et ordre de la vue repris. Les dates sont à votre heure locale.")
             : t("Les dates sont à votre heure locale.")}</p>

@@ -239,6 +239,8 @@ class Dataset:
     all_nodes: list[PlanNode] = field(default_factory=list)
     # Thème de présentation résolu (couleurs de fond, accent, police, contrastes vérifiés)
     look: Look | None = None
+    # Modèle PowerPoint de société retenu (exports/templates.TemplateUse), pour la présentation
+    template: Any = None
 
     def t(self, key: str, **kw: Any) -> str:
         return tr(self.lang, key, **kw)

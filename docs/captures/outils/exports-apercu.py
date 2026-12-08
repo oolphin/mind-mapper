@@ -10,6 +10,7 @@ et poppler-utils) en plus de l'environnement de l'API.
 """
 
 import asyncio
+import importlib.util
 import shutil
 import subprocess  # noqa: S404 - outils locaux, arguments fixes
 import sys
@@ -23,6 +24,7 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.exports import data, pdf, pptx, xlsx
+from app.exports.templates import TemplateUse, inspect, look_for, needs_panel
 from app.exports.themes import presets
 from app.models import Project
 
@@ -98,6 +100,26 @@ async def main() -> None:
             )
             shots += sorted(work.glob(f"t-{theme.key}-*.png"))
         montage(shots, 4, OUT / "themes-presentation.png", gap=12)
+
+        # Présentation construite sur le modèle fictif de la société « Ardent Réseaux »
+        spec = importlib.util.spec_from_file_location("modele_societe", Path(__file__).with_name("modele-societe.py"))
+        societe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(societe)
+        deck_bytes = societe.build()
+        raw = societe.as_potx(deck_bytes, None)
+        got = inspect(raw, "ardent-reseaux.potx")
+        use = TemplateUse(name="Ardent Réseaux", content=raw, info=got.info, panel=needs_panel(got.info))
+        async with SessionLocal() as db:
+            project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+            branded = await data.gather(db, project, lang="fr", tz=ZoneInfo("Europe/Paris"), now=NOW)
+        branded.template = use
+        branded.look = look_for(use, branded.accent)
+        branded.accent = branded.look.accent
+        deck = work / "modele-societe.pptx"
+        deck.write_bytes(pptx.build(branded))
+        run("soffice", "--headless", "--convert-to", "pdf", "--outdir", str(work), str(deck))
+        slides = pages(deck.with_suffix(".pdf"), work / "m", 60)
+        montage([slides[i] for i in (0, 1, 2, 4, 7, 10) if i < len(slides)], 3, OUT / "modele-societe.png")
     print("Aperçus écrits dans", OUT)
 
 

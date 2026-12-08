@@ -45,6 +45,10 @@ On peut choisir des couleurs franches sans risquer un titre illisible :
 - On peut imposer une couleur de texte. Si elle n'atteint pas ce contraste, l'écran le dit et la couleur automatique est utilisée à la place.
 - Tableaux et graphiques sont posés sur un **fond du contenu** qui reste clair. Avec un fond sombre ou coloré sur toutes les pages, le contenu apparaît dans un panneau clair aux coins arrondis : les chiffres se lisent, et le document s'imprime correctement. Le serveur refuse un fond du contenu trop sombre.
 
+## Le modèle PowerPoint de la société
+
+Si l'entreprise a déjà son modèle PowerPoint, on peut l'importer tel quel plutôt que d'en recopier les couleurs dans un thème : voir [Modèles PowerPoint](Modèles-PowerPoint). Il apparaît alors dans le même choix, au-dessus des thèmes.
+
 ## Pour aller plus loin
 
 - Lien direct avec un thème : `GET /api/projects/{id}/exports/pptx?theme=ocean`, et de même pour `report.pdf?theme=…` et `acceptance.pdf?theme=…`. Une clé inconnue retombe sur le thème par défaut.

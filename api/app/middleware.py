@@ -20,7 +20,9 @@ from .transfer import MAX_BYTES as DOCUMENT_MAX
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 # Routes qui reçoivent un fichier : leur limite est vérifiée par la route elle-même.
-LARGE = re.compile(r"^/api/projects/(analyse|import|[0-9a-f-]{36}/addressing/import)$")
+LARGE = re.compile(
+    r"^/api/(projects/(analyse|import|[0-9a-f-]{36}/addressing/import)|admin/export-templates(/[0-9a-f-]{36}/file)?)$"
+)
 
 
 async def _send_json(send, status: int, detail: str, headers: list[tuple[bytes, bytes]] | None = None) -> None:

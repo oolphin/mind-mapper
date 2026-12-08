@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, custom
@@ -128,7 +128,7 @@ async def add_template(
     db: AsyncSession = Depends(get_db),
 ):
     """Importe un modèle .potx ou .pptx (corps de la requête = le fichier)."""
-    count = len((await db.execute(select(ExportTemplate.id))).all())
+    count = await db.scalar(select(func.count()).select_from(ExportTemplate))
     if count >= MAX_TEMPLATES:
         raise HTTPException(409, "20 modèles au plus : supprimez-en un avant d'en importer un autre")
     got = await _inspect(request, filename)

@@ -15,6 +15,7 @@ const LABELS: Record<string, string> = {
   mfa_enable: "Double authentification activée",
   mfa_disable: "Double authentification désactivée",
   mfa_reset: "Double authentification retirée par un admin",
+  break_glass: "Accès de secours depuis le serveur",
   mfa_enable_failed: "Code TOTP refusé à l'activation",
   tls_custom: "Certificat importé",
   tls_internal: "Retour au certificat interne",
@@ -23,7 +24,7 @@ const LABELS: Record<string, string> = {
   tls_key_exported: "Clé privée exportée",
   https_port: "Port HTTPS changé",
 };
-const ALERT = new Set(["login_failed", "login_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported"]);
+const ALERT = new Set(["login_failed", "login_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass"]);
 
 const minutes = (s: number) => `${Math.max(1, Math.ceil(s / 60))} min`;
 

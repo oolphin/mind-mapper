@@ -67,7 +67,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 | 📚 **Une bibliothèque de modèles** | Une intervention réussie devient un modèle en un clic, et la suivante part de là, échéances recalées sur la nouvelle date. Les modèles se partagent entre équipes par fichier. |
 | 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
 | 🏢 **Comptes du domaine par RADIUS** | En option, les équipes se connectent avec leur compte AD via NPS, FreeRADIUS ou privacyIDEA : PAP, CHAP, MS-CHAP v1 et v2, EAP-MD5, EAP-MSCHAPv2, second facteur du serveur et TOTP de l'application, rôle d'administrateur tiré des groupes. Un écran de test montre la réponse et les attributs du serveur. Détails dans [docs/RADIUS.md](docs/RADIUS.md). |
-| 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Détails dans [SECURITY.md](SECURITY.md). |
+| 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Administrateur bloqué : accès de secours en root sur le serveur seulement ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md)). Détails dans [SECURITY.md](SECURITY.md). |
 | 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. |
 
 ## En images

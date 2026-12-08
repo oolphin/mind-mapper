@@ -29,6 +29,7 @@ EVENTS = (
     "mfa_enable",
     "mfa_disable",
     "mfa_reset",
+    "break_glass",
     "mfa_enable_failed",
     "tls_custom",
     "tls_internal",

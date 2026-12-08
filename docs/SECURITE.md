@@ -22,9 +22,13 @@ Derrière nginx, une deuxième barrière limite la page de connexion à 10 requ�
 
 Chaque utilisateur l'active lui-même en cliquant sur son nom en haut à droite : il ressaisit son mot de passe, scanne le QR code avec son application (FreeOTP, Aegis, KeePassXC, Google Authenticator…) et confirme avec un premier code. Un code déjà utilisé est refusé, même s'il est encore dans sa fenêtre de validité.
 
-Le premier administrateur, celui que crée l'installation, n'a pas le choix : juste après avoir remplacé son mot de passe provisoire, il doit configurer la double authentification avant d'accéder à quoi que ce soit. L'API refuse toute autre action (`mfa_enrollment_required`) tant que ce n'est pas fait. `--reset-admin` remet cette obligation si le compte n'a pas de TOTP actif.
+Le premier administrateur, celui que crée l'installation, n'a pas le choix : juste après avoir remplacé son mot de passe provisoire, il doit configurer la double authentification avant d'accéder à quoi que ce soit. L'API refuse toute autre action (`mfa_enrollment_required`) tant que ce n'est pas fait. L'accès de secours (`mind-mapper-secours`) remet cette obligation si le compte n'a plus de TOTP actif.
 
 La carte Sécurité affiche en rouge la liste des administrateurs qui ne l'ont pas encore activée. Si quelqu'un perd son téléphone, un administrateur peut retirer la double authentification de son compte depuis l'onglet Comptes ; ses sessions sont fermées au passage.
+
+## Administrateur bloqué : l'accès de secours
+
+Si plus aucun administrateur ne peut se connecter (mot de passe oublié, téléphone perdu, compte bloqué), la seule issue est la commande `sudo mind-mapper-secours`, sur le serveur, en root. Elle choisit le compte, remplace le mot de passe, retire le TOTP si besoin, lève les blocages et ferme les sessions, avec un récapitulatif à valider et un retour possible à chaque question. Rien de tout ça n'est accessible depuis le web. Chaque passage est inscrit au journal d'audit et ressort en rouge dans la carte Sécurité. Le mode d'emploi complet est dans [ACCES-SECOURS.md](ACCES-SECOURS.md).
 
 ## Comptes du domaine (RADIUS)
 

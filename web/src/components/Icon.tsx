@@ -57,6 +57,7 @@ const PATHS = {
   sheet: "M4 3h16v18H4zM4 9h16M4 15h16M10 3v18",
   slides: "M3 4h18v12H3zM12 16v4M8 20h8",
   pdf: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h4",
+  seal: "M12 2.5l2.3 1.9 3-.3.9 2.9 2.6 1.5-1.1 2.8 1.1 2.8-2.6 1.5-.9 2.9-3-.3L12 21.5l-2.3-1.9-3 .3-.9-2.9-2.6-1.5 1.1-2.8-1.1-2.8 2.6-1.5.9-2.9 3 .3zM8.5 12l2.4 2.4 4.6-4.8",
 } as const;
 
 export type IconName = keyof typeof PATHS;

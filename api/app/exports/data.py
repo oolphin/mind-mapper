@@ -20,8 +20,10 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import custom, kinds, schedule
+from .. import acceptance as acceptance_rules
+from .. import custom, kinds, report, schedule
 from ..models import (
+    Acceptance,
     ChecklistItem,
     NodeDependency,
     NodeKind,
@@ -69,6 +71,7 @@ COLUMNS: tuple[str, ...] = (
     "blocking",
     "slack",
     "critical",
+    "acceptance",
     "no_return",
     "weight",
     "description",
@@ -91,6 +94,7 @@ DEFAULT_COLUMNS: tuple[str, ...] = (
     "late_days",
     "checklist",
     "critical",
+    "acceptance",
 )
 # Colonnes toujours présentes dans le classeur (les synthèses s'appuient dessus).
 BOOK_COLUMNS: tuple[str, ...] = (
@@ -137,6 +141,8 @@ class Row:
     items_done: int = 0
     items_total: int = 0
     blocking_open: int = 0
+    # Recette de la tâche : {"state", "round", "reserves_open", "reserves_total"} ou None
+    acceptance: dict[str, Any] | None = None
 
     @property
     def id(self) -> uuid.UUID:
@@ -221,6 +227,8 @@ class Dataset:
     risks: list[dict[str, Any]] = field(default_factory=list)
     checklists: list[dict[str, Any]] = field(default_factory=list)
     links: list[tuple[uuid.UUID, uuid.UUID, str]] = field(default_factory=list)
+    # Procès-verbal de recette (même forme que dans le rapport : items, counts, reserves_open)
+    acceptance: dict[str, Any] = field(default_factory=lambda: {"items": [], "counts": {}, "reserves_open": 0})
     all_nodes: list[PlanNode] = field(default_factory=list)
 
     def t(self, key: str, **kw: Any) -> str:
@@ -231,6 +239,14 @@ class Dataset:
 
     def status_color(self, s: str) -> str:
         return self.statuses.get(s, {}).get("color") or "#6b7280"
+
+    def acceptance_label(self, acc: dict[str, Any] | None) -> str:
+        if not acc:
+            return ""
+        label = self.t("acc_" + acc["state"])
+        if acc.get("reserves_open"):
+            label += f" ({self.t('acc_open', n=acc['reserves_open'])})"
+        return label
 
     def priority_label(self, p: str | None) -> str:
         return self.t(p) if p else self.t("t_none_priority")
@@ -374,6 +390,10 @@ async def gather(
     )
     lead_ids = list((await db.execute(leads_q)).scalars())
     people_ids |= set(lead_ids)
+    acceptances = list((await db.execute(select(Acceptance).where(Acceptance.project_id == pid))).scalars())
+    for a in acceptances:
+        people_ids |= {u for u in (a.requested_by, a.decided_by) if u} | acceptance_rules.designated(a)
+        people_ids |= {u for r in a.reserves for u in (r.created_by, r.lifted_by) if u}
     names: dict[uuid.UUID, str] = {}
     if people_ids:
         for u in (await db.execute(select(User).where(User.id.in_(people_ids)))).scalars():
@@ -476,6 +496,7 @@ async def gather(
                 items_done=sum(1 for c in n.checklist if c.is_done),
                 items_total=len(n.checklist),
                 blocking_open=sum(1 for c in n.checklist if c.is_blocking and not c.is_done),
+                acceptance=acceptance_rules.brief(n.acceptance),
             )
         )
 
@@ -564,6 +585,9 @@ async def gather(
         sched=sched,
         risks=risks,
         all_nodes=nodes,
+    )
+    ds.acceptance = report.acceptance_record(
+        acceptances, nodes, [(n, d) for n, d, _ in ordered], lambda u: names.get(u) if u else None
     )
     ids_in = {r.id for r in rows}
     ds.links = [(n.parent_id, n.id, "tree") for n in nodes if n.parent_id in by_id and n.id in ids_in]
@@ -732,6 +756,9 @@ def _summaries(ds: Dataset, names: dict[uuid.UUID, str]) -> None:
         "overrun_min": ds.sched.get("overrun_min") or 0,
         "no_return": _parse((ds.sched.get("no_return") or {}).get("at")),
         "risks_open": sum(1 for r in ds.risks if r["state"] not in ("traite", "clos") and r["category"] == "menace"),
+        "acceptance": dict(ds.acceptance["counts"]),
+        "acceptance_total": len(ds.acceptance["items"]),
+        "reserves_open": ds.acceptance["reserves_open"],
     }
 
 
@@ -792,6 +819,8 @@ def cell_value(ds: Dataset, r: Row, col: str) -> Any:
             return t("t_yes") if r.critical and r.leaf else ""
         case "no_return":
             return t("t_yes") if r.node.is_no_return else ""
+        case "acceptance":
+            return ds.acceptance_label(r.acceptance)
         case "weight":
             return r.node.weight
         case "description":

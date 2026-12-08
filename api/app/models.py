@@ -341,6 +341,9 @@ class PlanNode(Timestamped, Base):
     )
     # Équipes à qui la tâche est confiée (partage entre équipes)
     teams: Mapped[list["NodeTeam"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    # Recette de la tâche ou de la phase (voir app/acceptance.py). Lecture seule ici : elle se
+    # modifie par ses propres routes.
+    acceptance: Mapped["Acceptance | None"] = relationship(viewonly=True, lazy="selectin", uselist=False)
 
 
 class Assignment(Base):
@@ -553,6 +556,72 @@ class Report(Timestamped, Base):
     signed_by_client: Mapped[str | None] = mapped_column(String(160))
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AcceptanceState(enum.StrEnum):
+    a_recetter = "a_recetter"
+    valide = "valide"
+    # Validé avec réserves : accepté, mais des points restent à corriger. Quand la dernière
+    # réserve est levée, la recette passe d'elle-même à « valide ».
+    reserves = "reserves"
+    refuse = "refuse"
+
+
+class Acceptance(Timestamped, Base):
+    """Recette d'une tâche, d'une phase ou de toute l'intervention (node_id vide).
+
+    Une seule recette par élément : une nouvelle demande après un refus ou une réouverture
+    repart sur la même ligne avec un numéro de passage (round) incrémenté. Chaque étape est
+    gardée dans history pour le procès-verbal, en plus du journal d'audit.
+    """
+
+    __tablename__ = "acceptance"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("plan_node.id", ondelete="CASCADE"), unique=True, nullable=True
+    )
+    state: Mapped[AcceptanceState] = mapped_column(E(AcceptanceState), default=AcceptanceState.a_recetter)
+    round: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    request_note: Mapped[str | None] = mapped_column(Text)
+    # Valideurs désignés (identifiants de comptes). Vide : les chefs de projet de l'intervention.
+    validators: Mapped[list[str]] = mapped_column(JSON, default=list)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_comment: Mapped[str | None] = mapped_column(Text)
+    # [{"at", "by", "action", "state", "round", "comment"}], du plus ancien au plus récent
+    history: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    reserves: Mapped[list["AcceptanceReserve"]] = relationship(
+        cascade="all, delete-orphan", order_by="AcceptanceReserve.position", lazy="selectin"
+    )
+
+    @property
+    def reserves_open(self) -> int:
+        return sum(1 for r in self.reserves if r.lifted_at is None)
+
+    @property
+    def reserves_total(self) -> int:
+        return len(self.reserves)
+
+
+class AcceptanceReserve(Base):
+    """Réserve émise à la recette : un point à corriger, levé ensuite par un valideur."""
+
+    __tablename__ = "acceptance_reserve"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    acceptance_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("acceptance.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    label: Mapped[str] = mapped_column(String(300))
+    # mineure (n'empêche pas l'exploitation), majeure (à lever vite)
+    severity: Mapped[str] = mapped_column(String(16), default="mineure", server_default="mineure")
+    # Date à laquelle la réserve doit être levée (facultative)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    lifted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    lifted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lift_comment: Mapped[str | None] = mapped_column(Text)
 
 
 class NodeLive(Base):

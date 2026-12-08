@@ -34,6 +34,7 @@ Les dates sont écrites à l'heure de votre navigateur, et les textes dans la la
 | Planning | Dates prévues et un diagramme de Gantt Excel (barres rouges sur le chemin critique) |
 | Charge | Heures prévues par intervenant et par jour, en carte de chaleur, plus le total par personne |
 | Risques | Le registre des risques avec probabilité, impact, criticité et niveau, puis la matrice 5 × 5 |
+| Recette | Chaque recette demandée (tâche, phase, intervention) avec son état, son passage, le demandeur, les valideurs, la décision et son commentaire, puis les réserves avec leur gravité, leur date limite et qui les a levées. La colonne « Recette » est aussi dans la feuille Tâches. Voir [Recette](Recette) |
 | Check-lists | Chaque point avec son détail (les colonnes d'un tableau collé), coché ou non, bloquant, qui l'a coché et quand |
 
 Les synthèses sont des formules qui lisent la feuille « Tâches ». Si vous changez un statut ou une priorité dans le classeur, elles se recalculent. Les valeurs sont aussi enregistrées dans le fichier : un aperçu dans la messagerie ou une visionneuse en ligne affiche les bons chiffres sans rien recalculer.
@@ -44,7 +45,7 @@ Une tâche confiée à deux intervenants compte pour chacun dans « Par interven
 
 <img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/exports/dossier-pdf.png" alt="Quatre pages du dossier de pilotage : synthèse, points d'attention et jalons, planning, risques" width="720">
 
-En A4 paysage, dans l'ordre : la synthèse (indicateurs, anneau des statuts, avancement par phase, dates clés), les intervenants et les équipes avec le croisement statut × priorité, les points d'attention et les jalons, le planning (une page tous les 30 lignes, ligne rouge à l'heure de l'export, fenêtre d'intervention en fond), les risques avec leur matrice, la carte dessinée telle qu'elle est disposée dans l'application, le tableau des tâches avec les colonnes de la vue, et une page « Décisions attendues » à remplir en séance. Le numéro de page et le copyright sont en pied de page.
+En A4 paysage, dans l'ordre : la synthèse (indicateurs, anneau des statuts, avancement par phase, dates clés), les intervenants et les équipes avec le croisement statut × priorité, les points d'attention et les jalons, la recette (s'il y en a une), le planning (une page tous les 30 lignes, ligne rouge à l'heure de l'export, fenêtre d'intervention en fond), les risques avec leur matrice, la carte dessinée telle qu'elle est disposée dans l'application, le tableau des tâches avec les colonnes de la vue, et une page « Décisions attendues » à remplir en séance. Le numéro de page et le copyright sont en pied de page.
 
 Le PDF est fabriqué sur le serveur par le même moteur que le rapport d'intervention (WeasyPrint), sans service extérieur.
 
@@ -52,7 +53,7 @@ Le PDF est fabriqué sur le serveur par le même moteur que le rapport d'interve
 
 <img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/exports/presentation.png" alt="Six diapositives : couverture, synthèse, avancement par phase, planning, risques, carte" width="720">
 
-Format 16:9, aux couleurs de la Personnalisation : couverture, synthèse, avancement par phase, charge par intervenant, planning, points d'attention, risques, carte, tâches (14 lignes par diapositive) et décisions attendues.
+Format 16:9, aux couleurs de la Personnalisation : couverture, synthèse, avancement par phase, charge par intervenant, planning, points d'attention, recette, risques, carte, tâches (14 lignes par diapositive) et décisions attendues.
 
 Rien n'est une image. Les graphiques sont des graphiques PowerPoint : clic droit, « Modifier les données » pour les retoucher. Le Gantt, la carte et la matrice des risques sont des formes qu'on peut déplacer, recolorer ou annoter avant la réunion. Les tableaux sont de vrais tableaux. LibreOffice Impress et Keynote ouvrent aussi le fichier.
 

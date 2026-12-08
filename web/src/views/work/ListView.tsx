@@ -23,6 +23,7 @@ import { Faces, PRIORITY_LABEL, useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
 import { exportColumns, LIST_TO_EXPORT, uniqueIds } from "../../exportScope";
 import { Grip, MoveButtons, type MoveFn, type TreeMove, useTreeMove } from "./treeMove";
+import { AcceptanceBadge } from "../../components/Acceptance";
 
 /** Colonnes qu'on peut afficher en plus du nom, dans l'ordre du tableau. */
 type Col = "personnes" | "echeance" | "priorite" | "statut" | "debut" | "avancement" | "checklist";
@@ -367,6 +368,7 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
             </button>
           )}
           {!cols.includes("checklist") && <ChecklistChip node={n} display={checklists} />}
+          <AcceptanceBadge acc={n.acceptance} compact />
           {path && <span className="rowpath" title={path}>{path}</span>}
           <span className="rowtools">
             <MoveButtons node={n} data={data} move={move} />

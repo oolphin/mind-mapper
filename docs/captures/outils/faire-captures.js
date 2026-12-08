@@ -258,6 +258,22 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'recette') {
+    // Recette : la vue Recette (procès-verbal vivant), puis le panneau d'une tâche validée avec réserves.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    await p.click('.viewswitch [aria-label="Recette"]'); await p.waitForTimeout(1000);
+    await p.locator('.acclist li:has-text("Inventaire baies et flux") .fold').click(); await p.waitForTimeout(500);
+    await p.locator('.acclist li:has-text("Inventaire baies et flux") .accname').click(); await p.waitForTimeout(700);
+    await p.screenshot({ path: OUT + 'recette-vue.png' });
+    // Sur la carte : la pastille de recette sur les tuiles, et la fiche dans le panneau.
+    await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(1500);
+    await openTile(p, 'Câblage des baies'); await p.waitForTimeout(600);
+    await zoomOn(p, 'Câblage des baies', 6);
+    await p.locator('.panel .accard').scrollIntoViewIfNeeded(); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'recette-panneau.png' });
+    await ctx.close();
+  }
+
   if (!only || only === 'exports') {
     // Menu d'export dans l'arbre filtré sur les tâches ouvertes, puis dans la chronologie.
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', { acceptDownloads: true });

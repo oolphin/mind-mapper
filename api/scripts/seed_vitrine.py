@@ -27,6 +27,9 @@ from sqlalchemy import select
 from app import transfer
 from app.db import Base, SessionLocal, engine
 from app.models import (
+    Acceptance,
+    AcceptanceReserve,
+    AcceptanceState,
     NodeLive,
     NodeStatus,
     NodeTeam,
@@ -722,6 +725,105 @@ async def equipes(db, users: dict) -> None:
             db.add(NodeTeam(node_id=n.id, team_id=secu.id))
 
 
+async def recettes(db) -> None:
+    """Quelques recettes sur le datacenter : le cadrage validé, le câblage validé avec réserves
+    (une levée, une à lever), l'inventaire refusé puis redemandé, et la phase de cadrage en attente du client."""
+    project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+    q = select(PlanNode).where(PlanNode.project_id == project.id)
+    nodes = {n.title: n for n in (await db.execute(q)).scalars()}
+    people = {u.display_name: u for u in (await db.execute(select(User))).scalars().all()}
+    camille, karim, sophie = people["Camille Durand"], people["Karim Benali"], people["Sophie Martin"]
+    julie = people["Julie Moreau"]
+
+    def at(days: int, hour: int) -> datetime:
+        return datetime.fromisoformat(day(days, hour))
+
+    def step(when, who, action, state, rnd=1, comment=None):
+        out = {"at": when.isoformat(), "by": str(who.id), "action": action, "state": state, "round": rnd}
+        return out | ({"comment": comment} if comment else {})
+
+    rows = [
+        Acceptance(
+            project_id=project.id,
+            node_id=nodes["Périmètre validé"].id,
+            state=AcceptanceState.valide,
+            requested_by=camille.id,
+            requested_at=at(-19, 10),
+            request_note="Périmètre et contraintes d'arrêt relus avec les métiers.",
+            validators=[str(sophie.id)],
+            decided_by=sophie.id,
+            decided_at=at(-18, 16),
+            decision_comment="Conforme au cahier des charges, bon pour la suite.",
+            history=[
+                step(at(-19, 10), camille, "request", "a_recetter"),
+                step(at(-18, 16), sophie, "valide", "valide", comment="Conforme au cahier des charges."),
+            ],
+        ),
+        Acceptance(
+            project_id=project.id,
+            node_id=nodes["Câblage des baies"].id,
+            state=AcceptanceState.reserves,
+            requested_by=karim.id,
+            requested_at=at(-6, 9),
+            request_note="Rocades testées au photomètre, rapports dans le partage projet.",
+            decided_by=camille.id,
+            decided_at=at(-5, 11),
+            decision_comment="Câblage propre et documenté. Deux finitions à reprendre.",
+            history=[
+                step(at(-6, 9), karim, "request", "a_recetter"),
+                step(at(-5, 11), camille, "reserves", "reserves", comment="Deux finitions à reprendre."),
+                step(at(-4, 15), camille, "reserve_lift", "reserves", comment="Étiquettes posées en A3"),
+            ],
+        ),
+        Acceptance(
+            project_id=project.id,
+            node_id=nodes["Inventaire baies et flux"].id,
+            state=AcceptanceState.a_recetter,
+            round=2,
+            requested_by=julie.id,
+            requested_at=at(-15, 9),
+            request_note="Matrice de flux complétée avec les sorties Internet.",
+            validators=[str(camille.id)],
+            history=[
+                step(at(-17, 9), karim, "request", "a_recetter"),
+                step(at(-16, 14), camille, "refuse", "refuse", comment="Il manque les flux sortants vers Internet."),
+                step(at(-15, 9), julie, "rerequest", "a_recetter", 2, "Matrice de flux complétée."),
+            ],
+        ),
+        Acceptance(
+            project_id=project.id,
+            node_id=nodes["Cadrage"].id,
+            state=AcceptanceState.a_recetter,
+            requested_by=camille.id,
+            requested_at=at(-1, 17),
+            request_note="Toutes les tâches du cadrage sont terminées.",
+            validators=[str(sophie.id)],
+            history=[step(at(-1, 17), camille, "request", "a_recetter")],
+        ),
+    ]
+    rows[1].reserves = [
+        AcceptanceReserve(
+            position=0,
+            label="Étiquetage des jarretières en baie A3",
+            severity="mineure",
+            created_by=camille.id,
+            created_at=at(-5, 11),
+            lifted_by=camille.id,
+            lifted_at=at(-4, 15),
+            lift_comment="Étiquettes posées",
+        ),
+        AcceptanceReserve(
+            position=1,
+            label="Photos après travaux manquantes pour A5 et A6",
+            severity="majeure",
+            due_at=at(1, 12),
+            created_by=camille.id,
+            created_at=at(-5, 11),
+        ),
+    ]
+    db.add_all(rows)
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -738,6 +840,7 @@ async def main(password: str) -> None:
         await db.flush()
         await realise(db)
         await equipes(db, users)
+        await recettes(db)
         await db.commit()
     print("Jeu de démonstration créé : 4 interventions, 6 comptes, 3 équipes.")
 

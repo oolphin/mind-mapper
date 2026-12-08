@@ -18,6 +18,8 @@ export interface TileInput {
   is_no_return: boolean;
   is_key_point: boolean;
   weight?: number;
+  /** Recette de la tâche, si elle a été demandée. */
+  acceptance?: { state: "a_recetter" | "valide" | "reserves" | "refuse"; reserves_open?: number } | null;
 }
 export interface TileProgress {
   pct: number; tasksDone: number; tasksTotal: number; itemsDone: number; itemsTotal: number; blockedBelow: number;
@@ -46,6 +48,7 @@ export type Fact =
   | { key: "no_return"; hot: true }
   | { key: "rollback"; text: string | null; min: number | null }
   | { key: "weight"; weight: number }
+  | { key: "acceptance"; state: "a_recetter" | "valide" | "reserves" | "refuse"; open: number; hot?: true }
   | { key: "nobody" };
 
 /**
@@ -68,6 +71,12 @@ export function tileFacts(node: TileInput, prog: TileProgress, ctx: TileContext)
   }
   if (node.start_at) out.push({ key: "start", at: node.start_at });
   if (node.duration_min) out.push({ key: "duration", min: node.duration_min });
+  if (node.acceptance) {
+    const open = node.acceptance.state === "reserves" ? node.acceptance.reserves_open ?? 0 : 0;
+    out.push(node.acceptance.state === "refuse" || open > 0
+      ? { key: "acceptance", state: node.acceptance.state, open, hot: true }
+      : { key: "acceptance", state: node.acceptance.state, open });
+  }
   if (ctx.critical) out.push({ key: "critical", hot: true });
   if (node.is_key_point) out.push({ key: "key_point" });
   if (node.is_no_return) out.push({ key: "no_return", hot: true });

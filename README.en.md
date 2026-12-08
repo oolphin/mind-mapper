@@ -50,7 +50,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 - 🕒 **Cut-over night under control.** Critical path, point of no return, rollback plan and a D-Day screen for time and progress.
 - 🧭 **Thirty-eight diagrams.** PERT, planned vs actual Gantt, burndown, S-curve, Ishikawa, risk matrix, SWOT… all rebuilt from the map.
 - 📄 **Your Excel schedule becomes a map.** Excel, Word, PDF or CSV, with no outside service, and a preview to fix before creating.
-- 🧾 **The report and the steering committee in one click.** A PDF report in your colours for the client, and in every view an Excel (pivot table, summaries, charts), PDF or PowerPoint export for the steering committee.
+- 🧾 **The report, the sign-off and the steering committee in one click.** A PDF report in your colours for the client, acceptance per task, phase or intervention (with reserves) and its record to sign, and in every view an Excel (pivot table, summaries, charts), PDF or PowerPoint export for the steering committee.
 - 🔒 **Serious about security.** TOTP, brute-force protection, RADIUS for domain accounts, append-only audit log, break-glass access for root on the server only.
 - 📦 **Up and running in minutes.** One file, three questions, no Docker, in English or French, light or dark.
 

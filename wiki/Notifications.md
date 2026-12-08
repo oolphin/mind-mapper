@@ -1,10 +1,11 @@
 <img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/notifications.png" alt="Cloche ouverte avec deux notifications : une tâche terminée et une tâche bloquée">
 
-Trois événements donnent lieu à une notification :
+Quatre événements donnent lieu à une notification :
 
 - on vous affecte à une tâche (ou on vous en nomme responsable) ;
 - une tâche dont la vôtre dépend vient d'être terminée, avec ce qui reste à attendre ou « vous pouvez démarrer » ;
-- une tâche est signalée bloquée, pour les chefs de projet et le responsable de la tâche.
+- une tâche est signalée bloquée, pour les chefs de projet et le responsable de la tâche ;
+- une recette est demandée, tranchée, rouverte ou a vu sa dernière réserve levée (voir [Recette](Recette)).
 
 Personne n'est prévenu de ce qu'il vient de faire lui-même. La **cloche**, en haut de l'écran, reçoit toujours les notifications, sans rien configurer et sans accès à Internet. Le chiffre rouge compte celles qui ne sont pas lues ; cliquer sur une notification ouvre l'intervention concernée. Les notifications de plus de 60 jours sont effacées.
 

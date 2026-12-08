@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import custom
+from . import acceptance, custom
 from .models import (
     Assignment,
     ChecklistItem,
@@ -153,11 +153,13 @@ async def snapshot(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]
         "teams": node_teams,
         "dependencies": [{"node_id": str(d.node_id), "depends_on_id": str(d.depends_on_id)} for d in deps],
         "incidents": [{"id": str(i), "node_id": str(n)} for i, n in incidents],
+        "acceptances": await acceptance.snapshot(db, ids),
     }
 
 
 async def remove_nodes(db: AsyncSession, ids: list[uuid.UUID]) -> None:
     """Efface le sous-arbre, le plus profond d'abord, sans compter sur les cascades de la base."""
+    await acceptance.remove(db, ids)
     for nid in reversed(ids):
         await db.execute(
             delete(NodeDependency).where((NodeDependency.node_id == nid) | (NodeDependency.depends_on_id == nid))
@@ -219,6 +221,7 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                         {uuid.UUID(a["user_id"]) for a in payload["assignees"]}
                         | {uuid.UUID(i["done_by"]) for i in payload["checklist"] if i["done_by"]}
                         | {uuid.UUID(a["user_id"]) for a in payload["assignments"] if a["user_id"]}
+                        | acceptance.people_in(payload.get("acceptances", []))
                     ),
                     User.deleted_at.is_(None),
                 )
@@ -328,6 +331,8 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
             .where(Incident.id == uuid.UUID(inc["id"]), Incident.project_id == project_id, Incident.node_id.is_(None))
             .values(node_id=uuid.UUID(inc["node_id"]))
         )
+    # .get : les tâches mises à la corbeille avant la recette n'ont pas cette liste.
+    await acceptance.restore(db, project_id, payload.get("acceptances", []), people)
     return len(nodes), notes
 
 
@@ -355,4 +360,5 @@ async def purge_project(db: AsyncSession, project_id: uuid.UUID) -> None:
     for r in roots:
         await remove_nodes(db, subtree(rows, r))
     await db.execute(delete(NodeTrash).where(NodeTrash.project_id == project_id))
+    await acceptance.remove_project(db, project_id)
     await db.execute(delete(Project).where(Project.id == project_id))

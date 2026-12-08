@@ -5,6 +5,7 @@ from .config import get_settings
 from .i18n import Translate
 from .middleware import Protections
 from .routers import (
+    acceptance,
     addressing,
     admin,
     auth,
@@ -86,6 +87,7 @@ ROUTERS = (
     exports.router,
     projects.router,
     live.router,
+    acceptance.router,
     schedule.router,
     addressing.router,
     settings.public,

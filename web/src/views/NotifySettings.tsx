@@ -8,6 +8,7 @@ const EVENTS: { key: NotifyEvent; label: string }[] = [
   { key: "assigned", label: "Quand on me confie une tâche" },
   { key: "dependency_done", label: "Quand une tâche dont la mienne dépend est terminée" },
   { key: "blocked", label: "Quand une tâche est signalée bloquée (chefs de projet et responsables)" },
+  { key: "acceptance", label: "Recette : quand on me demande de valider, et quand ma recette est tranchée" },
 ];
 const CHANNEL: Record<NotifyTestResult["channel"], string> = {
   app: "Dans l'application", email: "Mail", teams: "Teams", webhook: "Webhook",

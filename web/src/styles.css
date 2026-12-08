@@ -1533,3 +1533,58 @@ tr.clrow:hover>td{background:color-mix(in srgb,var(--raised) 55%,transparent)}
 .tasklist .wcl.cltable table th{top:0;font-weight:600;border-bottom:1px solid var(--line)}
 .tasklist .wcl.cltable table tr>:first-child{width:26px;padding:2px 4px;text-align:center}
 .tasklist tr.clrow>td{height:auto;border-right:0;width:auto}
+
+/* --- Recette -------------------------------------------------------------------------------- */
+.acc-a_recetter{--accc:#c2700a}
+.acc-valide{--accc:var(--success)}
+.acc-reserves{--accc:#b08900}
+.acc-refuse{--accc:var(--danger)}
+.accbadge{display:inline-flex;align-items:center;gap:3px;flex:none;border:1px solid color-mix(in srgb,var(--accc) 55%,var(--line));
+  background:color-mix(in srgb,var(--accc) 13%,var(--surface));color:color-mix(in srgb,var(--accc) 62%,var(--ink));
+  border-radius:999px;padding:0 7px;height:20px;font:600 11.5px/1 var(--font-body);white-space:nowrap}
+.accbadge.icon{padding:0 4px;gap:2px}
+.accbadge .accopen{font-variant-numeric:tabular-nums;background:var(--accc);color:#fff;border-radius:999px;padding:1px 5px;font-size:10.5px}
+.node .t .accbadge{height:18px;margin-left:auto}
+.accard{display:grid;gap:var(--s2);border:1px solid var(--line);border-left:4px solid var(--accc,var(--line-strong));
+  border-radius:var(--radius);padding:var(--s3);background:var(--surface)}
+.accard header{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);flex-wrap:wrap}
+.accard header strong{display:inline-flex;align-items:center;gap:6px}
+.accbody{display:grid;gap:6px}
+.accbody .note{margin:0}
+.accnote{margin:0;padding:6px 10px;border-left:3px solid var(--line-strong);background:var(--raised);border-radius:0 var(--radius-sm) var(--radius-sm) 0;white-space:pre-wrap}
+.accform textarea{width:100%}
+.accpick{border:0;padding:0;margin:0;display:grid;gap:4px}
+.accpick legend{font-weight:600;padding:0}
+.accpeople{display:flex;flex-wrap:wrap;gap:4px 14px}
+.accchoice button.on.acc-valide,.accchoice button.on.acc-reserves,.accchoice button.on.acc-refuse{
+  background:color-mix(in srgb,var(--accc) 18%,var(--surface));color:color-mix(in srgb,var(--accc) 70%,var(--ink));font-weight:600}
+.accreserves-in{display:grid;gap:6px}
+.accreserves-in .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.accreserves-in .row input:first-child{flex:1 1 180px}
+.accreserves{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.accres{display:grid;grid-template-columns:18px 1fr auto;gap:6px;align-items:start;padding:5px 6px;border-radius:var(--radius-sm);background:var(--raised)}
+.accres > div{display:grid;gap:1px}
+.accres.major .acclabel{font-weight:600}
+.accres.lifted .acclabel{text-decoration:line-through;color:var(--muted)}
+.accmark{color:#c2700a;font-weight:700;text-align:center}
+.accres.lifted .accmark{color:var(--success)}
+.accact{display:inline-flex;gap:8px}
+.accadd{display:flex;gap:6px}
+.accadd input{flex:1}
+.accbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.accmore summary{cursor:pointer;color:var(--accent-ink);font-size:13px}
+.acclog{margin:0;padding-left:18px;display:grid;gap:3px;font-size:13px}
+.accview{display:grid;gap:var(--s3);padding:var(--s4);align-content:start;overflow:auto;max-height:100%}
+.accview-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s3);flex-wrap:wrap}
+.accview-head h2{display:flex;align-items:center;gap:8px;margin:0}
+.accfilters{justify-self:start}
+.acclist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.acclist > li{display:grid;gap:6px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px 8px;background:var(--surface)}
+.acclist > li.sel{border-color:var(--accent)}
+.accrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.accrow .fold{width:20px;height:20px;display:inline-grid;place-items:center;border:0;background:none;color:var(--muted);cursor:pointer;border-radius:5px;padding:0}
+.accname{font-weight:600;text-align:left}
+.acctodo{font:600 11.5px var(--font-body);color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:2px 8px}
+.accready summary{cursor:pointer;font-weight:600}
+.accready .flatlist{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:3px}
+.accpdf{display:inline-flex;align-items:center;gap:6px}

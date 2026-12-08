@@ -158,6 +158,7 @@ def build(ds: Dataset) -> bytes:
     _people(d)
     _gantt(d)
     _attention(d)
+    _acceptance(d)
     _risks(d)
     _map(d)
     _tasks(d)
@@ -601,6 +602,45 @@ def _attention(d: Deck) -> None:
             Inches(1.35),
             W - 2 * MARGIN,
             [0.7, 3, 1.6, 1.1, 1.4, 0.8, 2, 2.8],
+            size=10,
+        )
+
+
+ACC_COLORS = {"a_recetter": "#b45309", "valide": "#15803d", "reserves": "#a16207", "refuse": "#b91c1c"}
+
+
+def _acceptance(d: Deck) -> None:
+    """Procès-verbal de recette, 12 lignes par diapositive (rien si aucune recette)."""
+    ds, t = d.ds, d.ds.t
+    items = ds.acceptance["items"]
+    if not items:
+        return
+    pages = [items[i : i + 12] for i in range(0, min(len(items), 36), 12)]
+    for n, part in enumerate(pages, start=1):
+        title = t("s_acceptance") + (f" ({n}/{len(pages)})" if len(pages) > 1 else "")
+        s = d.slide(title, t("acc_counts", **ds.acceptance["counts"]))
+        rows = []
+        for it in part:
+            opened = sum(1 for r in it["reserves"] if not r["lifted_at"])
+            state = t("acc_" + it["state"]) + (f" · {t('acc_open', n=opened)}" if opened else "")
+            rows.append(
+                [
+                    clip(it["scope"] or t("acc_whole"), 50),
+                    (state, ACC_COLORS.get(it["state"], "#6b7280")),
+                    clip(", ".join(it["validators"]) or t("acc_validators_default"), 34),
+                    clip(it["decided_by"] or "", 24),
+                    clip(it["decision_comment"] or it["request_note"] or "", 90),
+                ]
+            )
+        _table(
+            d,
+            s,
+            [t("acc_scope"), t("acc_state"), t("acc_validators"), t("acc_decided"), t("acc_comment")],
+            rows,
+            MARGIN,
+            Inches(1.35),
+            W - 2 * MARGIN,
+            [3, 2.2, 2, 1.6, 4],
             size=10,
         )
 

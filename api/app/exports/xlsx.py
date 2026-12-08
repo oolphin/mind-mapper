@@ -50,6 +50,7 @@ KIND = {
     "blocking": ("int", 11),
     "slack": ("hours", 10),
     "critical": ("text", 9),
+    "acceptance": ("text", 22),
     "no_return": ("text", 10),
     "weight": ("int", 8),
     "description": ("wrap", 50),
@@ -157,6 +158,7 @@ def build(ds: Dataset) -> bytes:
     _load_sheet(wb, wb.add_worksheet(t("s_load")[:31]), ds, F)
     _risks_sheet(wb, wb.add_worksheet(t("s_risks")[:31]), ds, F)
     _checklists_sheet(wb, wb.add_worksheet(t("s_checklists")[:31]), ds, F)
+    _acceptance_sheet(wb, wb.add_worksheet(t("s_acceptance")[:31]), ds, F)
     _summary(wb, ws_sum, ds, F, phase_ref, person_ref, status_ref)
     ws_sum.activate()
     wb.close()
@@ -1042,6 +1044,89 @@ def _checklists_sheet(wb, ws, ds: Dataset, F: Formats) -> None:
         return
     ws.autofilter(top, 0, row, len(heads) - 1)
     ws.freeze_panes(top + 1, 2)
+
+
+ACC_COLORS = {"a_recetter": "#b45309", "valide": "#15803d", "reserves": "#a16207", "refuse": "#b91c1c"}
+
+
+def _acceptance_sheet(wb, ws, ds: Dataset, F: Formats) -> None:
+    """Procès-verbal de recette : une ligne par recette, puis une ligne par réserve."""
+    t = ds.t
+    pv = ds.acceptance
+    note = t("acc_counts", **pv["counts"]) if pv["items"] else None
+    top = _title(ws, F, ds, t("s_acceptance"), note=note, width=9)
+    heads = [
+        t("acc_scope"),
+        t("c_kind"),
+        t("acc_state"),
+        t("acc_requested"),
+        t("acc_requested_at"),
+        t("acc_validators"),
+        t("acc_decided"),
+        t("acc_decided_at"),
+        t("acc_comment"),
+    ]
+    widths = [38, 12, 24, 20, 16, 24, 20, 16, 50]
+    for j, (h, w) in enumerate(zip(heads, widths, strict=True)):
+        ws.set_column(j, j, w)
+        ws.write(top, j, h, _head(F))
+    cell = F(border=1, border_color=GRID, valign="top", text_wrap=True)
+    when = F(num_format="dd/mm/yyyy hh:mm", border=1, border_color=GRID, valign="top")
+    row = top
+    kinds = {"projet": t("acc_whole"), "phase": t("phase"), "tache": t("tache"), "jalon": t("jalon")}
+
+    def date(r: int, c: int, value: str | None) -> None:
+        dt = ds.local(datetime.fromisoformat(value)) if value else None
+        if dt:
+            ws.write_datetime(r, c, dt, when)
+        else:
+            ws.write_blank(r, c, None, cell)
+
+    for it in pv["items"]:
+        row += 1
+        color = ACC_COLORS.get(it["state"], MUTED)
+        state = t("acc_" + it["state"]) + (f" · {t('acc_round', n=it['round'])}" if it["round"] > 1 else "")
+        ws.write(row, 0, it["scope"] or t("acc_whole"), F(bold=True, border=1, border_color=GRID, text_wrap=True))
+        ws.write(row, 1, kinds.get(it["kind"], it["kind"]), cell)
+        ws.write(row, 2, state, F(bold=True, font_color=color, border=1, border_color=GRID))
+        ws.write(row, 3, it["requested_by"] or "", cell)
+        date(row, 4, it["requested_at"])
+        ws.write(row, 5, ", ".join(it["validators"]) or t("acc_validators_default"), cell)
+        ws.write(row, 6, it["decided_by"] or "", cell)
+        date(row, 7, it["decided_at"])
+        ws.write(row, 8, it["decision_comment"] or it["request_note"] or "", cell)
+    if row == top:
+        ws.write(top + 1, 0, t("acc_none"), F(italic=True, font_color=MUTED))
+        return
+    ws.autofilter(top, 0, row, len(heads) - 1)
+    ws.freeze_panes(top + 1, 1)
+
+    reserves = [(it, r) for it in pv["items"] for r in it["reserves"]]
+    if not reserves:
+        return
+    row += 2
+    ws.write(row, 0, t("acc_reserves_title"), F(bold=True, font_size=12))
+    row += 1
+    rh = [t("acc_scope"), t("acc_reserve"), t("acc_severity"), t("acc_due"), t("acc_lifted"), t("acc_lifted_by")]
+    for j, h in enumerate(rh):
+        ws.write(row, j, h, _head(F))
+    for it, r in reserves:
+        row += 1
+        ws.write(row, 0, it["scope"] or t("acc_whole"), cell)
+        ws.write(row, 1, r["label"] + (f"\n{r['lift_comment']}" if r["lift_comment"] else ""), cell)
+        major = r["severity"] == "majeure"
+        ws.write(
+            row,
+            2,
+            t("acc_" + r["severity"]),
+            F(border=1, border_color=GRID, bold=major, font_color="#b91c1c" if major else INK),
+        )
+        date(row, 3, r["due_at"])
+        if r["lifted_at"]:
+            date(row, 4, r["lifted_at"])
+        else:
+            ws.write(row, 4, "○", F(align="center", font_color="#b45309", bold=True, border=1, border_color=GRID))
+        ws.write(row, 5, r["lifted_by"] or "", cell)
 
 
 # --- Synthèse -------------------------------------------------------------------------------

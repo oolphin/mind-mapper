@@ -5,6 +5,7 @@ import {
   type Moscow, type NodeChanges, type PasteItem, type PlanNode, type Status, STATUS_LABEL,
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
+import { AcceptanceCard } from "../components/Acceptance";
 import { PasteList } from "../components/PasteList";
 import { ProgressRing } from "../components/ProgressRing";
 import type { Progress } from "../progress";
@@ -539,6 +540,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
       </label>
       <Planning node={node} canEdit={canEdit} onSave={(body) => patch.mutate(body)} />
       <Checklist projectId={projectId} node={node} canEdit={canEdit} canCheck={canCheck} onError={onError} actions={actions} />
+      <AcceptanceCard key={node.id} projectId={projectId} nodeId={node.id} kind={node.kind} status={node.status} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>

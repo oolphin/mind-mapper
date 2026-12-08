@@ -4,6 +4,7 @@ Même moteur que le rapport post-intervention (WeasyPrint, aucune ressource ext�
 figures sont des SVG calculés côté serveur : nets à l'impression et sans navigateur.
 """
 
+from datetime import datetime
 from typing import Any
 
 from .. import report
@@ -141,6 +142,16 @@ def render(ds: Dataset) -> str:
         (t("k_items"), f"{k['items_done']}/{k['items_total']}", "", False),
         (t("k_risks"), k["risks_open"], "", k["risks_open"] > 0),
     ]
+    if k.get("acceptance_total"):
+        ok = k["acceptance"].get("valide", 0) + k["acceptance"].get("reserves", 0)
+        tiles.append(
+            (
+                t("k_acceptance"),
+                f"{ok}/{k['acceptance_total']}",
+                t("acc_open", n=k["reserves_open"]) if k["reserves_open"] else "",
+                k["reserves_open"] > 0 or k["acceptance"].get("refuse", 0) > 0,
+            )
+        )
     w('<div class="kpis">')
     for label, value, note, hot in tiles:
         w(
@@ -241,6 +252,9 @@ def render(ds: Dataset) -> str:
         w("</tbody></table>")
     w("</section>")
 
+    # 3 bis. Procès-verbal de recette
+    _acceptance(ds, w)
+
     # 4. Planning
     frame = gantt_frame(ds)
     if frame is not None:
@@ -318,6 +332,61 @@ def render(ds: Dataset) -> str:
         w(f"<tr><td>{i}</td><td></td><td></td><td></td></tr>")
     w("</tbody></table></section></body></html>")
     return "".join(out)
+
+
+ACC_COLORS = {"a_recetter": "#b45309", "valide": "#15803d", "reserves": "#a16207", "refuse": "#b91c1c"}
+
+
+def _acceptance(ds: Dataset, w: Any) -> None:
+    pv = ds.acceptance
+    if not pv["items"]:
+        return
+    t = ds.t
+    w(f"<section><h2>{esc(t('s_acceptance'))}</h2><p class='note'>{esc(t('acc_counts', **pv['counts']))}</p>")
+    w(
+        f'<table class="t"><thead><tr><th>{esc(t("acc_scope"))}</th><th>{esc(t("acc_state"))}</th>'
+        f"<th>{esc(t('acc_requested'))}</th><th>{esc(t('acc_validators'))}</th><th>{esc(t('acc_decided'))}</th>"
+        f"<th>{esc(t('acc_comment'))}</th></tr></thead><tbody>"
+    )
+    for it in pv["items"]:
+        color = ACC_COLORS.get(it["state"], "#6b7280")
+        rnd = f"<div class='note'>{esc(t('acc_round', n=it['round']))}</div>" if it["round"] > 1 else ""
+        opened = sum(1 for r in it["reserves"] if not r["lifted_at"])
+        extra = f"<div class='note late'>{esc(t('acc_open', n=opened))}</div>" if opened else ""
+        req = esc(it["requested_by"] or "")
+        if it["requested_at"]:
+            req += f"<div class='note'>{esc(ds.fmt(datetime.fromisoformat(it['requested_at'])))}</div>"
+        dec = esc(it["decided_by"] or "")
+        if it["decided_at"]:
+            dec += f"<div class='note'>{esc(ds.fmt(datetime.fromisoformat(it['decided_at'])))}</div>"
+        w(
+            f"<tr><td><b>{esc(it['scope'] or t('acc_whole'))}</b></td>"
+            f"<td><span class='pill' style='background:{color};color:#fff'>{esc(t('acc_' + it['state']))}</span>"
+            f"{rnd}{extra}</td><td>{req}</td>"
+            f"<td>{esc(', '.join(it['validators']) or t('acc_validators_default'))}</td><td>{dec}</td>"
+            f"<td>{esc(clip(it['decision_comment'] or it['request_note'] or '', 260))}</td></tr>"
+        )
+    w("</tbody></table>")
+    reserves = [(it, r) for it in pv["items"] for r in it["reserves"]]
+    if reserves:
+        w(f"<h3>{esc(t('acc_reserves_title'))}</h3>")
+        w(
+            f'<table class="t"><thead><tr><th>{esc(t("acc_scope"))}</th><th>{esc(t("acc_reserve"))}</th>'
+            f"<th>{esc(t('acc_severity'))}</th><th>{esc(t('acc_due'))}</th><th>{esc(t('acc_lifted'))}</th>"
+            "</tr></thead><tbody>"
+        )
+        for it, r in reserves:
+            lifted = "<span class='late'>○</span>"
+            if r["lifted_at"]:
+                lifted = esc(ds.fmt(datetime.fromisoformat(r["lifted_at"])))
+                lifted += f"<div class='note'>{esc(r['lifted_by'] or '')}</div>"
+            due = ds.fmt(datetime.fromisoformat(r["due_at"]), False) if r["due_at"] else ""
+            w(
+                f"<tr><td>{esc(it['scope'] or t('acc_whole'))}</td><td>{esc(r['label'])}</td>"
+                f"<td>{esc(t('acc_' + r['severity']))}</td><td>{esc(due)}</td><td>{lifted}</td></tr>"
+            )
+        w("</tbody></table>")
+    w("</section>")
 
 
 def _group_table(ds: Dataset, w: Any, groups: list, label: str) -> None:

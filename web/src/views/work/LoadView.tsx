@@ -21,6 +21,7 @@ import { computeLoad, type LoadItem, loadLevel, type LoadPreset, presetRange, sh
 import { useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
 import { Grip, MoveButtons, type MoveFn, useTreeMove } from "./treeMove";
+import { AcceptanceBadge } from "../../components/Acceptance";
 
 interface Settings { unit: "h" | "j"; hoursPerDay: number; weekends: boolean | "auto"; warn: number; onlyPeriod: boolean }
 const DEFAULTS: Settings = { unit: "h", hoursPerDay: 7, weekends: "auto", warn: 80, onlyPeriod: true };
@@ -182,6 +183,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
                         ) : <span className="fold" aria-hidden="true" />}
                         <span className="tv-name">{n.title}</span>
                         <ChecklistChip node={n} display={checklists} />
+                        <AcceptanceBadge acc={n.acceptance} compact />
                         <MoveButtons node={n} data={data} move={reorder} />
                       </span>
                     </th>

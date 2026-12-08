@@ -199,6 +199,10 @@ input[type=file]::file-selector-button{font:inherit;font-weight:600;margin-right
 .btn.tb{padding:0 8px;gap:6px;min-height:32px}
 .btn.tb .lbl{display:none}
 @container (min-width:1700px){.btn.tb .lbl.key{display:inline}}
+/* Export de pilotage : toujours nommé et mis en avant, dans toutes les vues */
+.btn.tb.exportbtn{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.btn.tb.exportbtn:hover,.btn.tb.exportbtn.on{background:var(--accent);color:var(--on-accent)}
+.btn.tb.exportbtn .lbl{display:inline}
 @container (min-width:1750px){.mapbar .btn.tb .lbl{display:inline}}
 @container (min-width:2250px){.viewbtns .btn.tb .lbl{display:inline}}
 .ico{flex:none;display:block}
@@ -950,6 +954,13 @@ td.wrap{white-space:normal;word-break:break-all}
 .popover hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 .popover .note{margin:4px 8px;max-width:260px}
 .popover input[type=search],.popover input[type=datetime-local]{width:100%}
+/* Menu d'export */
+.popover.exportpop{max-width:min(380px,92vw)}
+.popover .menu>button .exlbl{display:grid;gap:1px;min-width:0}
+.popover .menu>button .exlbl small{color:var(--muted);font-size:12px;line-height:1.35;white-space:normal}
+.popover .menu>button .ico{flex:none;align-self:flex-start;margin-top:2px;color:var(--accent-ink)}
+.popover .menu>button:disabled{opacity:.6;cursor:progress}
+.popover .menu>button .spin{margin-left:auto;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin calc(.8s*var(--motion)) linear infinite;flex:none}
 .datepop .quick{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 @container (max-width:780px){.tasklist.lv .c-debut,.tasklist.lv .c-avancement,.tasklist.lv .c-checklist,.tasklist.lv .rowpath{display:none}}
 

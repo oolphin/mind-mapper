@@ -258,6 +258,20 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'exports') {
+    // Menu d'export dans l'arbre filtré sur les tâches ouvertes, puis dans la chronologie.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', { acceptDownloads: true });
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(900);
+    await p.selectOption('.tv-filters select >> nth=0', 'ouvertes'); await p.waitForTimeout(500);
+    await p.click('.mapbar .exportbtn'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'export-menu.png' });
+    // Le classeur part bien, au nom de la vue
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.exportpop button:has-text("Classeur Excel")')]);
+    console.log('export :', dl.suggestedFilename());
+    await p.selectOption('.tv-filters select >> nth=0', 'toutes');
+    await ctx.close();
+  }
+
   if (!only || only === 'secours') {
     // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
     const lines = [

@@ -185,7 +185,7 @@ export function App() {
           {project?.can_edit && (
             <button className="btn ghost sm" title={t("Télécharger toute l'intervention pour la reprendre sur une autre installation")}
               disabled={exporter.isPending} onClick={() => exporter.mutate(project.id)}>
-              {t("Exporter")}
+              {t("Exporter (JSON)")}
             </button>
           )}
           {project?.can_edit && (

@@ -53,6 +53,10 @@ const PATHS = {
   indent: "M3 6h18M9 12h12M3 18h18M3 9l3 3-3 3",
   outdent: "M3 6h18M9 12h12M3 18h18M6 9l-3 3 3 3",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+  sheet: "M4 3h16v18H4zM4 9h16M4 15h16M10 3v18",
+  slides: "M3 4h18v12H3zM12 16v4M8 20h8",
+  pdf: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h4",
 } as const;
 
 export type IconName = keyof typeof PATHS;

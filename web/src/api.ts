@@ -483,7 +483,34 @@ const timeZone = () => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
 };
 
+/** Format d'un export de pilotage. */
+export type ExportFormat = "xlsx" | "pdf" | "pptx" | "csv";
+export interface ExportBody { view?: string; ids?: string[]; columns?: string[]; lang?: Lang; tz?: string }
+
+/** Export de pilotage : le serveur reçoit ce que la vue affiche et renvoie le fichier. */
+async function downloadExportView(pid: string, fmt: ExportFormat, body: ExportBody): Promise<void> {
+  const tz = timeZone();
+  const res = await fetch(`/api/projects/${pid}/exports/${fmt}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Accept-Language": lang(), "Content-Type": "application/json", "X-CSRF-Token": csrf },
+    body: JSON.stringify({ lang: lang(), ...(tz ? { tz } : {}), ...body }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.detail ?? data);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `mind-mapper.${fmt}`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
+  exportView: downloadExportView,
   report: (pid: string) => call<ReportData>("GET", `/projects/${pid}/report`),
   saveReport: (pid: string, body: Omit<ReportTexts, "version"> & { version: number }) =>
     call<ReportData>("PUT", `/projects/${pid}/report`, body),

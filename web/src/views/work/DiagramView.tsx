@@ -13,7 +13,8 @@ import type { RegisterKind } from "../../registers";
 import { RegisterEditor } from "./RegisterEditor";
 import { fmtDateTime, t, useLang } from "../../i18n";
 import type { Progress } from "../../progress";
-import type { Filter, WorkView } from "../../workViews";
+import { type Filter, isFiltered, matches, treeOrder, type WorkView } from "../../workViews";
+import { useExportScope } from "../../components/ExportMenu";
 import { useStored } from "./shared";
 
 const FAMILIES: DiagramFamily[] = ["gantt", "planning", "suivi", "gouvernance", "structure", "processus", "analyse", "reseau"];
@@ -116,6 +117,10 @@ export function DiagramView({ projectId, data, prog, filter, nameOf, selected, o
     fmtTime: (iso) => fmtDateTime(iso, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
     fmtDay: (iso) => fmtDateTime(iso, { weekday: "short", day: "numeric", month: "short" }),
   }), [kind, data, deps.data, nameKey, title, filter, prog, sched.data, plans.data, maps.data, actuals.data, entries.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Export : les tâches retenues par le filtre, dans l'ordre de la carte.
+  const exportIds = useMemo(() => treeOrder(data).filter((r) => matches(r.node, filter)).map((r) => r.node.id), [data, filter]);
+  useExportScope({ view: "diagramme", ids: exportIds, filtered: isFiltered(filter) });
 
   // « Ajuster » : la scène entière dans la zone visible, sans grossir au-delà de 100 % ni descendre
   // sous 50 % (au-delà, le texte ne se lit plus : on fait défiler).

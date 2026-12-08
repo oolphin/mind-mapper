@@ -5,6 +5,7 @@ import { fmtDuration, fromLocalInput, toLocalInput } from "../duration";
 import { fmtDateTime, locale, t, useLang } from "../i18n";
 import { computeProgress } from "../progress";
 import { Icon } from "../components/Icon";
+import { ExportMenu } from "../components/ExportMenu";
 import { useMapActions } from "../mapActions";
 import { Grip, MoveButtons, type TreeMove, useTreeMove } from "./work/treeMove";
 import { NodePanel } from "./NodePanel";
@@ -433,6 +434,8 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
         <i className="lg est" />{t("durée estimée")}
         <i className="lg pnr" />{t("point de non-retour")}
       </span>
+      <ExportMenu projectId={projectId} onError={setMessage}
+        scope={{ view: "chrono", filtered: false, columns: ["wbs", "title", "start", "end", "duration", "slack", "critical", "no_return", "status", "assignees"] }} />
     </div>
   );
   const chart = (

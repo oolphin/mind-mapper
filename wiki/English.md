@@ -38,6 +38,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Jour J](Jour-J) | D-Day screen |
 | [Notifications](Notifications) | bell, email, Teams, webhooks |
 | [Rapport et modèles](Rapport-et-modèles) | PDF report and template library |
+| [Exports de pilotage](Exports-de-pilotage) | steering exports: Excel workbook with pivot table and charts, PDF pack, PowerPoint slides, CSV |
 | [Comptes et personnalisation](Comptes-et-personnalisation) | accounts, language, theme, labels |
 | [Sécurité](Sécurité) | brute force, two-factor, sessions, HTTPS certificates |
 | [RADIUS](RADIUS) | domain accounts over RADIUS |

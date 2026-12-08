@@ -50,7 +50,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 - 🕒 **La nuit de bascule sous contrôle.** Chemin critique, point de non-retour, plan de retour arrière et un écran jour J pour suivre l'heure et l'avancement.
 - 🧭 **Trente-huit diagrammes.** PERT, Gantt prévu / réel, burndown, courbe en S, Ishikawa, matrice des risques, SWOT… tous recalculés depuis la carte.
 - 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.
-- 🧾 **Le rapport en un clic.** Un PDF à vos couleurs, prêt à remettre au client, et des modèles pour repartir d'une intervention réussie.
+- 🧾 **Le rapport et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage.
 - 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
 - 📦 **Installé en quelques minutes.** Un seul fichier, trois questions, sans Docker, en français ou en anglais, clair ou sombre.
 
@@ -170,6 +170,18 @@ Toutes les captures viennent du jeu de démonstration fourni avec le code. Les s
       <img src="docs/captures/clair/modeles.png" alt="Onglet Modèles">
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <b>Exporter pour le comité</b><br>
+      Excel, PDF, PowerPoint ou CSV, avec les filtres et les colonnes de la vue.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/export-menu.png"><img src="docs/captures/clair/export-menu.png" alt="Menu Exporter dans la vue Arbre filtrée"></picture>
+    </td>
+    <td width="50%">
+      <b>Le classeur de pilotage</b><br>
+      Indicateurs, synthèses croisées, tableau croisé dynamique, Gantt et charge, qui se recalculent.
+      <img src="docs/captures/exports/classeur-synthese.png" alt="Feuille Synthèse du classeur Excel">
+    </td>
+  </tr>
 </table>
 
 ## Essayer en cinq minutes
@@ -225,7 +237,7 @@ Tout le détail est dans le **[wiki](https://github.com/oolphin/mind-mapper/wiki
 | [Installation](https://github.com/oolphin/mind-mapper/wiki/Installation) | [La carte](https://github.com/oolphin/mind-mapper/wiki/La-carte) · [Check-lists](https://github.com/oolphin/mind-mapper/wiki/Check-lists) | [Sécurité](https://github.com/oolphin/mind-mapper/wiki/Sécurité) |
 | [Premiers pas](https://github.com/oolphin/mind-mapper/wiki/Premiers-pas) | [Les vues](https://github.com/oolphin/mind-mapper/wiki/Les-vues) · [Diagrammes](https://github.com/oolphin/mind-mapper/wiki/Diagrammes) | [RADIUS](https://github.com/oolphin/mind-mapper/wiki/RADIUS) |
 | [Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités) | [Chronologie](https://github.com/oolphin/mind-mapper/wiki/Chronologie-et-retour-arrière) · [Jour J](https://github.com/oolphin/mind-mapper/wiki/Jour-J) | [Accès de secours](https://github.com/oolphin/mind-mapper/wiki/Accès-de-secours) |
-| [Architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) | [Rapport et modèles](https://github.com/oolphin/mind-mapper/wiki/Rapport-et-modèles) | [Comptes](https://github.com/oolphin/mind-mapper/wiki/Comptes-et-personnalisation) |
+| [Architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) | [Rapport et modèles](https://github.com/oolphin/mind-mapper/wiki/Rapport-et-modèles) · [Exports](https://github.com/oolphin/mind-mapper/wiki/Exports-de-pilotage) | [Comptes](https://github.com/oolphin/mind-mapper/wiki/Comptes-et-personnalisation) |
 
 ## Participer
 

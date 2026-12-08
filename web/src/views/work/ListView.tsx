@@ -20,6 +20,8 @@ import {
   NOBODY_KEY, PRIORITIES, type Row,
 } from "../../workViews";
 import { Faces, PRIORITY_LABEL, useStored } from "./shared";
+import { useExportScope } from "../../components/ExportMenu";
+import { exportColumns, LIST_TO_EXPORT, uniqueIds } from "../../exportScope";
 import { Grip, MoveButtons, type MoveFn, type TreeMove, useTreeMove } from "./treeMove";
 
 /** Colonnes qu'on peut afficher en plus du nom, dans l'ordre du tableau. */
@@ -80,6 +82,16 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
     () => listSections(data, { group, sort, filter, open, people: peopleKey.split(",") }),
     [data, group, sort, filter, open, peopleKey],
   );
+  // Export : les lignes du filtre dans l'ordre de la liste, sous-tâches comprises même repliées.
+  const everything = useMemo(
+    () => listSections(data, { group, sort, filter, open: new Set(data.map((n) => n.id)), people: peopleKey.split(",") }),
+    [data, group, sort, filter, peopleKey],
+  );
+  useExportScope({
+    view: "liste", ids: uniqueIds(everything.flatMap((sec) => sec.rows.map((r) => r.node.id))),
+    filtered: filtered || sort !== "carte" || group !== "phase",
+    columns: exportColumns(cols, LIST_TO_EXPORT, ["title", "phase"]),
+  });
   const shown = COLS.filter((c) => cols.includes(c.id));
   const span = shown.length + 2;
   const toggleOpen = (id: string) => setOpened(open.has(id) ? opened.filter((x) => x !== id) : [...opened, id]);

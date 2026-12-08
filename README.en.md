@@ -46,7 +46,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 
 - 🗺️ **A map you can work with.** Phases, milestones and tasks as a mind map: drag, attach, draw a dependency, and Ctrl+Z undoes it all.
 - 🗂️ **One plan, seven ways to read it.** Map, tree, list, board, calendar, workload and timeline, with free reordering of tasks and a home page that tells you where to start.
-- ✅ **Checklists that hold up in the field.** Pasted from Excel, ticked on the map, and even checked on their own (ping, port, web page, DNS).
+- ✅ **Checklists that hold up in the field.** Pasted from Excel, ticked on the map or in the tree, list, board and My tasks views, and even checked on their own (ping, port, web page, DNS).
 - 🕒 **Cut-over night under control.** Critical path, point of no return, rollback plan and a D-Day screen for time and progress.
 - 🧭 **Thirty-eight diagrams.** PERT, planned vs actual Gantt, burndown, S-curve, Ishikawa, risk matrix, SWOT… all rebuilt from the map.
 - 📄 **Your Excel schedule becomes a map.** Excel, Word, PDF or CSV, with no outside service, and a preview to fix before creating.

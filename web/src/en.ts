@@ -1853,4 +1853,12 @@ export const EN: Record<string, string> = {
   "Vous êtes manager d'une de ses équipes": "You manage one of their teams",
   "Ouvrir la fiche de {name} (intervenant sans connexion)": "Open {name}'s profile (field worker without sign-in)",
   "Intervenants": "Field workers",
+  // Check-lists dans les vues en lignes
+  "Replier toutes les check-lists": "Collapse all checklists",
+  "Déplier toutes les check-lists sous leur tâche": "Show every checklist under its task",
+  "Check-lists": "Checklists",
+  "Replier la check-list ({done}/{total} points cochés)": "Collapse the checklist ({done}/{total} items checked)",
+  "Déplier la check-list ({done}/{total} points cochés)": "Show the checklist ({done}/{total} items checked)",
+  "Replier la check-list de « {title} »": "Collapse the checklist of “{title}”",
+  "Déplier la check-list de « {title} »": "Show the checklist of “{title}”",
 };

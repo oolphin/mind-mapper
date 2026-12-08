@@ -7,8 +7,9 @@
 // colonne trie chaque niveau (les sous-tâches restent sous leur tâche). En bas, une barre résume
 // ce qui est affiché. Colonnes, couleurs, filtres et branches repliées restent dans le navigateur.
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { Fragment, type KeyboardEvent, useMemo, useState } from "react";
 import { api, type Moscow, type NodeChanges, type PlanNode, STATUS_LABEL, type Status } from "../../api";
+import { ChecklistChip, ChecklistRow, ChecklistSwitch, useChecklistDisplay } from "../../components/ChecklistBlock";
 import { Icon } from "../../components/Icon";
 import { StatusButton } from "../../components/StatusButton";
 import { fmtDuration, fromLocalInput, parseDuration, toLocalInput } from "../../duration";
@@ -76,6 +77,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
   const [folded, setFolded] = useStored<string[]>(`mm.arbre.replies.${projectId}`, [], isIds);
   const [sort, setSort] = useStored<{ key: TreeSortKey; desc: boolean }>("mm.arbre.tri", { key: "", desc: false }, isSort);
   const [text, setText] = useState(filter.text);
+  const checklists = useChecklistDisplay(projectId);
   const actuals = useQuery({ queryKey: ["actuals", projectId], queryFn: () => api.actuals(projectId), refetchInterval: 30000 });
 
   const base = useMemo(() => treeOrder(data), [data]);
@@ -175,6 +177,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
         </label>
         <span className="tv-tools">
           {filtered && <button type="button" className="link small" onClick={() => { setText(""); setFilter(NO_TREE_FILTER); }}>{t("Tout afficher")}</button>}
+          <ChecklistSwitch display={checklists} />
           <Menu icon="columns" label={t("Options")} iconOnly align="end">
             {() => (
               <div className="menu">
@@ -225,7 +228,8 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
               ].filter(Boolean).join(" ");
               const late = isLate(n);
               return (
-                <tr key={n.id} onClick={() => onSelect(n.id)} aria-selected={selected === n.id} {...move.rowProps(n.id)}
+                <Fragment key={n.id}>
+                <tr onClick={() => onSelect(n.id)} aria-selected={selected === n.id} {...move.rowProps(n.id)}
                   className={`${cls}${move.rowProps(n.id).className ? ` ${move.rowProps(n.id).className}` : ""}`}>
                   <td className="c-check">
                     <input type="checkbox" checked={n.status === "termine"} disabled={!canStatus}
@@ -251,6 +255,7 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                       </button>
                       {n.is_key_point && <span className="keytag" title={t("Point clé")}>★</span>}
                       {closed && r.kids > 0 && <span className="seccount">{r.kids}</span>}
+                      <ChecklistChip node={n} display={checklists} />
                       <MoveButtons node={n} data={data} move={move} />
                     </span>
                   </th>
@@ -291,6 +296,8 @@ export function TreeView({ projectId, data, prog, nameOf, people, meId, selected
                     }
                   })}
                 </tr>
+                <ChecklistRow node={n} span={shown.length + 2} depth={r.depth} canCheck={canStatus} display={checklists} />
+                </Fragment>
               );
             })}
           </tbody>

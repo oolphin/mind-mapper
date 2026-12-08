@@ -48,7 +48,7 @@ done
 
 Le navigateur est réglé en clair ou en sombre, et l'application, laissée en mode « système », suit ce réglage.
 
-Le premier argument choisit une partie : `stills` (écrans de l'application, dont l'arbre en cours de reclassement, la chronologie repliée et le journal de sécurité), `diagrammes`, `secours` (l'assistant `mind-mapper-secours` dans un terminal, mis en page à partir de son vrai texte) ou `gif`. Sans argument, tout est refait. `stills` modifie un peu la démo en passant : recréez la base avant le GIF.
+Le premier argument choisit une partie : `stills` (écrans de l'application, dont l'arbre en cours de reclassement, la chronologie repliée et le journal de sécurité), `checklists` (check-lists dépliées dans l'arbre, la liste, le tableau et Mes tâches ; colle au passage un tableau de VM sur « Migration des VM »), `diagrammes`, `secours` (l'assistant `mind-mapper-secours` dans un terminal, mis en page à partir de son vrai texte) ou `gif`. Sans argument, tout est refait. `stills` modifie un peu la démo en passant : recréez la base avant le GIF.
 
 `LANG=fr_FR.UTF-8` donne les dates au format français dans les champs de date.
 

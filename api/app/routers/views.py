@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,17 @@ router = APIRouter(tags=["vues"])
 STATUSES = {s.value for s in NodeStatus}
 
 
+class MyChecklistItem(BaseModel):
+    """Point de check-list tel qu'il s'affiche sous une tâche de « Mes tâches »."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    label: str
+    is_done: bool
+    is_blocking: bool
+    cells: list[str] | None = None
+
+
 class MyTask(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
@@ -61,6 +72,9 @@ class MyTask(BaseModel):
     can_status: bool
     # Fin réelle (passage à « terminé »), pour l'onglet « Terminées » de l'accueil.
     finished_at: datetime | None = None
+    # La check-list elle-même, pour la cocher sans ouvrir la carte (mêmes colonnes que la tuile).
+    checklist: list[MyChecklistItem] = Field(default_factory=list)
+    checklist_columns: list[str] | None = None
 
 
 class BoardSettings(BaseModel):
@@ -129,6 +143,8 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
                 is_lead=any(a.user_id == user.id and a.is_lead for a in n.assignees),
                 can_status=is_allowed(roles.get(p.id), Action.update_progress, is_admin=bypass),
                 finished_at=finished.get(n.id),
+                checklist=[MyChecklistItem.model_validate(i) for i in n.checklist],
+                checklist_columns=n.checklist_columns or None,
             )
         )
     out.sort(key=lambda t: (t.due_at is None, t.due_at or datetime.min, t.project_code, t.title))

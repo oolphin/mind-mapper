@@ -217,6 +217,47 @@ async function zoomOn(p, t, steps) {
     await a.ctx.close();
   }
 
+  if (!only || only === 'checklists') {
+    // Check-lists dépliées dans les vues en lignes : arbre, liste, tableau, Mes tâches.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    // Un tableau collé (VM, hôte, IP) sur « Migration des VM », s'il n'y est pas déjà.
+    await p.evaluate(async () => {
+      const { csrf_token: csrf } = await (await fetch('/api/auth/me')).json();
+      const pr = (await (await fetch('/api/projects')).json()).find((x) => x.code === 'NTE-DC27');
+      const n = (await (await fetch(`/api/projects/${pr.id}/nodes`)).json()).find((x) => x.title === 'Migration des VM');
+      if (n.checklist_columns) return;
+      const rows = [['SRV-AD-01', 'ESX-NTE-03', '10.69.20.11', true], ['SRV-FIC-02', 'ESX-NTE-03', '10.69.20.12', true],
+        ['SRV-ERP-01', 'ESX-NTE-04', '10.69.20.21', false], ['SRV-SQL-01', 'ESX-NTE-04', '10.69.20.22', false]];
+      await fetch(`/api/projects/${pr.id}/nodes/${n.id}/checklist/paste`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ columns: ['VM', 'Hôte cible', 'Nouvelle IP'], items: rows.map(([a, h, ip, done]) => ({ label: a, cells: [a, h, ip], is_done: done })) }),
+      });
+    });
+    await p.reload(); await p.waitForTimeout(1500);
+    await p.selectOption('select[aria-label=Intervention]', { label: PROJECT }); await p.waitForTimeout(600);
+    await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1500);
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(900);
+    await p.click('[aria-label="Carte seule"]'); await p.waitForTimeout(500);
+    await p.click('.tv-tools .clswitch'); await p.waitForTimeout(500);
+    await p.locator('.tasklist.tv tr:has-text("Préconfig. switchs cœur") .clchip').click(); await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'vue-arbre-checklists.png' });
+    // Liste : tout replié, puis deux tâches dépliées à la main
+    await p.click('.viewswitch [aria-label="Liste"]'); await p.waitForTimeout(900);
+    await p.click('.lv-bar .clswitch'); await p.waitForTimeout(300);
+    await p.locator('.lrow:has-text("Migration des VM") .clchip').click();
+    await p.locator('.lrow:has-text("Re-IP des serveurs") .clchip').click(); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'vue-liste-checklists.png' });
+    await p.click('.viewswitch [aria-label="Tableau"]'); await p.waitForTimeout(800);
+    await p.click('.boardhead .clswitch'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'vue-tableau-checklists.png' });
+    await p.click('.boardhead .clswitch');
+    await p.click('[aria-label="Afficher le panneau"]'); await p.waitForTimeout(300);
+    await p.click('nav.tabs >> text=Mes tâches'); await p.waitForTimeout(1200);
+    await p.click('.mytasks .clswitch'); await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'mes-taches-checklists.png' });
+    await ctx.close();
+  }
+
   if (!only || only === 'secours') {
     // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
     const lines = [

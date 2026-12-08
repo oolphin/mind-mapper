@@ -1,6 +1,7 @@
 // Client HTTP : cookie de session HttpOnly + jeton CSRF gardé en mémoire uniquement.
 import { type Lang, lang, t } from "./i18n";
 import type { Source } from "./pasteList";
+import type { TaskPaletteKey } from "./colors";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
 
@@ -759,7 +760,9 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks" | "colors";
+/** Couleurs proposées pour les tâches : jeu prédéfini, couleurs de l'organisation, saisie libre. */
+export interface OrgColors { palette: TaskPaletteKey; custom: { name: string; hex: string }[]; allow_free: boolean }
 export interface ChecksSettings {
   enabled: boolean; project_networks: boolean; extra_networks: string[]; per_minute: number; timeout: number;
 }
@@ -770,6 +773,7 @@ export interface PublicSettings {
   map?: MapMove;
   /** Domaines dont les comptes se connectent par RADIUS ; null si RADIUS est coupé. */
   radius_domains?: string[] | null;
+  colors?: OrgColors;
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -780,7 +784,8 @@ export type KindTree = { title: string; tasks: { title: string; key_point: boole
 export interface KindDef { key: string; label: string; label_en?: string | null; tree: KindTree; tree_en?: KindTree }
 export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
-  theme: Theme; trash: { days: number }; map: MapMove; checks: ChecksSettings; customized: string[];
+  theme: Theme; trash: { days: number }; map: MapMove; checks: ChecksSettings; colors: OrgColors;
+  customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
 export const CHECKLIST_TEMPLATES: { key: string; label: string; count: number }[] = [];
@@ -794,6 +799,8 @@ export const CHECKS = { enabled: true };
 export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 /** Comptes du domaine : null si RADIUS est coupé, sinon les domaines routés (vide : tous). */
 export const RADIUS: { domains: string[] | null } = { domains: null };
+/** Couleurs des tâches réglées par l'administrateur (mis à jour par applySettings). */
+export const ORG_COLORS: OrgColors = { palette: "standard", custom: [], allow_free: true };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
 export function applySettings(s: PublicSettings) {
   for (const k of Object.keys(KIND_LABEL)) delete KIND_LABEL[k];
@@ -806,6 +813,7 @@ export function applySettings(s: PublicSettings) {
   CHECKS.enabled = s.checks_enabled ?? true;
   Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
   RADIUS.domains = s.radius_domains ?? null;
+  Object.assign(ORG_COLORS, { palette: "standard", custom: [], allow_free: true }, s.colors);
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.
   setSiteTheme(s.theme ?? { ...DEFAULT_THEME, accent: s.branding.accent }, s.statuses);

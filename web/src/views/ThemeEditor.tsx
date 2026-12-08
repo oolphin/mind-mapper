@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Statuses } from "../api";
-import { STATUS_LABEL } from "../api";
+import { ORG_COLORS, STATUS_LABEL } from "../api";
+import { ColorField, ColorFormatSelect } from "../components/ColorField";
 import {
-  applyTokens, contrast, DENSITY_LABEL, FONTS, type Mode, MODE_LABEL, type ModePref, type Palette, paletteOf,
-  PRESETS, previewTheme, type Theme, tokens,
+  applyTokens, contrast, type CustomPalette, DENSITY_LABEL, FONTS, type Mode, MODE_LABEL, type ModePref, type Palette,
+  paletteOf, PRESETS, previewTheme, type Theme, tokens,
 } from "../theme";
 import { t } from "../i18n";
 
@@ -15,6 +16,31 @@ const PALETTE_FIELDS: { key: keyof Palette; label: string }[] = [
   { key: "muted", label: "Texte secondaire" },
   { key: "line", label: "Bordures" },
 ];
+
+/** Vignette d'une palette : moitié claire, moitié sombre. */
+function PaletteTile({ p, label, pressed, onClick, mine }: {
+  p: { light: Palette; dark: Palette }; label: string; pressed: boolean; onClick: () => void; mine?: boolean;
+}) {
+  return (
+    <button type="button" className="preset" aria-pressed={pressed} onClick={onClick}>
+      <span className="sw">
+        {(["light", "dark"] as Mode[]).map((m) => (
+          <span key={m} ref={(el) => { el?.style.setProperty("background", p[m].bg); }}>
+            <i ref={(el) => { el?.style.setProperty("background", p[m].surface); }} />
+            <i ref={(el) => { el?.style.setProperty("background", p[m].ink); }} />
+          </span>
+        ))}
+      </span>
+      <span className="pname">{label}{mine && <small className="tag">{t("perso")}</small>}</span>
+    </button>
+  );
+}
+
+const newKey = (taken: string[]) => {
+  let k = "";
+  do k = "perso-" + Math.random().toString(36).slice(2, 8); while (taken.includes(k));
+  return k;
+};
 
 function Seg<T extends string>({ value, options, onChange, label }: {
   value: T; options: [T, string][]; onChange: (v: T) => void; label: string;
@@ -107,6 +133,30 @@ export function ThemeEditor({ value, statuses, save, busy }: {
   const own = paletteMode === "light" ? th.light : th.dark;
   const palette = paletteOf(th, paletteMode);
   const setColor = (k: keyof Palette, v: string) => set({ [paletteMode]: { ...palette, [k]: v } } as Partial<Theme>);
+  const mine = th.palettes ?? [];
+  const custom = mine.find((p) => p.key === th.preset);
+
+  /** Nouvelle palette, copiée de celle donnée ou des couleurs affichées en ce moment (retouches comprises). */
+  function createPalette(from?: CustomPalette) {
+    const taken = mine.map((p) => p.key);
+    let n = mine.length + 1;
+    while (mine.some((p) => p.label === t("Ma palette {n}", { n }))) n++;
+    const p: CustomPalette = {
+      key: newKey(taken),
+      label: from ? t("{name} (copie)", { name: from.label }).slice(0, 40) : t("Ma palette {n}", { n }),
+      light: { ...(from?.light ?? paletteOf(th, "light")) },
+      dark: { ...(from?.dark ?? paletteOf(th, "dark")) },
+    };
+    set({ palettes: [...mine, p], preset: p.key, light: null, dark: null });
+  }
+  function editCustom(patch: Partial<CustomPalette>) {
+    set({ palettes: mine.map((p) => (p.key === th.preset ? { ...p, ...patch } : p)) });
+  }
+  function removePalette(key: string) {
+    const p = mine.find((x) => x.key === key);
+    if (!p || !confirm(t("Supprimer la palette « {label} » ? Le thème repassera sur Glacier.", { label: p.label }))) return;
+    set({ palettes: mine.filter((x) => x.key !== key), preset: th.preset === key ? "glacier" : th.preset });
+  }
 
   return (
     <div className="theme-grid">
@@ -125,15 +175,14 @@ export function ThemeEditor({ value, statuses, save, busy }: {
         <div className="field">
           <span className="lbl">{t("Couleur principale")}</span>
           <div className="accents" role="group" aria-label={t("Couleurs proposées")}>
-            {ACCENTS.map((c) => (
-              <button key={c} type="button" aria-label={t("Couleur {c}", { c })} aria-pressed={th.accent.toLowerCase() === c}
-                ref={(el) => { el?.style.setProperty("background", c); }} onClick={() => set({ accent: c })} />
+            {[...ACCENTS.map((c) => ({ hex: c, name: c })), ...ORG_COLORS.custom.filter((c) => !ACCENTS.includes(c.hex))
+              .map((c) => ({ hex: c.hex, name: c.name || c.hex }))].map((c) => (
+              <button key={c.hex} type="button" aria-label={t("Couleur {c}", { c: c.name })} title={c.name}
+                aria-pressed={th.accent.toLowerCase() === c.hex}
+                ref={(el) => { el?.style.setProperty("background", c.hex); }} onClick={() => set({ accent: c.hex })} />
             ))}
-            <label className="inline">
-              <input type="color" value={th.accent} onChange={(e) => set({ accent: e.target.value })} aria-label={t("Autre couleur")} />
-              <code>{th.accent}</code>
-            </label>
           </div>
+          <ColorField label={t("Couleur principale")} value={th.accent} onChange={(accent) => set({ accent })} />
           <p className="note">{t("Boutons, onglet actif, points clés. Le texte posé dessus passe en blanc ou en noir selon ce qui se lit le mieux.")}</p>
         </div>
 
@@ -141,42 +190,76 @@ export function ThemeEditor({ value, statuses, save, busy }: {
           <span className="lbl">{t("Palette")}</span>
           <div className="presets" role="group" aria-label={t("Palettes")}>
             {Object.entries(PRESETS).map(([key, p]) => (
-              <button key={key} type="button" className="preset" aria-pressed={th.preset === key && !th.light && !th.dark}
-                onClick={() => set({ preset: key, light: null, dark: null })}>
-                <span className="sw">
-                  {(["light", "dark"] as Mode[]).map((m) => (
-                    <span key={m} ref={(el) => { el?.style.setProperty("background", p[m].bg); }}>
-                      <i ref={(el) => { el?.style.setProperty("background", p[m].surface); }} />
-                      <i ref={(el) => { el?.style.setProperty("background", p[m].ink); }} />
-                    </span>
-                  ))}
-                </span>
-                {t(p.label)}
-              </button>
+              <PaletteTile key={key} p={p} label={t(p.label)} pressed={th.preset === key && !th.light && !th.dark}
+                onClick={() => set({ preset: key, light: null, dark: null })} />
             ))}
+            {mine.map((p) => (
+              <PaletteTile key={p.key} p={p} label={p.label} mine pressed={th.preset === p.key && !th.light && !th.dark}
+                onClick={() => set({ preset: p.key, light: null, dark: null })} />
+            ))}
+            <button type="button" className="preset addpal" onClick={() => createPalette()}
+              disabled={mine.length >= 24} title={t("Part des couleurs affichées en ce moment")}>
+              <span className="sw" aria-hidden="true">+</span>{t("Nouvelle palette")}
+            </button>
           </div>
-          <details>
-            <summary className="linkish">{t("Retoucher les couleurs une à une")}</summary>
-            <div className="stackv">
+          {custom ? (
+            <div className="paledit">
               <div className="row">
-                <Seg label="Mode à retoucher" value={paletteMode} onChange={setPaletteMode}
+                <label>{t("Nom de la palette")}
+                  <input value={custom.label} maxLength={40} onChange={(e) => editCustom({ label: e.target.value })} />
+                </label>
+                <Seg label="Mode à modifier" value={paletteMode} onChange={setPaletteMode}
                   options={[["light", "Mode clair"], ["dark", "Mode sombre"]]} />
-                {own && (
-                  <button type="button" className="linkish" onClick={() => set({ [paletteMode]: null } as Partial<Theme>)}>
-                    {t("Revenir à la palette {name}", { name: t(PRESETS[th.preset]?.label ?? "") })}
-                  </button>
-                )}
+                <ColorFormatSelect />
               </div>
               <div className="swatches">
                 {PALETTE_FIELDS.map((f) => (
-                  <label key={f.key}>
-                    <input type="color" value={palette[f.key]} onChange={(e) => setColor(f.key, e.target.value)} />
-                    {t(f.label)}
-                  </label>
+                  <div key={f.key} className="swfield">
+                    <span>{t(f.label)}</span>
+                    <ColorField compact label={t(f.label)} value={custom[paletteMode][f.key]}
+                      onChange={(v) => editCustom({ [paletteMode]: { ...custom[paletteMode], [f.key]: v } })} />
+                  </div>
                 ))}
               </div>
+              <div className="row">
+                <button type="button" className="btn ghost sm" onClick={() => createPalette(custom)}>{t("Dupliquer")}</button>
+                <button type="button" className="btn danger sm" onClick={() => removePalette(custom.key)}>
+                  {t("Supprimer la palette")}
+                </button>
+              </div>
+              {!custom.label.trim() && <p className="note err">{t("Donnez un nom à la palette avant d'enregistrer.")}</p>}
             </div>
-          </details>
+          ) : (
+            <details>
+              <summary className="linkish">{t("Retoucher les couleurs une à une")}</summary>
+              <div className="stackv">
+                <div className="row">
+                  <Seg label="Mode à retoucher" value={paletteMode} onChange={setPaletteMode}
+                    options={[["light", "Mode clair"], ["dark", "Mode sombre"]]} />
+                  <ColorFormatSelect />
+                  {own && (
+                    <button type="button" className="linkish" onClick={() => set({ [paletteMode]: null } as Partial<Theme>)}>
+                      {t("Revenir à la palette {name}", { name: t(PRESETS[th.preset]?.label ?? "") })}
+                    </button>
+                  )}
+                </div>
+                <div className="swatches">
+                  {PALETTE_FIELDS.map((f) => (
+                    <div key={f.key} className="swfield">
+                      <span>{t(f.label)}</span>
+                      <ColorField compact label={t(f.label)} value={palette[f.key]} onChange={(v) => setColor(f.key, v)} />
+                    </div>
+                  ))}
+                </div>
+                {(th.light || th.dark) && (
+                  <button type="button" className="btn ghost sm" onClick={() => createPalette()}>
+                    {t("Garder ces retouches comme nouvelle palette")}
+                  </button>
+                )}
+              </div>
+            </details>
+          )}
+          <p className="note">{t("Une palette créée ici se choisit comme les autres. Rien n'est enregistré avant « Enregistrer le thème ».")}</p>
         </div>
 
         <div className="field">
@@ -223,7 +306,7 @@ export function ThemeEditor({ value, statuses, save, busy }: {
         </div>
 
         <div className="row">
-          <button className="btn" disabled={!dirty || busy} onClick={() => save(th)}>{t("Enregistrer le thème")}</button>
+          <button className="btn" disabled={!dirty || busy || mine.some((p) => !p.label.trim())} onClick={() => save(th)}>{t("Enregistrer le thème")}</button>
           <button className="btn ghost" disabled={!dirty} onClick={() => setT(value)}>{t("Annuler les modifications")}</button>
         </div>
       </div>

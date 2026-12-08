@@ -30,6 +30,7 @@ class PublicSettings(BaseModel):
     branding: custom.Branding
     statuses: custom.Statuses
     theme: custom.Theme
+    colors: custom.Colors = custom.Colors()
     kinds: list[KindLabel]
     checklists: list[ChecklistLabel]
     trash_days: int
@@ -45,6 +46,7 @@ class AllSettings(BaseModel):
     kinds: custom.Kinds
     checklists: custom.Checklists
     theme: custom.Theme
+    colors: custom.Colors
     trash: custom.Trash
     checks: custom.Checks
     map: custom.MapMove
@@ -57,6 +59,7 @@ class SettingsIn(BaseModel):
     kinds: custom.Kinds | None = None
     checklists: custom.Checklists | None = None
     theme: custom.Theme | None = None
+    colors: custom.Colors | None = None
     trash: custom.Trash | None = None
     checks: custom.Checks | None = None
     map: custom.MapMove | None = None
@@ -79,6 +82,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         branding=await custom.load(db, "branding"),
         statuses=statuses,
         theme=await custom.load(db, "theme"),
+        colors=await custom.load(db, "colors"),
         kinds=[KindLabel(key=k.key, label=k.label_for(lang)) for k in kinds.items],
         checklists=[
             ChecklistLabel(key=c.key, label=c.label_for(lang), count=len(c.items_for(lang)))
@@ -98,6 +102,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         kinds=await custom.load(db, "kinds"),
         checklists=await custom.load(db, "checklists"),
         theme=await custom.load(db, "theme"),
+        colors=await custom.load(db, "colors"),
         trash=await custom.load(db, "trash"),
         checks=await custom.load(db, "checks"),
         map=await custom.load(db, "map"),

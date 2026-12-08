@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
-import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type Status, type Statuses } from "../api";
+import { type AllSettings, api, ApiError, type Branding, type ChecklistTemplate, type ChecksSettings, type KindDef, type MapMove, type OrgColors, type Status, type Statuses } from "../api";
+import { ColorField, ColorFormatSelect } from "../components/ColorField";
+import { parseColor, parseColorLines, TASK_PALETTES, type TaskPaletteKey } from "../colors";
 import { t } from "../i18n";
 
 const MAX_LOGO = 300 * 1024;
@@ -93,8 +95,8 @@ function StatusForm({ value, save }: { value: Statuses; save: (s: Statuses) => v
       <p className="note">{t("Le nom anglais est facultatif : laissé vide, le nom français s'affiche aussi en anglais.")}</p>
       {STATUS_ORDER.map((k) => (
         <div key={k} className="row">
-          <input type="color" aria-label={t("Couleur de {name}", { name: s[k].label })} value={s[k].color}
-            onChange={(e) => setS({ ...s, [k]: { ...s[k], color: e.target.value } })} />
+          <ColorField compact label={t("Couleur de {name}", { name: s[k].label })} value={s[k].color}
+            onChange={(color) => setS({ ...s, [k]: { ...s[k], color } })} />
           <input aria-label={t("Nom de l'état {key}", { key: k })} value={s[k].label} maxLength={40}
             onChange={(e) => setS({ ...s, [k]: { ...s[k], label: e.target.value } })} />
           <input aria-label={t("Nom anglais de l'état {key}", { key: k })} placeholder={t("En anglais (facultatif)")} lang="en"
@@ -103,6 +105,114 @@ function StatusForm({ value, save }: { value: Statuses; save: (s: Statuses) => v
         </div>
       ))}
       <div className="row"><button className="btn" disabled={STATUS_ORDER.some((k) => !s[k].label.trim())} onClick={() => save(s)}>{t("Enregistrer")}</button></div>
+    </>
+  );
+}
+
+/** Couleurs proposées pour les tâches : jeu prédéfini, couleurs de l'organisation, saisie libre. */
+const parseHex = (s: string) => parseColor(s) ?? "#2563eb";
+
+function ColorsForm({ value, busy, save }: { value: OrgColors; busy: boolean; save: (c: OrgColors) => void }) {
+  const [c, setC] = useState(value);
+  const [paste, setPaste] = useState("");
+  const [pasteMsg, setPasteMsg] = useState("");
+  useEffect(() => setC(value), [value]);
+  const dirty = JSON.stringify(c) !== JSON.stringify(value);
+  const hexes = c.custom.map((x) => x.hex);
+  const dup = hexes.find((h, i) => hexes.indexOf(h) !== i);
+  const setItem = (i: number, patch: Partial<OrgColors["custom"][number]>) =>
+    setC({ ...c, custom: c.custom.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...c.custom];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    setC({ ...c, custom: next });
+  };
+  function addOne() {
+    // Une teinte libre qui n'est pas encore dans la liste, pour éviter un doublon d'emblée.
+    let h = 210;
+    const hsl = (x: number) => { const v = Math.round(x) % 360; return `hsl(${v}, 70%, 45%)`; };
+    let hex = parseHex(hsl(h));
+    while (hexes.includes(hex) && h < 210 + 360) { h += 37; hex = parseHex(hsl(h)); }
+    setC({ ...c, custom: [...c.custom, { name: "", hex }] });
+  }
+  function addPasted() {
+    const { colors, bad } = parseColorLines(paste);
+    const fresh = colors.filter((x, i) => !hexes.includes(x.hex) && colors.findIndex((y) => y.hex === x.hex) === i);
+    const room = 60 - c.custom.length;
+    setC({ ...c, custom: [...c.custom, ...fresh.slice(0, room)] });
+    setPaste(bad.join("\n"));
+    setPasteMsg([
+      t("{n} couleur(s) ajoutée(s).", { n: Math.min(fresh.length, room) }),
+      colors.length > fresh.length ? t("{n} déjà dans la liste.", { n: colors.length - fresh.length }) : "",
+      fresh.length > room ? t("Limite de 60 couleurs atteinte.") : "",
+      bad.length ? t("{n} ligne(s) non comprise(s), laissée(s) dans la zone.", { n: bad.length }) : "",
+    ].filter(Boolean).join(" "));
+  }
+  const sets: TaskPaletteKey[] = ["standard", "pastel", "sobre", "daltonien", "aucune"];
+  return (
+    <>
+      <p className="note">{t("Ces couleurs sont proposées quand on colore une tâche, une phase ou une intervention. Les couleurs de l'organisation apparaissent aussi dans le choix de la couleur principale du thème.")}</p>
+      <div className="field">
+        <span className="lbl">{t("Jeu de couleurs proposé")}</span>
+        <div className="palsets" role="group" aria-label={t("Jeu de couleurs proposé")}>
+          {sets.map((k) => (
+            <button key={k} type="button" className="palset" aria-pressed={c.palette === k} onClick={() => setC({ ...c, palette: k })}>
+              {k === "aucune" ? t("Aucun (seulement les couleurs de l'organisation)") : t(TASK_PALETTES[k].label)}
+              <span className="dots" aria-hidden="true">
+                {k !== "aucune" && TASK_PALETTES[k].colors.map((x) => <i key={x.hex} style={{ ["--c" as string]: x.hex }} />)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <div className="row between">
+          <span className="lbl">{t("Couleurs de l'organisation ({n}/60)", { n: c.custom.length })}</span>
+          <ColorFormatSelect />
+        </div>
+        {c.custom.length === 0 && <p className="note">{t("Aucune pour l'instant. Ajoutez par exemple les couleurs de votre charte graphique ou celles de vos clients.")}</p>}
+        <ul className="orgcolors">
+          {c.custom.map((x, i) => (
+            <li key={i}>
+              <ColorField compact label={t("Couleur {n}", { n: i + 1 })} value={x.hex} onChange={(hex) => setItem(i, { hex })} />
+              <input className="cname" value={x.name} maxLength={40} placeholder={t("Nom (facultatif)")}
+                aria-label={t("Nom de la couleur {n}", { n: i + 1 })} onChange={(e) => setItem(i, { name: e.target.value })} />
+              <button type="button" className="btn ghost sm" disabled={i === 0} onClick={() => move(i, -1)}
+                aria-label={t("Monter la couleur {n}", { n: i + 1 })}>↑</button>
+              <button type="button" className="btn ghost sm" disabled={i === c.custom.length - 1} onClick={() => move(i, 1)}
+                aria-label={t("Descendre la couleur {n}", { n: i + 1 })}>↓</button>
+              <button type="button" className="btn ghost sm" onClick={() => setC({ ...c, custom: c.custom.filter((_, j) => j !== i) })}
+                aria-label={t("Supprimer la couleur {n}", { n: i + 1 })}>{t("Supprimer")}</button>
+            </li>
+          ))}
+        </ul>
+        {dup && <p className="err">{t("La couleur {hex} figure deux fois dans la liste.", { hex: dup })}</p>}
+        <div className="row">
+          <button type="button" className="btn ghost sm" disabled={c.custom.length >= 60} onClick={addOne}>{t("Ajouter une couleur")}</button>
+        </div>
+        <details>
+          <summary className="linkish">{t("Ajouter plusieurs couleurs d'un coup")}</summary>
+          <div className="stackv">
+            <p className="note">{t("Une couleur par ligne, avec un nom facultatif avant ou après. Hex, RGB et HSL sont acceptés : « #ffd800 Jaune charte », « Bleu nuit rgb(20, 30, 70) », « 255, 216, 0 ».")}</p>
+            <textarea rows={5} value={paste} onChange={(e) => setPaste(e.target.value)} aria-label={t("Couleurs à ajouter")} />
+            <div className="row">
+              <button type="button" className="btn ghost sm" disabled={!paste.trim()} onClick={addPasted}>{t("Ajouter à la liste")}</button>
+              {pasteMsg && <span className="note" role="status">{pasteMsg}</span>}
+            </div>
+          </div>
+        </details>
+      </div>
+      <label className="inline">
+        <input type="checkbox" checked={c.allow_free} onChange={(e) => setC({ ...c, allow_free: e.target.checked })} />
+        {t("Autoriser aussi une couleur libre (nuancier et saisie hex, RGB ou HSL)")}
+      </label>
+      {!c.allow_free && c.palette === "aucune" && c.custom.length === 0 && (
+        <p className="err">{t("Sans jeu, sans couleur de l'organisation et sans couleur libre, plus personne ne pourra colorer une tâche.")}</p>
+      )}
+      <div className="row">
+        <button className="btn" disabled={!dirty || busy || !!dup} onClick={() => save(c)}>{t("Enregistrer")}</button>
+        <button className="btn ghost" disabled={!dirty} onClick={() => setC(value)}>{t("Annuler les modifications")}</button>
+      </div>
     </>
   );
 }
@@ -342,6 +452,9 @@ export function Customize() {
       <Section title={t("Thème et apparence")} custom={custom("theme")} onReset={() => reset.mutate("theme")}>
         <p className="note">{t("Palette, couleur principale, arrondis, densité et polices, pour les modes clair et sombre. L'aperçu se met à jour à chaque réglage.")}</p>
         <ThemeEditor value={s.theme} statuses={s.statuses} busy={save.isPending} save={(theme) => save.mutate({ theme })} />
+      </Section>
+      <Section title={t("Couleurs des tâches")} custom={custom("colors")} onReset={() => reset.mutate("colors")}>
+        <ColorsForm value={s.colors} busy={save.isPending} save={(colors) => save.mutate({ colors })} />
       </Section>
       <Section title={t("États des tâches")} custom={custom("statuses")} onReset={() => reset.mutate("statuses")}>
         <StatusForm value={s.statuses} save={(statuses) => save.mutate({ statuses })} />

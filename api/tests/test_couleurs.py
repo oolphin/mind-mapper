@@ -146,3 +146,63 @@ async def test_couleur_dans_les_exports(ctx):
     for fmt in ("pdf", "pptx"):
         r = await chef.post(f"/api/projects/{pid}/exports/{fmt}", json=body, headers=h)
         assert r.status_code == 200, (fmt, r.text)
+
+
+async def test_couleurs_de_l_organisation(ctx):
+    admin, csrf = await login("admin")
+    h = {"X-CSRF-Token": csrf}
+    # Par défaut : la palette standard, aucune couleur perso, couleur libre permise
+    pub = (await admin.get("/api/settings")).json()
+    assert pub["colors"] == {"palette": "standard", "custom": [], "allow_free": True}
+
+    body = {
+        "colors": {
+            "palette": "pastel",
+            "custom": [{"name": " Charte LAB-INF0 ", "hex": "#FFD800"}, {"name": "Réseau", "hex": "#0f6fde"}],
+            "allow_free": False,
+        }
+    }
+    r = await admin.put("/api/admin/settings", json=body, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["colors"]["custom"][0] == {"name": "Charte LAB-INF0", "hex": "#ffd800"}
+    assert "colors" in r.json()["customized"]
+    pub = (await admin.get("/api/settings")).json()
+    assert pub["colors"]["palette"] == "pastel" and len(pub["colors"]["custom"]) == 2
+
+    # La même couleur deux fois, un code non hexadécimal, un jeu inconnu : refusés
+    for bad in (
+        {"custom": [{"hex": "#ffd800"}, {"hex": "#FFD800"}]},
+        {"custom": [{"hex": "rgb(255,216,0)"}]},
+        {"palette": "fluo"},
+    ):
+        assert (await admin.put("/api/admin/settings", json={"colors": bad}, headers=h)).status_code == 422, bad
+
+    # Suppression : retour aux réglages d'origine
+    r = await admin.delete("/api/admin/settings/colors", headers=h)
+    assert r.status_code == 200 and r.json()["colors"]["custom"] == []
+
+    # Réservé à l'administrateur
+    chef, csrf_c = await login("chef")
+    r = await chef.put("/api/admin/settings", json=body, headers={"X-CSRF-Token": csrf_c})
+    assert r.status_code == 403
+
+
+async def test_palettes_de_theme_perso(ctx):
+    admin, csrf = await login("admin")
+    h = {"X-CSRF-Token": csrf}
+    light = {"bg": "#fff8e1", "surface": "#ffffff", "ink": "#1f1a00", "muted": "#5c5323", "line": "#e8dca8"}
+    dark = {"bg": "#14120a", "surface": "#1e1b10", "ink": "#f5efd6", "muted": "#c2b98f", "line": "#3a3520"}
+    theme = (await admin.get("/api/admin/settings")).json()["theme"]
+    theme |= {
+        "preset": "perso-charte",
+        "palettes": [{"key": "perso-charte", "label": "Charte", "light": light, "dark": dark}],
+    }
+    r = await admin.put("/api/admin/settings", json={"theme": theme}, headers=h)
+    assert r.status_code == 200, r.text
+    pub = (await admin.get("/api/settings")).json()["theme"]
+    assert pub["preset"] == "perso-charte" and pub["palettes"][0]["light"]["bg"] == "#fff8e1"
+
+    double = dict(theme, palettes=theme["palettes"] * 2)
+    assert (await admin.put("/api/admin/settings", json={"theme": double}, headers=h)).status_code == 422
+    bad_key = dict(theme, palettes=[dict(theme["palettes"][0], key="glacier")])
+    assert (await admin.put("/api/admin/settings", json={"theme": bad_key}, headers=h)).status_code == 422

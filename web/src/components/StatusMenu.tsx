@@ -7,9 +7,8 @@ import { type KeyboardEvent, type SyntheticEvent, useEffect, useLayoutEffect, us
 import { createPortal } from "react-dom";
 import { STATUS_LABEL, type Status } from "../api";
 import { t } from "../i18n";
+import { type Placement, placeNear } from "../placement";
 import { moveChoice, STATUSES, statusFromDigit } from "../tileInfo";
-
-const GAP = 4, MARGIN = 8;
 
 export function StatusMenu({ anchor, current, title, onPick, onClose }: {
   anchor: HTMLElement; current: Status; title: string; onPick: (s: Status) => void; onClose: () => void;
@@ -17,17 +16,13 @@ export function StatusMenu({ anchor, current, title, onPick, onClose }: {
   const box = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const [active, setActive] = useState(Math.max(0, STATUSES.indexOf(current)));
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const [at, setAt] = useState<Placement | null>(null);
 
   // Sous la pastille, ramené dans la fenêtre s'il déborde (au-dessus si la place manque en bas).
   useLayoutEffect(() => {
-    const a = anchor.getBoundingClientRect();
-    const m = box.current?.getBoundingClientRect();
-    const w = m?.width ?? 180, h = m?.height ?? 150;
-    let top = a.bottom + GAP;
-    if (top + h > window.innerHeight - MARGIN) top = Math.max(MARGIN, a.top - GAP - h);
-    const left = Math.min(Math.max(MARGIN, a.left), window.innerWidth - w - MARGIN);
-    setAt({ top, left });
+    const el = box.current;
+    const size = { width: el?.offsetWidth ?? 180, height: el?.scrollHeight ?? 150 };
+    setAt(placeNear(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight }));
   }, [anchor]);
 
   useEffect(() => { items.current[active]?.focus(); }, [active, at]);
@@ -68,7 +63,7 @@ export function StatusMenu({ anchor, current, title, onPick, onClose }: {
 
   return createPortal(
     <div ref={box} className={`statusmenu${at ? " on" : ""}`} role="menu" aria-label={t("Statut de « {title} »", { title })}
-      style={at ?? undefined} onKeyDown={onKey} onClick={stop} onPointerDown={stop} onMouseDown={stop} onDoubleClick={stop}>
+      style={at ? { top: at.top, left: at.left, maxHeight: at.maxHeight } : undefined} onKeyDown={onKey} onClick={stop} onPointerDown={stop} onMouseDown={stop} onDoubleClick={stop}>
       <p className="statusmenu-h" aria-hidden="true">{t("Changer le statut")}</p>
       {STATUSES.map((s, i) => (
         <button key={s} ref={(el) => { items.current[i] = el; }} role="menuitemradio" aria-checked={s === current}

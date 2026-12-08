@@ -1,28 +1,21 @@
 // Cloche des notifications : toujours disponible, même sans mail ni Teams configurés.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api, type AppNotification } from "../api";
 import { fmtDateTime, t } from "../i18n";
+import { Popover } from "./Popover";
 
 const ICON: Record<AppNotification["event"], string> = { assigned: "＋", dependency_done: "✓", blocked: "!", acceptance: "✎", test: "•" };
 
 export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => void }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
   const inbox = useQuery({ queryKey: ["notifications"], queryFn: api.notifications, refetchInterval: 30_000 });
   const refresh = () => qc.invalidateQueries({ queryKey: ["notifications"] });
   const read = useMutation({ mutationFn: (ids: string[]) => api.markRead(ids), onSuccess: refresh });
   const clear = useMutation({ mutationFn: api.clearNotifications, onSuccess: refresh });
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
 
   const unread = inbox.data?.unread ?? 0;
   const items = inbox.data?.items ?? [];
@@ -33,8 +26,8 @@ export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => 
   }
 
   return (
-    <div className="bell" ref={box}>
-      <button className="btn ghost sm bell-btn" aria-expanded={open} aria-haspopup="true"
+    <div className="bell">
+      <button ref={btn} className="btn ghost sm bell-btn" aria-expanded={open} aria-haspopup="dialog"
         aria-label={unread ? t("Notifications, {n} non lues", { n: unread }) : t("Notifications")}
         onClick={() => setOpen((o) => !o)}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -42,8 +35,9 @@ export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => 
         </svg>
         {unread > 0 && <span className="bell-count">{unread > 99 ? "99+" : unread}</span>}
       </button>
-      {open && (
-        <div className="bell-pop card" role="menu">
+      {open && btn.current && (
+        // Popover garde la liste entière à l'écran, quelle que soit la place de la cloche.
+        <Popover anchor={btn.current} onClose={close} label={t("Notifications")} align="end" className="bell-pop">
           <div className="row between">
             <strong>{t("Notifications")}</strong>
             <span className="row">
@@ -55,7 +49,7 @@ export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => 
           <ul>
             {items.map((n) => (
               <li key={n.id}>
-                <button role="menuitem" className={`bell-item e-${n.event}${n.read ? "" : " unread"}`} onClick={() => pick(n)}>
+                <button className={`bell-item e-${n.event}${n.read ? "" : " unread"}`} onClick={() => pick(n)}>
                   <span className="bell-ico" aria-hidden="true">{ICON[n.event] ?? "•"}</span>
                   <span className="grow">
                     <strong>{n.title}</strong>
@@ -66,7 +60,7 @@ export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => 
               </li>
             ))}
           </ul>
-        </div>
+        </Popover>
       )}
     </div>
   );

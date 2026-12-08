@@ -135,3 +135,61 @@ async def test_plusieurs_personnes_sur_une_tache(ctx):
     assert r.status_code == 200 and [x["user_id"] for x in r.json()["assignees"]] == [a]
     assert (await chef.delete(f"{url}/{b}", headers=h)).status_code == 404
     assert people  # annuaire lisible
+
+
+async def test_reclasser_parmi_les_soeurs(ctx):
+    """Vue Arbre : une tâche se range à un rang précis, chez son parent ou chez un autre."""
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    root, child, sub = await _tree(chef, csrf, pid)
+    made = []
+    for title in ("B", "C", "D"):
+        r = await chef.post(
+            f"/api/projects/{pid}/nodes", json={"parent_id": root["id"], "kind": "tache", "title": title}, headers=h
+        )
+        made.append(r.json())
+
+    async def order(parent):
+        nodes = (await chef.get(f"/api/projects/{pid}/nodes")).json()
+        return [
+            n["title"]
+            for n in sorted((n for n in nodes if n["parent_id"] == parent), key=lambda n: (n["position"], n["title"]))
+        ]
+
+    before = await order(root["id"])
+    d = made[2]
+    # D remonte en tête, sans changer de parent ; sa tuile garde sa place sur la carte
+    await chef.put(f"/api/projects/{pid}/layout", json={"positions": [{"id": d["id"], "x": 10, "y": 20}]}, headers=h)
+    r = await chef.post(
+        f"/api/projects/{pid}/nodes/{d['id']}/move",
+        json={"version": d["version"], "parent_id": root["id"], "index": 0},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.json()["position"] == 0
+    assert await order(root["id"]) == ["D", *[t for t in before if t != "D"]]
+    assert (r.json()["x"], r.json()["y"]) == (10, 20)
+
+    # D passe sous la tâche existante, en deuxième position
+    r = await chef.post(
+        f"/api/projects/{pid}/nodes/{d['id']}/move",
+        json={"version": r.json()["version"], "parent_id": child["id"], "index": 1},
+        headers=h,
+    )
+    assert r.status_code == 200
+    assert await order(child["id"]) == [sub["title"], "D"]
+    assert r.json()["x"] is None
+
+    # Rang trop grand : en dernier ; rang négatif refusé
+    r2 = await chef.post(
+        f"/api/projects/{pid}/nodes/{d['id']}/move",
+        json={"version": r.json()["version"], "parent_id": root["id"], "index": 99},
+        headers=h,
+    )
+    assert (await order(root["id"]))[-1] == "D"
+    bad = await chef.post(
+        f"/api/projects/{pid}/nodes/{d['id']}/move",
+        json={"version": r2.json()["version"], "parent_id": root["id"], "index": -1},
+        headers=h,
+    )
+    assert bad.status_code == 422

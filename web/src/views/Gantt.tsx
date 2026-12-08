@@ -5,6 +5,8 @@ import { fmtDuration, fromLocalInput, toLocalInput } from "../duration";
 import { fmtDateTime, locale, t, useLang } from "../i18n";
 import { computeProgress } from "../progress";
 import { Icon } from "../components/Icon";
+import { useMapActions } from "../mapActions";
+import { Grip, MoveButtons, type TreeMove, useTreeMove } from "./work/treeMove";
 import { NodePanel } from "./NodePanel";
 import { Workspace } from "./Workspace";
 
@@ -159,9 +161,9 @@ function Rollback({ s, onSelect }: { s: Schedule; onSelect: (id: string) => void
   );
 }
 
-function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded, onFold, nodes }: {
+function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded, onFold, nodes, move }: {
   s: Schedule; deps: Dependency[]; selected: string | null; onSelect: (id: string) => void; zoom: number; focus: boolean;
-  scale: Scale; names: Map<string, string>; folded: Set<string>; onFold: (id: string) => void; nodes: PlanNode[];
+  scale: Scale; names: Map<string, string>; folded: Set<string>; onFold: (id: string) => void; nodes: PlanNode[]; move: TreeMove;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -246,10 +248,12 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
       <div className="ganttlabels" style={{ width: labelW, height }}>
         <div className="ganttaxisgap" style={{ height: AXIS }} />
         {rows.map((r) => {
-          const isParent = parents.has(r.id), closed = folded.has(r.id), p = pct.get(r.id);
+          const isParent = parents.has(r.id), closed = folded.has(r.id), p = pct.get(r.id), node = nodes.find((n) => n.id === r.id);
+          const drag = move.rowProps(r.id);
           return (
-            <div key={r.id} className={`glrow grow-${isParent ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""}`}
+            <div key={r.id} {...drag} className={`glrow grow-${isParent ? "phase" : r.kind}${r.id === selected ? " sel" : ""}${r.critical ? " crit" : ""} ${drag.className}`}
               style={{ height: ROW, paddingLeft: 2 + r.level * 14 }}>
+              {move.canMove && <Grip />}
               {isParent ? (
                 <button type="button" className="fold" aria-expanded={!closed} onClick={() => onFold(r.id)}
                   aria-label={closed ? t("Déplier « {title} »", { title: r.title }) : t("Replier « {title} »", { title: r.title })}>
@@ -261,6 +265,7 @@ function Chart({ s, deps, selected, onSelect, zoom, focus, scale, names, folded,
                 <span>{r.title}</span>
                 {r.is_no_return && <b className="pnrtag" title={t("Point de non-retour")}>{t("PNR")}</b>}
               </button>
+              {node && <MoveButtons node={node} data={nodes} move={move} />}
               {p && <span className={`glpct${p.pct === 100 ? " full" : ""}`} title={t("Avancement")}>{p.pct} %</span>}
             </div>
           );
@@ -367,6 +372,13 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
   const { data: nodes = NO_NODES } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId) });
   const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId) });
   const current = useMemo(() => nodes.find((n) => n.id === selected) ?? null, [nodes, selected]);
+  // Reclasser les lignes : l'ordre des tâches sœurs, comme dans l'Arbre (le planning, lui, suit les dépendances).
+  const actions = useMapActions(projectId);
+  const move = useTreeMove({
+    data: nodes, canMove: canEdit, selected,
+    onMove: (id, to, label) => { const n = nodes.find((x) => x.id === id); if (n) actions.reorder(n, to, nodes, label).catch((e: Error) => setMessage(e.message)); },
+    onOpen: (id) => { if (folded.has(id)) onFold(id); },
+  });
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   // Noms des personnes au bout des barres, le responsable en premier.
   const names = useMemo(() => {
@@ -434,7 +446,7 @@ export function Gantt({ projectId, canEdit }: { projectId: string; canEdit: bool
       <Summary s={s} onSelect={setSelected} />
       {s.items.length === 0 ? <p className="empty">{t("La carte est vide : ajoutez des tâches pour voir la chronologie.")}</p>
         : <Chart s={s} deps={deps.data ?? NO_DEPS} selected={selected} onSelect={setSelected} zoom={zoom} focus={focus}
-          scale={scale} names={names} folded={folded} onFold={onFold} nodes={nodes} />}
+          scale={scale} names={names} folded={folded} onFold={onFold} nodes={nodes} move={move} />}
       <Rollback s={s} onSelect={setSelected} />
       {message && <p className="err" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
     </div>

@@ -47,6 +47,11 @@ const PATHS = {
   load: "M3 21h18M6 17v-5M11 17V7M16 17v-8M20 17v-3",
   folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
   links: "M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8",
+  grip: "M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01",
+  arrowup: "M12 19V5M5 12l7-7 7 7",
+  arrowdown: "M12 5v14M19 12l-7 7-7-7",
+  indent: "M3 6h18M9 12h12M3 18h18M3 9l3 3-3 3",
+  outdent: "M3 6h18M9 12h12M3 18h18M6 9l-3 3 3 3",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
 } as const;
 

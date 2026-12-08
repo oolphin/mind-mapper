@@ -455,13 +455,23 @@ async def move_node(
         await _node(db, project_id, body.parent_id)
         if body.parent_id in moved:
             raise HTTPException(422, "Impossible de rattacher une tâche à elle-même ou à l'une de ses sous-tâches")
-    old_parent = node.parent_id
-    if old_parent != body.parent_id:
+    old_parent, old_position = node.parent_id, node.position
+    reparent = old_parent != body.parent_id
+    if reparent:
         node.parent_id = body.parent_id
         node.position = sum(1 for p in parents.values() if p == body.parent_id)
-    # Le sous-arbre déplacé suit son nouveau parent sur la carte.
-    for n in (await db.execute(select(PlanNode).where(PlanNode.id.in_(moved)))).scalars().all():
-        n.x = n.y = None
+    if body.index is not None:
+        # Reclassement : on renumérote les sœurs dans l'ordre affiché, la tâche à son rang.
+        q = select(PlanNode).where(PlanNode.project_id == project_id, PlanNode.id != node.id)
+        q = q.where(PlanNode.parent_id.is_(None) if body.parent_id is None else PlanNode.parent_id == body.parent_id)
+        sisters = sorted((await db.execute(q)).scalars().all(), key=lambda n: (n.position, n.title))
+        sisters.insert(min(body.index, len(sisters)), node)
+        for i, n in enumerate(sisters):
+            n.position = i
+    if reparent or body.index is None:
+        # Le sous-arbre déplacé suit son nouveau parent sur la carte.
+        for n in (await db.execute(select(PlanNode).where(PlanNode.id.in_(moved)))).scalars().all():
+            n.x = n.y = None
     node.version += 1
     await audit.record(
         db,
@@ -470,8 +480,8 @@ async def move_node(
         action="move",
         object_type="plan_node",
         object_id=node.id,
-        before={"parent_id": str(old_parent) if old_parent else None},
-        after={"parent_id": str(body.parent_id) if body.parent_id else None},
+        before={"parent_id": str(old_parent) if old_parent else None, "position": old_position},
+        after={"parent_id": str(body.parent_id) if body.parent_id else None, "position": node.position},
     )
     await db.commit()
     await db.refresh(node)

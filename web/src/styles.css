@@ -1397,3 +1397,22 @@ th[aria-sort=ascending] .th-sort,th[aria-sort=descending] .th-sort{color:var(--a
 .gwho{font-size:11.5px;fill:var(--muted);pointer-events:none}
 .gscale{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .gscale select{height:30px;min-height:30px;padding:0 8px;font-size:13px}
+
+/* Vue Arbre : reclasser par glisser-déposer ou par les flèches de la ligne */
+.movable{cursor:grab}
+tr.dragging td,tr.dragging th,.glrow.dragging{opacity:.4}
+tr.drop-avant td,tr.drop-avant th,.glrow.drop-avant{box-shadow:inset 0 2px 0 var(--accent)}
+tr.drop-apres td,tr.drop-apres th,.glrow.drop-apres{box-shadow:inset 0 -2px 0 var(--accent)}
+tr.drop-dans td,tr.drop-dans th,.glrow.drop-dans{background:var(--accent-soft)!important;box-shadow:inset 0 0 0 2px var(--accent)}
+.grip{flex:none;display:inline-grid;place-items:center;width:14px;color:var(--line-strong);opacity:0;transition:opacity var(--fast)}
+tr:hover .grip,.glrow:hover .grip{opacity:1}
+.rowmoves{display:inline-flex;gap:1px;opacity:0;transition:opacity var(--fast)}
+.tv-title .rowmoves{margin-left:auto;padding-left:8px}
+tr:hover .rowmoves,tr.sel .rowmoves,.glrow:hover .rowmoves,.glrow.sel .rowmoves,.rowmoves:focus-within{opacity:1}
+.rowmoves .mv{width:22px;height:22px;display:inline-grid;place-items:center;border:0;border-radius:5px;background:none;color:var(--muted);cursor:pointer;padding:0}
+.rowmoves .mv:hover:not(:disabled){background:var(--sunken);color:var(--ink)}
+.rowmoves .mv:disabled{opacity:.3;cursor:default}
+.glrow .rowmoves{display:none}
+.glrow:hover .rowmoves,.glrow.sel .rowmoves,.glrow .rowmoves:focus-within{display:inline-flex}
+.glrow .grip{width:12px}
+.tasklist.ld .tv-title .rowmoves{margin-left:auto;padding-left:8px}

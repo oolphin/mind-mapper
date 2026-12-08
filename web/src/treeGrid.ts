@@ -214,3 +214,64 @@ export function elapsedMinutes<N extends TreeNode>(
   }
   return out;
 }
+
+// --- Reclasser ------------------------------------------------------------------------------
+
+/** Où une tâche va : son parent et son rang parmi ses sœurs (sans la compter elle-même). */
+export interface Spot { parent: string | null; index: number }
+
+type Placed = Pick<ViewNode, "id" | "parent_id" | "position" | "title">;
+
+/** Les sœurs d'un parent, dans l'ordre affiché, sans la tâche donnée. */
+export function sistersOf(all: Placed[], parent: string | null, without?: string): Placed[] {
+  return all
+    .filter((n) => (n.parent_id ?? null) === parent && n.id !== without)
+    .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
+}
+
+const isInside = (all: Placed[], id: string, ancestor: string): boolean => {
+  const byId = new Map(all.map((n) => [n.id, n]));
+  for (let cur = byId.get(id); cur && cur.parent_id; cur = byId.get(cur.parent_id)) if (cur.parent_id === ancestor) return true;
+  return false;
+};
+
+/** Monter, descendre, indenter (sous la sœur du dessus) ou désindenter (après son parent). */
+export function stepMove(all: Placed[], id: string, dir: "haut" | "bas" | "droite" | "gauche"): Spot | null {
+  const n = all.find((x) => x.id === id);
+  if (!n) return null;
+  const parent = n.parent_id ?? null;
+  const all2 = sistersOf(all, parent);
+  const rank = all2.findIndex((x) => x.id === id);
+  if (dir === "haut") return rank > 0 ? { parent, index: rank - 1 } : null;
+  if (dir === "bas") return rank < all2.length - 1 ? { parent, index: rank + 1 } : null;
+  if (dir === "droite") {
+    if (rank <= 0) return null;
+    const above = all2[rank - 1];
+    return { parent: above.id, index: sistersOf(all, above.id).length };
+  }
+  if (!parent) return null;
+  const p = all.find((x) => x.id === parent);
+  if (!p) return null;
+  const up = p.parent_id ?? null;
+  return { parent: up, index: sistersOf(all, up, id).findIndex((x) => x.id === p.id) + 1 };
+}
+
+/** Zone de dépôt sur une ligne : au-dessus, dedans (dernière sous-tâche) ou en dessous. */
+export type DropZone = "avant" | "dans" | "apres";
+export function dropSpot(all: Placed[], dragged: string, target: string, zone: DropZone): Spot | null {
+  if (dragged === target || isInside(all, target, dragged)) return null;
+  const t = all.find((x) => x.id === target);
+  if (!t) return null;
+  if (zone === "dans") return { parent: t.id, index: sistersOf(all, t.id, dragged).length };
+  const parent = t.parent_id ?? null;
+  const rank = sistersOf(all, parent, dragged).findIndex((x) => x.id === target);
+  return { parent, index: zone === "avant" ? rank : rank + 1 };
+}
+
+/** Rang actuel d'une tâche parmi ses sœurs (pour l'annulation). */
+export function spotOf(all: Placed[], id: string): Spot | null {
+  const n = all.find((x) => x.id === id);
+  if (!n) return null;
+  const parent = n.parent_id ?? null;
+  return { parent, index: sistersOf(all, parent).findIndex((x) => x.id === id) };
+}

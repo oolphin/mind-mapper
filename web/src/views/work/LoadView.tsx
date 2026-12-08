@@ -18,6 +18,7 @@ import { fmtDateTime, fmtNumber, t } from "../../i18n";
 import { hideCollapsed, NOBODY_KEY, treeOrder } from "../../workViews";
 import { computeLoad, type LoadItem, loadLevel, type LoadPreset, presetRange, shiftRange } from "../../workload";
 import { useStored } from "./shared";
+import { Grip, MoveButtons, type MoveFn, useTreeMove } from "./treeMove";
 
 interface Settings { unit: "h" | "j"; hoursPerDay: number; weekends: boolean | "auto"; warn: number; onlyPeriod: boolean }
 const DEFAULTS: Settings = { unit: "h", hoursPerDay: 7, weekends: "auto", warn: 80, onlyPeriod: true };
@@ -34,8 +35,10 @@ const isPreset = (v: unknown): v is LoadPreset => PRESETS.some((p) => p.id === v
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const NO_NODES: PlanNode[] = [];
 
-export function LoadView({ projectId, data, nameOf, selected, onSelect }: {
+export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }: {
   projectId: string; data: PlanNode[]; nameOf: (id: string) => string; selected: string | null; onSelect: (id: string) => void;
+  /** Reclasser les lignes ; absent sans le droit de modifier la structure. */
+  onMove?: MoveFn;
 }) {
   const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId) });
   const [opts, setOpts] = useStored<Settings>("mm.charge.reglages", DEFAULTS, isSettings);
@@ -43,6 +46,10 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect }: {
   const [folded, setFolded] = useStored<string[]>(`mm.charge.replies.${projectId}`, [], isIds);
   const [custom, setCustom] = useState<{ from: Date; to: Date } | null>(null);
   const s = sched.data;
+  const reorder = useTreeMove({
+    data, canMove: !!onMove, selected, onMove: (id, to, label) => onMove?.(id, to, label),
+    onOpen: (id) => { if (folded.includes(id)) setFolded(folded.filter((x) => x !== id)); },
+  });
 
   const range = useMemo(() => {
     if (!s) return null;
@@ -145,9 +152,11 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect }: {
                 const n = r.node, isParent = parents.has(n.id), closed = folded.includes(n.id);
                 const row = load.cells.get(n.id);
                 return (
-                  <tr key={n.id} className={`${isParent ? "parent" : ""}${selected === n.id ? " sel" : ""} s-${n.status}`} onClick={() => onSelect(n.id)}>
+                  <tr key={n.id} {...reorder.rowProps(n.id)} onClick={() => onSelect(n.id)}
+                    className={`${isParent ? "parent" : ""}${selected === n.id ? " sel" : ""} s-${n.status} ${reorder.rowProps(n.id).className}`}>
                     <th scope="row" className="c-title">
                       <span className="tv-title" style={{ ["--lvl" as string]: r.depth }}>
+                        {reorder.canMove && <Grip />}
                         {isParent ? (
                           <button type="button" className="fold" aria-expanded={!closed} onClick={(e) => { e.stopPropagation(); toggle(n.id); }}
                             aria-label={closed ? t("Déplier « {title} »", { title: n.title }) : t("Replier « {title} »", { title: n.title })}>
@@ -155,6 +164,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect }: {
                           </button>
                         ) : <span className="fold" aria-hidden="true" />}
                         <span className="tv-name">{n.title}</span>
+                        <MoveButtons node={n} data={data} move={reorder} />
                       </span>
                     </th>
                     {cols.map((p) => {

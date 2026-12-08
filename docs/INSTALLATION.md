@@ -76,6 +76,14 @@ Le résumé final s'écrit de la même façon sans terminal : un outil de déplo
 
 **Mettre à jour ou changer de réglages.** Relancez le fichier d'une version plus récente. Le script reconnaît l'installation en place et ne pose aucune question : nom DNS, ports, proxy, comptes et données sont repris tels quels. Pour changer un réglage, passez l'option correspondante (`--port`, ou un nouveau nom en premier argument) ; le port HTTPS se change aussi depuis l'onglet Serveur. Avant toute modification, le script sauvegarde la base (`/var/backups/mind-mapper/avant-mise-a-jour-<date>.dump`, les cinq dernières sont gardées) et met de côté la version en place. Il applique ensuite les migrations, en gardant les comptes, les interventions, la configuration et le certificat, puis vérifie que l'API redémarre. Si une étape échoue, il remet la version précédente et restaure la base depuis la sauvegarde. La CI teste ce parcours à chaque modification : une ancienne version est installée et remplie de données, puis une mise à jour qui échoue est annulée, et une mise à jour réelle conserve tout.
 
+**Accès perdu.** Si l'administrateur a perdu son mot de passe ou son téléphone TOTP, ou s'est fait bloquer, connectez-vous au serveur et lancez, **en root ou avec sudo** :
+
+```bash
+sudo mind-mapper-secours
+```
+
+Depuis un shell root (`su -`), tapez simplement `mind-mapper-secours`. Lancée par un autre compte sans sudo, la commande refuse et rappelle comment faire. Elle est installée avec l'application et retirée à la désinstallation. Mode d'emploi : [ACCES-SECOURS.md](ACCES-SECOURS.md).
+
 **Désinstaller.** `sudo bash mind-mapper-install.sh --uninstall` commence par une dernière sauvegarde de la base, rangée dans `/root/mind-mapper-derniere-sauvegarde-<date>.dump`. Il retire ensuite les services, la configuration du proxy (le Caddyfile d'origine est rendu), les règles SELinux et firewalld propres à l'application, les fichiers et le compte de service. Par défaut, la base, les sauvegardes et `/etc/mind-mapper/api.env` sont gardés : une réinstallation repart avec les mêmes données. Avec `--purge`, ou en répondant oui à la question, ils sont supprimés aussi, mais la dernière sauvegarde reste dans `/root`. PostgreSQL, Caddy ou nginx restent installés, puisque d'autres services peuvent s'en servir.
 
 Distributions prises en charge :

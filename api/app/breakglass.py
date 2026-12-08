@@ -3,7 +3,7 @@
 C'est la procédure « brise-glace » pour le jour où l'administrateur a perdu son mot de passe,
 son téléphone TOTP, ou s'est fait bloquer par la protection anti force brute, et qu'il n'y a
 plus personne pour le débloquer depuis l'interface. Elle n'existe qu'en ligne de commande, sur
-le serveur, en root (commande mind-mapper-secours installée dans /usr/local/sbin) : aucune
+le serveur, en root (commande mind-mapper-secours installée dans /usr/sbin) : aucune
 route web ne permet d'y arriver.
 
 Ne concerne que les comptes locaux. Un compte du domaine (RADIUS) se gère dans l'annuaire.
@@ -285,7 +285,7 @@ class Wizard:
             "  À changer à la connexion   " + ("oui" if c.generate or c.force_change else "non"),
         ]
         if u.mfa_secret:
-            lines.append("  Double authentification   " + ("retirée, à reconfigurer" if c.reset_mfa else "gardée"))
+            lines.append("  Double authentification    " + ("retirée, à reconfigurer" if c.reset_mfa else "gardée"))
         else:
             lines.append("  Double authentification   à configurer à la prochaine connexion")
         lines.append("  Blocage anti force brute   levé pour ce compte")

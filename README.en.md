@@ -52,7 +52,8 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 | ⚡ **Boxes that tick themselves** | After a re-IP, a ping, a TCP port, a web page or a DNS record checks the checklist item and ticks it once green. Checks run from the server, limited to the addressing plan's networks, and every run goes to the audit log. |
 | ⌨️ **Ctrl+K to move fast** | A command palette finds a task, a tab or an intervention in a few keystrokes. And when a phase reaches 100%, the map celebrates, quietly. |
 | 🕒 **Timeline and rollback** | A Gantt chart built from the dependencies on the map: durations, intervention window, critical path in red, tasks running past their due date. Every task has its rollback step, and the point of no return shows on the map as well as in the Gantt. The rollback plan reads in the order you run it, with the latest time to decide. |
-| 🗂️ **Map, tree, list, board, calendar or workload** | The same plan reads as a mind map, a tree with columns (no., priority, %, planned, elapsed, due) and combinable filters, a list grouped by phase, a board by status (drag a card to move it forward, with a per-column task limit and swimlanes by person or by phase) a calendar where you drag a task onto another day, or a workload view: a tasks × people matrix that spots double bookings, with each person's load as a histogram. Nothing is copied from one view to another, and Ctrl+Z works everywhere. The “My tasks” tab gathers everything assigned to you across all your interventions, sorted by date. |
+| 🗂️ **Map, tree, list, board, calendar or workload** | The same plan reads as a mind map, a tree with columns (no., priority, %, planned, elapsed, due) and combinable filters, a list grouped by phase, a board by status (drag a card to move it forward, with a per-column task limit and swimlanes by person or by phase) a calendar where you drag a task onto another day, or a workload view: a tasks × people matrix that spots double bookings, with each person's load as a histogram. Tasks can be reordered freely in the tree, the list, the workload view and the timeline, by drag and drop or with the arrows (up, down, change level), and the map follows. Nothing is copied from one view to another, and Ctrl+Z works everywhere. The “My tasks” tab gathers everything assigned to you across all your interventions, sorted by date. |
+| 🏠 **A home page that tells you where to start** | On sign-in: your upcoming, overdue and finished tasks, your recent interventions, the team's workload, the next windows and a notepad. Everyone shows, arranges and widens their own widgets. |
 | 🧭 **The diagram you need** | Detailed, phase, people, milestone and planned vs actual Gantt charts, roadmap, burndown, burnup, S-curve and earned value, cumulative flow, workload histogram, Pareto, Eisenhower, risk matrix, stakeholder power / interest grid, SWOT, MoSCoW, ITIL change workflow, V-model, work breakdown chart (WBS), tree, radial tree, treemap, sunburst, flowchart, swimlanes, sequence, state diagram, PERT network, dependency graph, timeline, Ishikawa, RACI matrix, workload heatmap, phases × statuses matrix, donut, a network diagram of the addressing plan and an application dependency map. The registers (risks, stakeholders, SWOT, changes, applications) are filled in below the drawing. All drawn from the map, filterable, clickable, exportable as SVG or PNG. |
 | 👥 **Several people per task** | Drag people's badges onto tiles, a star marks the task lead. The cabling contractor can be on the map without having an account. |
 | 🌙 **D-Day mode** | A screen for the night of the intervention: the time, time elapsed, end of window and point of no return in large print, progress, what each person is working on and what comes next. A "Blocked" button asks for the reason and tells the project lead straight away. |
@@ -92,7 +93,7 @@ All screenshots come from the demo data set that ships with the code. Companies,
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/statut-et-tuile-agrandie.png"><img src="docs/captures/clair/statut-et-tuile-agrandie.png" alt="Status menu open on a tile, and two expanded tiles" width="640"></picture>
 
-**Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Below, the rollback plan to run if you call it off.
+**Cut-over night as a timeline.** The critical path is outlined in red, the red line marks the point of no return, the dotted orange line the latest time to decide on a rollback. Phases fold into their summary bar, each name carries its percentage and people show at the end of their bars. Below, the rollback plan to run if you call it off.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/chronologie.png"><img src="docs/captures/clair/chronologie.png" alt="Timeline of the cut-over night with critical path, point of no return and rollback plan" width="100%"></picture>
 
@@ -103,6 +104,33 @@ All screenshots come from the demo data set that ships with the code. Companies,
 **The same plan as a board.** One column per status, one swimlane per person: drag a card from one column to the next to move it forward, and the map follows. The list by phase, editable in place like a spreadsheet (tick, people, due date, priority, subtasks), the calendar, the “My tasks” tab and the widget home page read the same data.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-tableau.png"><img src="docs/captures/clair/vue-tableau.png" alt="Task board by status, with one swimlane per person" width="100%"></picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <b>The tree, in your own order</b><br>
+      Every task in a tree, with number, priority, planned and elapsed time. Drag a row to reorder it, or move it up, down and across levels with the arrows.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/reclasser.png"><img src="docs/captures/clair/reclasser.png" alt="Tree view, a task dragged above another"></picture>
+    </td>
+    <td width="50%">
+      <b>Who is busy, and when</b><br>
+      The workload view crosses tasks and people over the cut-over night: double bookings show in red, the histogram shows who is overloaded.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/vue-charge.png"><img src="docs/captures/clair/vue-charge.png" alt="Workload view: tasks by people matrix and load histogram"></picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <b>A home page to start the day</b><br>
+      Your upcoming, overdue and finished tasks, recent interventions and the team, as widgets everyone arranges their own way.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/accueil.png"><img src="docs/captures/clair/accueil.png" alt="Home page with its widgets"></picture>
+    </td>
+    <td width="50%">
+      <b>Locked-out admin? Root only</b><br>
+      Lost password or TOTP: <code>sudo mind-mapper-secours</code> on the server restores access, with a way back at every question and an entry in the audit log.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/captures/sombre/acces-secours-terminal.png"><img src="docs/captures/clair/acces-secours-terminal.png" alt="Break-glass assistant in a root terminal"></picture>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
@@ -212,6 +240,8 @@ A summary shows up, you confirm, and the script handles the rest: system package
 On first sign-in, the administrator picks a password, then scans a QR code to turn on two-factor authentication. Two screens, and they land in the app, ready to create a first intervention or import an Excel schedule.
 
 The file is attached to every version on the Releases page. Running the same file again updates the app without asking anything, with a database backup first and an automatic rollback if anything fails. For automated deployments, everything can also be passed as options (`--yes`) or environment variables.
+
+Administrator lost their password or TOTP phone? On the server, **as root or with sudo**: `sudo mind-mapper-secours`. A step-by-step assistant restores access, and none of this can be done from the web ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md), in French).
 
 | Distribution | Default proxy |
 |---|---|

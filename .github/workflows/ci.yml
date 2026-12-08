@@ -246,7 +246,12 @@ jobs:
           docker exec mm curl -fsSk --resolve "mm2.test:$PORT:127.0.0.1" "https://mm2.test:$PORT/" | grep -q 'id="root"'
       - name: Accès de secours en ligne de commande
         run: |
-          docker exec mm stat -c '%a %U:%G' /usr/local/sbin/mind-mapper-secours | grep -q '^700 root:root$'
+          docker exec mm stat -c '%a %U:%G' /usr/sbin/mind-mapper-secours | grep -q '^755 root:root$'
+          # Trouvée avec le PATH le plus court, celui du secure_path de sudo sur RHEL
+          docker exec mm env PATH=/sbin:/bin:/usr/sbin:/usr/bin sh -c 'command -v mind-mapper-secours'
+          # Un compte ordinaire est refusé avec un message qui dit quoi faire
+          ! docker exec -u nobody mm mind-mapper-secours 2> refus.log
+          grep -q "sudo mind-mapper-secours" refus.log
           docker cp src/.github/scripts/check_secours.py mm:/root/check_secours.py
           docker exec mm /opt/mind-mapper/venv/bin/python /root/check_secours.py
           # Sans question : nouveau mot de passe provisoire et TOTP retiré
@@ -277,7 +282,7 @@ jobs:
           docker exec mm test ! -e /var/lib/mind-mapper
           docker exec mm test ! -e /var/backups/mind-mapper
           docker exec mm test ! -e /etc/ssl/mind-mapper
-          docker exec mm test ! -e /usr/local/sbin/mind-mapper-secours
+          docker exec mm test ! -e /usr/sbin/mind-mapper-secours
           ! docker exec mm ls /etc/systemd/system/ | grep mind-mapper
           pgq() { docker exec mm sh -c "cd / && p=\$(ls -a /run/postgresql/ | sed -n 's/^.s.PGSQL.\([0-9]*\)\$/\1/p' | head -1) && runuser -u postgres -- psql -h /run/postgresql -p \$p -tAc \"$1\""; }
           test "$(pgq "SELECT count(*) FROM pg_roles WHERE rolname='mindmapper'")" = 0

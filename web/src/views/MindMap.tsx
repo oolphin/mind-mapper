@@ -10,6 +10,7 @@ import { onFocusNode } from "../components/CommandPalette";
 import { initials } from "../components/ModeSwitch";
 import { Icon } from "../components/Icon";
 import { ProgressRing } from "../components/ProgressRing";
+import { Popover } from "../components/Popover";
 import { StatusMenu } from "../components/StatusMenu";
 import { UndoToast } from "../components/UndoToast";
 import { type History, type Step, typing, useHistory } from "../history";
@@ -397,15 +398,10 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const [focus, setFocus] = useState<Focus>(null);
   const [todoOpen, setTodoOpen] = useState(false);
   // Petite fenêtre ouverte depuis la barre d'outils : personnes à glisser ou aide.
+  // Elle passe par Popover, qui la garde entière à l'écran même quand le bouton touche un bord.
   const [pop, setPop] = useState<"people" | "help" | null>(null);
-  useEffect(() => {
-    if (!pop) return;
-    const out = (e: MouseEvent) => { if (!(e.target as Element).closest?.(".popwrap")) setPop(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setPop(null); };
-    document.addEventListener("mousedown", out);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", esc); };
-  }, [pop]);
+  const peopleBtn = useRef<HTMLButtonElement>(null), helpBtn = useRef<HTMLButtonElement>(null);
+  const closePop = useCallback(() => setPop(null), []);
   // Phases qui viennent d'atteindre 100 % : petite fête sur la tuile et message lu par les lecteurs d'écran.
   const [party, setParty] = useState<Set<string>>(new Set());
   const [cheer, setCheer] = useState("");
@@ -894,13 +890,13 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
             <Icon name="tree" /><span className="lbl key">{t("Réorganiser")}</span>
           </button>
           <span className="popwrap">
-            <button className={`btn ghost small tb${pop === "people" ? " on" : ""}`} aria-expanded={pop === "people"} aria-haspopup="dialog"
+            <button ref={peopleBtn} className={`btn ghost small tb${pop === "people" ? " on" : ""}`} aria-expanded={pop === "people"} aria-haspopup="dialog"
               aria-label={t("Affecter des personnes")} title={t("Intervenants à glisser sur une tâche pour les affecter")}
               onClick={() => setPop((v) => (v === "people" ? null : "people"))}>
               <Icon name="assign" /><span className="lbl">{t("Affecter")}</span>
             </button>
-            {pop === "people" && (
-              <div className="pop card" role="dialog" aria-label={t("Intervenants à glisser sur une tâche")}>
+            {pop === "people" && peopleBtn.current && (
+              <Popover anchor={peopleBtn.current} onClose={closePop} label={t("Intervenants à glisser sur une tâche")} className="pop">
                 <p className="note small">{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</p>
                 <div className="pills">
                   {people.map((p) => (
@@ -910,7 +906,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
                     </span>
                   ))}
                 </div>
-              </div>
+              </Popover>
             )}
           </span>
         </>
@@ -935,12 +931,12 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         </button>
       )}
       <span className="popwrap">
-        <button className={`btn ghost small tb${pop === "help" ? " on" : ""}`} aria-expanded={pop === "help"} aria-haspopup="dialog"
+        <button ref={helpBtn} className={`btn ghost small tb${pop === "help" ? " on" : ""}`} aria-expanded={pop === "help"} aria-haspopup="dialog"
           aria-label={t("Aide de la carte")} title={t("Aide de la carte")} onClick={() => setPop((v) => (v === "help" ? null : "help"))}>
           <Icon name="help" />
         </button>
-        {pop === "help" && (
-          <div className="pop card help" role="dialog" aria-label={t("Aide de la carte")}>
+        {pop === "help" && helpBtn.current && (
+          <Popover anchor={helpBtn.current} onClose={closePop} label={t("Aide de la carte")} align="end" className="pop help">
             <ul>
               {canEdit && <li>{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer.")}</li>}
               {canEdit && <li>{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</li>}
@@ -948,7 +944,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
               {canEdit && <li>{t("Alt pendant un glisser : inverse le mode de déplacement.")}</li>}
               <li>{tip(t("Annuler"), "Ctrl+Z")} · {tip(t("Rétablir"), "Ctrl+Y")} · {tip(t("Palette de commandes"), "Ctrl+K")}</li>
             </ul>
-          </div>
+          </Popover>
         )}
       </span>
     </div>

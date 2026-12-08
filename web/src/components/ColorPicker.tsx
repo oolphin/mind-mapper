@@ -4,13 +4,17 @@
 // l'intervention, un sélecteur libre (avec saisie #rrggbb) et « Sans couleur ». Les teintes ne sont
 // jamais posées en fond plein : la feuille de style les mélange à la surface du thème.
 import { type CSSProperties, useEffect, useState } from "react";
-import { normalizeColor, PALETTE, paletteName } from "../colors";
+import { ORG_COLORS } from "../api";
+import { normalizeColor, offeredColors, paletteName, parseColor, TASK_PALETTES } from "../colors";
 import { t } from "../i18n";
 import { Popover, usePop } from "./Popover";
 
-/** Nom lisible d'une couleur : celui de la palette, sinon son code. */
+/** Nom lisible d'une couleur : celui donné par l'organisation, puis celui d'une palette, sinon son code. */
 export function colorLabel(hex: string): string {
-  const name = paletteName(hex);
+  const org = ORG_COLORS.custom.find((c) => c.hex === hex)?.name;
+  if (org) return org;
+  const name = paletteName(hex)
+    ?? Object.values(TASK_PALETTES).flatMap((p) => p.colors).find((c) => c.hex === hex)?.name;
   return name ? t(name) : hex;
 }
 
@@ -34,36 +38,52 @@ export function ColorChoices({ value, used = [], inheritedFrom, onPick }: {
   const [free, setFree] = useState(cur ?? "#2563eb");
   const [text, setText] = useState(cur ?? "");
   useEffect(() => { if (cur) { setFree(cur); setText(cur); } }, [cur]);
-  const typed = normalizeColor(text);
+  const typed = parseColor(text);
+  const offer = offeredColors(ORG_COLORS);
+  const shown = new Set([...offer.base, ...offer.custom].map((c) => c.hex));
+  const usedOthers = used.filter((c) => !shown.has(c) && (ORG_COLORS.allow_free || shown.has(c)));
   const sw = (hex: string, name: string) => (
     <button key={hex} type="button" className={`sw${cur === hex ? " on" : ""}`} style={{ ["--c" as string]: hex }}
       aria-pressed={cur === hex} title={name} aria-label={name} onClick={() => onPick(hex)} />
   );
   return (
     <div className="mmcolor">
-      <div className="swgrid" role="group" aria-label={t("Palette")}>
-        {PALETTE.map((p) => sw(p.hex, t(p.name)))}
-      </div>
-      {used.length > 0 && (
+      {offer.base.length > 0 && (
+        <div className="swgrid" role="group" aria-label={t("Palette")}>
+          {offer.base.map((p) => sw(p.hex, t(p.name)))}
+        </div>
+      )}
+      {offer.custom.length > 0 && (
         <>
-          <p className="mh">{t("Déjà utilisées ici")}</p>
-          <div className="swgrid" role="group" aria-label={t("Déjà utilisées ici")}>
-            {used.map((c) => sw(c, c))}
+          <p className="mh">{t("Couleurs de l'organisation")}</p>
+          <div className="swgrid" role="group" aria-label={t("Couleurs de l'organisation")}>
+            {offer.custom.map((p) => sw(p.hex, p.name))}
           </div>
         </>
       )}
+      {usedOthers.length > 0 && (
+        <>
+          <p className="mh">{t("Déjà utilisées ici")}</p>
+          <div className="swgrid" role="group" aria-label={t("Déjà utilisées ici")}>
+            {usedOthers.map((c) => sw(c, c))}
+          </div>
+        </>
+      )}
+      {ORG_COLORS.allow_free && <>
       <p className="mh">{t("Autre couleur")}</p>
       <div className="swfree">
         <input type="color" value={free} aria-label={t("Choisir une couleur libre")}
           onChange={(e) => { setFree(e.target.value); setText(e.target.value); }} />
-        <input type="text" value={text} placeholder="#1a63c4" maxLength={7} spellCheck={false}
-          aria-label={t("Code de la couleur (#rrggbb)")} aria-invalid={text !== "" && !typed}
-          onChange={(e) => { setText(e.target.value); const n = normalizeColor(e.target.value); if (n) setFree(n); }}
+        <input type="text" value={text} placeholder="#1a63c4" maxLength={40} spellCheck={false}
+          aria-label={t("Code de la couleur (hex, RGB ou HSL)")} aria-invalid={text !== "" && !typed}
+          title={t("Formats acceptés : #1a63c4, rgb(26, 99, 196), 26, 99, 196, hsl(214, 77%, 44%)")}
+          onChange={(e) => { setText(e.target.value); const n = parseColor(e.target.value); if (n) setFree(n); }}
           onKeyDown={(e) => { if (e.key === "Enter" && typed) onPick(typed); }} />
         <button type="button" className="btn sm" disabled={!typed || typed === cur} onClick={() => typed && onPick(typed)}>
           {t("Appliquer")}
         </button>
       </div>
+      </>}
       <button type="button" className="btn ghost sm swnone" disabled={!cur} onClick={() => onPick(null)}>
         <span className="swatch nocolor" aria-hidden="true" />{t("Sans couleur")}
       </button>

@@ -305,6 +305,53 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'personnalisation-couleurs') {
+    // Personnalisation des couleurs : couleurs de l'organisation collées en hex, RGB et HSL, une palette
+    // de thème créée à la main, puis le choix de couleur d'une tâche qui les propose. Tout est remis
+    // d'origine à la fin.
+    const a = await session(b, 'admin@demo.fr');
+    await a.p.click('text=Personnalisation'); await a.p.waitForTimeout(1000);
+    const sec = a.p.locator('.card:has(h2:text-is("Couleurs des tâches"))').first();
+    await sec.locator('summary:has-text("plusieurs couleurs")').click();
+    await sec.locator('textarea').fill('#ffd800 Jaune charte\nBleu nuit rgb(20, 30, 70)\nhsl(160, 60%, 35%) Vert client\n#e4572e Corail astreinte');
+    await sec.locator('button:has-text("Ajouter à la liste")').click(); await a.p.waitForTimeout(300);
+    await sec.locator('.palset:has-text("Adaptée au daltonisme")').click();
+    await sec.locator('select[aria-label="Format d\'affichage des couleurs"]').first().selectOption('rgb');
+    await sec.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(400);
+    await sec.screenshot({ path: OUT + 'personnalisation-couleurs.png' });
+    await sec.locator('select[aria-label="Format d\'affichage des couleurs"]').first().selectOption('hex');
+    await sec.locator('button:text-is("Enregistrer")').click(); await a.p.waitForTimeout(800);
+    // Palette de thème perso : partie de Glacier, fond et cartes retouchés.
+    const th = a.p.locator('.card:has(h2:text-is("Thème et apparence"))').first();
+    await th.locator('button:has-text("Nouvelle palette")').click(); await a.p.waitForTimeout(300);
+    await th.locator('.paledit input').first().fill('Charte LAB-INF0');
+    const field = async (label, v) => {
+      const i = th.locator(`.paledit input[aria-label="${label} : code (hex, RGB ou HSL)"]`);
+      await i.fill(v); await i.press('Enter');
+    };
+    await field('Fond de page', 'hsl(48, 60%, 94%)');
+    await field('Bordures', 'rgb(226, 214, 160)');
+    await th.locator('.field:has(.presets)').scrollIntoViewIfNeeded(); await a.p.waitForTimeout(500);
+    await th.locator('.field:has(.presets)').screenshot({ path: OUT + 'personnalisation-palette.png' });
+    await th.locator('button:has-text("Annuler les modifications")').click();
+    await a.ctx.close();
+
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    await openTile(p, 'Préparation'); await p.waitForTimeout(400);
+    await p.click('.colorrow .colorbtn'); await p.waitForTimeout(300);
+    const pop = await p.locator('.popover').boundingBox();
+    await p.screenshot({ path: OUT + 'couleurs-organisation.png', clip: { x: pop.x - 16, y: pop.y - 16, width: pop.width + 32, height: pop.height + 32 } });
+    await p.keyboard.press('Escape');
+    await ctx.close();
+
+    const r = await session(b, 'admin@demo.fr');
+    await r.p.click('text=Personnalisation'); await r.p.waitForTimeout(800);
+    r.p.on('dialog', (d) => d.accept());
+    await r.p.locator('.card:has(h2:text-is("Couleurs des tâches")) button:has-text("Revenir à l\'origine")').click();
+    await r.p.waitForTimeout(800);
+    await r.ctx.close();
+  }
+
   if (!only || only === 'exports') {
     // Menu d'export dans l'arbre filtré sur les tâches ouvertes, puis dans la chronologie.
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', { acceptDownloads: true });

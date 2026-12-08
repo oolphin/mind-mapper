@@ -26,12 +26,16 @@ export interface Theme {
   font: "inter" | "manrope" | "atkinson" | "systeme";
   heading_font: "space-grotesk" | "inter" | "manrope" | "atkinson" | "systeme";
   motion: boolean;
+  /** Palettes créées par l'administrateur, choisies comme les palettes prêtes à l'emploi (clé perso-…). */
+  palettes?: CustomPalette[];
 }
+export interface CustomPalette { key: string; label: string; light: Palette; dark: Palette }
 export type StatusColors = Record<string, { color: string }>;
 
 export const DEFAULT_THEME: Theme = {
   default_mode: "system", allow_user_mode: true, preset: "glacier", accent: "#ff2e7e",
   light: null, dark: null, radius: 12, density: "confortable", font: "inter", heading_font: "space-grotesk", motion: true,
+  palettes: [],
 };
 
 /** Palettes prêtes à l'emploi. « glacier » reprend la charte d'origine de l'application. */
@@ -115,7 +119,9 @@ const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-
 
 export function paletteOf(t: Theme, mode: Mode): Palette {
   const own = mode === "light" ? t.light : t.dark;
-  return own ?? (PRESETS[t.preset] ?? PRESETS.glacier)[mode];
+  if (own) return own;
+  const custom = t.palettes?.find((c) => c.key === t.preset);
+  return (custom ?? PRESETS[t.preset] ?? PRESETS.glacier)[mode];
 }
 
 /** Toutes les variables CSS d'un thème pour un mode donné. */

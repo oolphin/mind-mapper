@@ -1607,11 +1607,11 @@ tr.clrow:hover>td{background:color-mix(in srgb,var(--raised) 55%,transparent)}
 .colorrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .colorrow>span:first-child{font-size:13px;font-weight:600;min-width:64px}
 .mmcolor{display:grid;gap:6px;padding:4px;width:252px}
-.swgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--surface);background:var(--c);cursor:pointer;box-shadow:0 0 0 1px var(--line-strong);padding:0}
-.sw:hover{transform:scale(1.08)}
-.sw:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
-.sw.on{box-shadow:0 0 0 2px var(--ink)}
+.mmcolor .swgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.mmcolor .sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--surface);background:var(--c);cursor:pointer;box-shadow:0 0 0 1px var(--line-strong);padding:0}
+.mmcolor .sw:hover{transform:scale(1.08)}
+.mmcolor .sw:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+.mmcolor .sw.on{box-shadow:0 0 0 2px var(--ink)}
 .swfree{display:flex;gap:6px;align-items:center}
 .swfree input[type=color]{width:34px;height:30px;padding:0 2px;border-radius:6px;border:1px solid var(--line);background:var(--surface);cursor:pointer;flex:none}
 .swfree input[type=text]{flex:none;width:96px;min-width:0;font-family:var(--font-mono);font-size:12.5px;padding:4px 6px;height:30px;min-height:30px}
@@ -1619,7 +1619,7 @@ tr.clrow:hover>td{background:color-mix(in srgb,var(--raised) 55%,transparent)}
 .swfree input[aria-invalid=true]{border-color:var(--danger)}
 .mmcolor .swnone{display:flex;width:100%;align-items:center;gap:6px;justify-content:center;min-height:32px;border-color:var(--line-strong)}
 .swnone:disabled{opacity:.5}
-:root[data-motion=off] .sw:hover{transform:none}
+:root[data-motion=off] .mmcolor .sw:hover{transform:none}
 
 /* Carte : tuile teintée, bordure à la couleur ; teinte héritée plus légère, bordure inchangée. */
 .node.tinted{background:color-mix(in srgb,var(--c) 14%,var(--surface));border-color:color-mix(in srgb,var(--c) 55%,var(--line))}
@@ -1653,3 +1653,32 @@ tr:hover .colorbtn .swatch.nocolor,tr .colorbtn:focus-visible .swatch.nocolor,tr
 .wtask .rowtitle .swatch,.ptag .swatch,.wlist .rowtitle .swatch{margin-right:5px;vertical-align:baseline}
 .bctitle .swatch,.accrow .swatch,.flatlist .swatch{margin-right:5px;vertical-align:baseline}
 .ganttlabels button .swatch{flex:none}
+
+/* Champ de couleur (hex, RGB, HSL) et palettes perso de l'éditeur de thème */
+.colorfield{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.colorfield input[type=color]{width:38px;height:34px;padding:2px;flex:none}
+.colorfield input[type=text]{width:13.5em;font-family:var(--font-mono,ui-monospace,monospace);font-size:13px}
+.colorfield.compact input[type=text]{width:13.5em}
+.colorfield input[aria-invalid=true]{border-color:var(--danger)}
+.colorfield select{width:auto;font-size:13px;padding-inline:6px}
+.swfield{display:grid;gap:4px;font-size:13px;color:var(--ink);justify-items:start}
+.paledit .swatches{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.preset .pname{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.preset .pname .tag{font-size:11px;font-weight:500}
+.preset.addpal{border-style:dashed;color:var(--muted)}
+.preset.addpal .sw{display:grid;place-items:center;font-size:22px;border-style:dashed;background:var(--sunken)}
+.paledit{display:grid;gap:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--radius);background:var(--sunken)}
+.paledit label{display:grid;gap:4px;font-size:13px}
+/* Couleurs de l'organisation (personnalisation) */
+.orgcolors{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none}
+.orgcolors li{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+.orgcolors li input.cname{width:14em}
+.palsets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--s2)}
+.palset{display:grid;gap:6px;padding:8px;border-radius:var(--radius);border:1px solid var(--line);background:var(--surface);cursor:pointer;text-align:left;font-size:13px;font-weight:500;color:var(--ink)}
+.palset[aria-pressed=true]{border-color:var(--accent-ink);box-shadow:0 0 0 2px var(--accent-soft)}
+.palset .dots{display:flex;flex-wrap:wrap;gap:3px;min-height:14px}
+.palset .dots i{width:14px;height:14px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
+.cfmt{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.cfmt select{width:auto;font-size:13px;padding-inline:6px}
+.paledit label.cfmt{display:inline-flex}
+.field .row>.lbl{font-size:13px;font-weight:600;color:var(--ink)}

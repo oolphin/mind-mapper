@@ -147,6 +147,15 @@ class Palette(BaseModel):
     line: str = Field(pattern=HEX)
 
 
+class CustomPalette(BaseModel):
+    """Palette de thème créée par l'administrateur, choisie comme une palette prédéfinie."""
+
+    key: str = Field(pattern=r"^perso-[a-z0-9-]{1,24}$")
+    label: str = Field(min_length=1, max_length=40)
+    light: Palette
+    dark: Palette
+
+
 class Theme(BaseModel):
     """Apparence de l'application. Les palettes prédéfinies sont décrites côté interface (theme.ts)."""
 
@@ -163,6 +172,41 @@ class Theme(BaseModel):
     font: Literal["inter", "manrope", "atkinson", "systeme"] = "inter"
     heading_font: Literal["space-grotesk", "inter", "manrope", "atkinson", "systeme"] = "space-grotesk"
     motion: bool = True
+    # Palettes créées dans la personnalisation, en plus des palettes prédéfinies
+    palettes: list[CustomPalette] = Field(default_factory=list, max_length=24)
+
+    @model_validator(mode="after")
+    def _palettes(self) -> "Theme":
+        keys = [p.key for p in self.palettes]
+        if len(keys) != len(set(keys)):
+            raise ValueError("deux palettes portent le même identifiant")
+        return self
+
+
+class NamedColor(BaseModel):
+    name: str = Field(default="", max_length=40)
+    hex: str = Field(pattern=HEX)
+
+
+class Colors(BaseModel):
+    """Couleurs proposées pour les tâches, phases et interventions, et comme couleur principale du thème."""
+
+    # Jeu de teintes prédéfini proposé d'office (aucune : seulement les couleurs de l'organisation)
+    palette: Literal["standard", "pastel", "sobre", "daltonien", "aucune"] = "standard"
+    # Couleurs de l'organisation (charte, codes métier…), dans l'ordre choisi
+    custom: list[NamedColor] = Field(default_factory=list, max_length=60)
+    # Laisser choisir une couleur libre en plus des couleurs proposées
+    allow_free: bool = True
+
+    @model_validator(mode="after")
+    def _unique(self) -> "Colors":
+        for c in self.custom:
+            c.hex = c.hex.lower()
+            c.name = c.name.strip()
+        hexes = [c.hex for c in self.custom]
+        if len(hexes) != len(set(hexes)):
+            raise ValueError("la même couleur figure deux fois dans les couleurs de l'organisation")
+        return self
 
 
 def _cl(key: str, label: str, items: list[tuple[str, bool]]) -> ChecklistTemplate:
@@ -314,6 +358,7 @@ SECTIONS = {
     "kinds": Kinds,
     "checklists": Checklists,
     "theme": Theme,
+    "colors": Colors,
     "trash": Trash,
     "checks": Checks,
     "map": MapMove,

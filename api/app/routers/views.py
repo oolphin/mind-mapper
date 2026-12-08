@@ -78,6 +78,9 @@ class MyTask(BaseModel):
     checklist_columns: list[str] | None = None
     # Où en est la recette de la tâche (pastille), vide s'il n'y en a pas
     acceptance: dict | None = None
+    # Couleur de la tâche, ou à défaut celle de son parent le plus proche qui en a une
+    color: str | None = None
+    project_color: str | None = None
 
 
 class BoardSettings(BaseModel):
@@ -116,16 +119,18 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
     finished = dict((await db.execute(q_live)).all())
     # Titres des ancêtres, pour situer chaque tâche sans ouvrir la carte.
     pids = {p.id for _, p in rows}
-    q_all = select(PlanNode.id, PlanNode.parent_id, PlanNode.title).where(PlanNode.project_id.in_(pids))
+    q_all = select(PlanNode.id, PlanNode.parent_id, PlanNode.title, PlanNode.color).where(PlanNode.project_id.in_(pids))
     every = (await db.execute(q_all)).all()
-    up = {i: (parent, title) for i, parent, title in every}
+    up = {i: (parent, title, color) for i, parent, title, color in every}
     out = []
     for n, p in rows:
         path: list[str] = []
+        color = n.color
         cur = n.parent_id
         while cur is not None and cur in up and len(path) < 20:
-            parent, title = up[cur]
+            parent, title, c = up[cur]
             path.insert(0, title)
+            color = color or c
             cur = parent
         out.append(
             MyTask(
@@ -149,6 +154,8 @@ async def my_tasks(user: User = Depends(current_user), db: AsyncSession = Depend
                 checklist=[MyChecklistItem.model_validate(i) for i in n.checklist],
                 checklist_columns=n.checklist_columns or None,
                 acceptance=acceptance_rules.brief(n.acceptance),
+                color=color,
+                project_color=p.color,
             )
         )
     out.sort(key=lambda t: (t.due_at is None, t.due_at or datetime.min, t.project_code, t.title))

@@ -74,6 +74,7 @@ COLUMNS: tuple[str, ...] = (
     "acceptance",
     "no_return",
     "weight",
+    "color",
     "description",
 )
 DEFAULT_COLUMNS: tuple[str, ...] = (
@@ -143,6 +144,11 @@ class Row:
     blocking_open: int = 0
     # Recette de la tâche : {"state", "round", "reserves_open", "reserves_total"} ou None
     acceptance: dict[str, Any] | None = None
+    # Couleur de repérage : celle de la tâche, ou à défaut celle du parent le plus proche qui en a une
+    color: str | None = None
+    # La couleur vient de la tâche elle-même (et non d'un parent)
+    own_color: bool = False
+    phase_color: str | None = None
 
     @property
     def id(self) -> uuid.UUID:
@@ -457,6 +463,16 @@ async def gather(
         span[n.id] = v
         return v
 
+    def color_of(n: PlanNode) -> str | None:
+        cur: PlanNode | None = n
+        for _ in range(64):
+            if cur is None:
+                return None
+            if cur.color:
+                return cur.color
+            cur = by_id.get(cur.parent_id) if cur.parent_id else None
+        return None
+
     rows: list[Row] = []
     for i, (n, depth, code) in enumerate(ordered, start=1):
         ratio, state = prog.get(n.id, (0.0, n.status.value))
@@ -497,6 +513,9 @@ async def gather(
                 items_total=len(n.checklist),
                 blocking_open=sum(1 for c in n.checklist if c.is_blocking and not c.is_done),
                 acceptance=acceptance_rules.brief(n.acceptance),
+                color=color_of(n),
+                own_color=bool(n.color),
+                phase_color=color_of(ph) if ph is not None else None,
             )
         )
 
@@ -625,7 +644,7 @@ def _summaries(ds: Dataset, names: dict[uuid.UUID, str]) -> None:
     members: dict[str, list[Row]] = defaultdict(list)
     for r in leaves:
         key = r.phase or t("t_none_phase")
-        g = phases.setdefault(key, Group(key=key, label=key))
+        g = phases.setdefault(key, Group(key=key, label=key, color=r.phase_color))
         add(g, r)
         members[key].append(r)
     for key, g in phases.items():
@@ -823,6 +842,8 @@ def cell_value(ds: Dataset, r: Row, col: str) -> Any:
             return ds.acceptance_label(r.acceptance)
         case "weight":
             return r.node.weight
+        case "color":
+            return r.color or ""
         case "description":
             return r.node.description or ""
     return None

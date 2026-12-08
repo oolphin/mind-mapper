@@ -9,6 +9,7 @@ import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { api, ApiError, type HomePerson, KIND_LABEL, type Me, type MyTask, type PlanNode, type Project } from "../api";
 import { focusNode } from "../components/CommandPalette";
 import { Icon, type IconName } from "../components/Icon";
+import { Swatch } from "../components/ColorPicker";
 import { initials } from "../components/ModeSwitch";
 import { Popover, usePop } from "../components/Popover";
 import { fmtDate, fmtDateTime, t } from "../i18n";
@@ -218,9 +219,10 @@ function TasksWidget({ me, projects, onOpen }: { me: Me; projects: Project[]; on
             </button>
             <button type="button" className="rowtitle" onClick={() => { onOpen(task.project_id); focusNode(task.id); }}
               title={t("Ouvrir « {title} » sur la carte de {code}", { title: task.title, code: task.project_code })}>
+              <Swatch color={task.color} />
               {task.title}
             </button>
-            <span className="ptag" title={task.project_title}>{task.project_code}</span>
+            <span className="ptag" title={task.project_title}><Swatch color={task.project_color} size={8} />{task.project_code}</span>
             {task.status === "termine"
               ? task.finished_at && <span className="wdate">{fmtDate(task.finished_at, { day: "numeric", month: "short" })}</span>
               : task.due_at && <span className={`wdate${tab === "en_retard" ? " late" : ""}`}>{fmtDateTime(task.due_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>}
@@ -296,7 +298,8 @@ function ProjectsWidget({ projects, onOpen, onNew }: { projects: Project[]; onOp
         </button>
         {shown.map((p) => (
           <button key={p.id} type="button" className="ptile" onClick={() => onOpen(p.id)} title={p.title}>
-            <span className={`pico k-${p.kind} s-${p.status}`} aria-hidden="true"><Icon name="list" size={20} /></span>
+            <span className={`pico k-${p.kind} s-${p.status}${p.color ? " tinted" : ""}`} aria-hidden="true"
+              style={p.color ? { ["--c" as string]: p.color } : undefined}><Icon name="list" size={20} /></span>
             <span className="pname">{p.title}<small>{p.code} · {KIND_LABEL[p.kind] ?? p.kind}</small></span>
           </button>
         ))}
@@ -354,7 +357,7 @@ function WindowsWidget({ projects, onOpen }: { projects: Project[]; onOpen: (id:
             <span className="wday" aria-hidden="true">
               <b>{fmtDate(p.window_start!, { day: "numeric" })}</b>{fmtDate(p.window_start!, { month: "short" })}
             </span>
-            <button type="button" className="rowtitle" onClick={() => onOpen(p.id)}>{p.title}</button>
+            <button type="button" className="rowtitle" onClick={() => onOpen(p.id)}><Swatch color={p.color} />{p.title}</button>
             <span className="ptag">{p.code}</span>
             <span className={`wdate${days <= 2 ? " soon" : ""}`}>
               {days <= 0 ? t("aujourd'hui") : days === 1 ? t("demain") : t("dans {n} jours", { n: days })}

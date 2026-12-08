@@ -98,6 +98,10 @@ class AssigneeX(_In):
     is_lead: bool = False
 
 
+# Couleur de repérage (#rrggbb) ; absente des fichiers d'avant les couleurs.
+ColorX = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
 class NodeX(_In):
     ref: Ref
     parent: Ref | None = None
@@ -116,6 +120,7 @@ class NodeX(_In):
     is_no_return: bool = False
     # Priorité MoSCoW ; absente des fichiers d'avant les registres.
     moscow: Literal["must", "should", "could", "wont"] | None = None
+    color: ColorX | None = None
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
@@ -223,6 +228,7 @@ class ProjectX(_In):
     rollback_deadline: datetime | None = None
     # Limites de la vue Tableau ; absentes des fichiers d'avant la vue.
     board: BoardSettings | None = None
+    color: ColorX | None = None
 
 
 class ExportFile(_In):
@@ -397,6 +403,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
             "window_end": _iso(project.window_end),
             "rollback_deadline": _iso(project.rollback_deadline),
             "board": project.board or None,
+            **({"color": project.color} if project.color else {}),
         },
         "people": [
             {
@@ -425,6 +432,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "rollback_min": n.rollback_min,
                 "is_no_return": n.is_no_return,
                 "moscow": n.moscow,
+                **({"color": n.color} if n.color else {}),
                 "x": n.x,
                 "y": n.y,
                 "assignees": [
@@ -576,6 +584,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
         window_end=p.window_end,
         rollback_deadline=p.rollback_deadline,
         board={"wip": {k: v for k, v in p.board.wip.items() if v}} if p.board else None,
+        color=p.color.lower() if p.color else None,
     )
     db.add(project)
     await db.flush()
@@ -647,6 +656,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 rollback_min=n.rollback_min,
                 is_no_return=n.is_no_return,
                 moscow=n.moscow,
+                color=n.color.lower() if n.color else None,
                 checklist_columns=n.checklist_columns,
                 x=n.x,
                 y=n.y,

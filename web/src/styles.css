@@ -1002,7 +1002,9 @@ td.wrap{white-space:normal;word-break:break-all}
 .bctitle:hover{color:var(--accent-ink)}
 .bcard.s-termine .bctitle{color:var(--muted)}
 .bcpath{margin:0;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bcmeta{display:flex;align-items:center;gap:8px;min-height:24px}
+.bcmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:24px}
+.bcmeta>*{flex:none}
+.bcmeta>.spacer{flex:1}
 .bcard .bar{height:3px;border-radius:2px;background:var(--sunken);overflow:hidden}
 .bcard .bar b{display:block;height:100%;background:var(--rc,var(--st-en_cours))}
 
@@ -1588,3 +1590,66 @@ tr.clrow:hover>td{background:color-mix(in srgb,var(--raised) 55%,transparent)}
 .accready summary{cursor:pointer;font-weight:600}
 .accready .flatlist{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:3px}
 .accpdf{display:inline-flex;align-items:center;gap:6px}
+
+/* Couleurs de repérage (tâches, phases, interventions). La teinte choisie (--c) n'est jamais posée
+   en fond plein : elle est mélangée à la surface du thème, ce qui garde le texte lisible en clair comme
+   en sombre. Une couleur héritée du parent est plus discrète que la couleur propre de la tâche. */
+.swatch{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 60%,var(--ink) 40%)}
+.swatch.inh{background:color-mix(in srgb,var(--c) 45%,var(--surface));box-shadow:0 0 0 1px var(--c)}
+.swatch.nocolor{background:none;box-shadow:none;border:1.5px dashed var(--line-strong)}
+.colorbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:none;border-radius:999px;padding:3px;cursor:pointer;color:inherit;font:inherit;font-size:13px}
+.colorbtn .swatch{width:14px;height:14px}
+.colorbtn:hover,.colorbtn:focus-visible,.colorbtn[aria-expanded=true]{border-color:var(--line-strong);background:var(--raised)}
+.colorbtn.wl{padding:3px 10px 3px 5px;border-color:var(--line)}
+.colorbtn.ro{cursor:default}
+.topbar .colorbtn:hover,.topbar .colorbtn[aria-expanded=true]{background:var(--chrome-raised);border-color:var(--chrome-line)}
+.topbar .colorbtn .swatch.nocolor{border-color:var(--chrome-muted)}
+.colorrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.colorrow>span:first-child{font-size:13px;font-weight:600;min-width:64px}
+.mmcolor{display:grid;gap:6px;padding:4px;width:252px}
+.swgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--surface);background:var(--c);cursor:pointer;box-shadow:0 0 0 1px var(--line-strong);padding:0}
+.sw:hover{transform:scale(1.08)}
+.sw:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+.sw.on{box-shadow:0 0 0 2px var(--ink)}
+.swfree{display:flex;gap:6px;align-items:center}
+.swfree input[type=color]{width:34px;height:30px;padding:0 2px;border-radius:6px;border:1px solid var(--line);background:var(--surface);cursor:pointer;flex:none}
+.swfree input[type=text]{flex:none;width:96px;min-width:0;font-family:var(--font-mono);font-size:12.5px;padding:4px 6px;height:30px;min-height:30px}
+.swfree .btn{flex:1;min-height:30px;height:30px;padding:0 8px;font-size:12.5px}
+.swfree input[aria-invalid=true]{border-color:var(--danger)}
+.mmcolor .swnone{display:flex;width:100%;align-items:center;gap:6px;justify-content:center;min-height:32px;border-color:var(--line-strong)}
+.swnone:disabled{opacity:.5}
+:root[data-motion=off] .sw:hover{transform:none}
+
+/* Carte : tuile teintée, bordure à la couleur ; teinte héritée plus légère, bordure inchangée. */
+.node.tinted{background:color-mix(in srgb,var(--c) 14%,var(--surface));border-color:color-mix(in srgb,var(--c) 55%,var(--line))}
+.node.tinted.k-phase{background:color-mix(in srgb,var(--c) 20%,var(--surface))}
+.node.tinted.inh{background:color-mix(in srgb,var(--c) 6%,var(--surface));border-color:color-mix(in srgb,var(--c) 25%,var(--line))}
+.node.tinted:not(.inh){box-shadow:inset 0 3px 0 var(--c),var(--shadow-1)}
+.node.tinted:not(.inh):hover{box-shadow:inset 0 3px 0 var(--c),var(--shadow-2)}
+.node.tinted.sel{border-color:var(--accent-ink)}
+.react-flow__edge.tinted path.react-flow__edge-path{stroke:color-mix(in srgb,var(--c) 70%,var(--line-strong))}
+
+/* Vues : une barre de couleur à gauche de la ligne ou de la carte, et une pastille devant le nom. */
+.tinted-row>td:first-child{box-shadow:inset 4px 0 0 var(--c)}
+.tinted-row.inh>td:first-child{box-shadow:inset 4px 0 0 color-mix(in srgb,var(--c) 45%,transparent)}
+.tinted-card{background:color-mix(in srgb,var(--c) 10%,var(--surface)) !important;box-shadow:inset 0 3px 0 var(--c),var(--shadow-1)}
+.tinted-card.inh{background:color-mix(in srgb,var(--c) 5%,var(--surface)) !important;box-shadow:inset 0 3px 0 color-mix(in srgb,var(--c) 45%,transparent),var(--shadow-1)}
+/* Sur les lignes, la pastille vide (pas de couleur) n'apparaît qu'au survol pour ne pas charger la vue. */
+tr .colorbtn .swatch.nocolor{opacity:0}
+tr:hover .colorbtn .swatch.nocolor,tr .colorbtn:focus-visible .swatch.nocolor,tr .colorbtn[aria-expanded=true] .swatch.nocolor{opacity:1}
+.lrow .colorbtn,.sechead .colorbtn,.trow .colorbtn{padding:2px;margin-right:2px}
+.lrow .colorbtn .swatch,.trow .colorbtn .swatch{width:11px;height:11px}
+.tasklist.tv.tint-choisie tr.tinted-row .tv-name{color:color-mix(in oklab,var(--c) 62%,var(--ink))}
+.tasklist.tv.tint-choisie tr.tinted-row.inh .tv-name{color:color-mix(in oklab,var(--c) 38%,var(--ink))}
+.tinted-chip{background:color-mix(in srgb,var(--c) 16%,var(--surface)) !important;border-color:color-mix(in srgb,var(--c) 55%,var(--line)) !important}
+.tinted-chip.inh{background:color-mix(in srgb,var(--c) 7%,var(--surface)) !important;border-color:color-mix(in srgb,var(--c) 28%,var(--line)) !important}
+.ganttlabels .glrow.tinted-gl{box-shadow:inset 3px 0 0 var(--c)}
+.ganttlabels .glrow.tinted-gl.inh{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--c) 45%,transparent)}
+.glname .swatch{width:8px;height:8px;margin-right:2px}
+.tinted-li{box-shadow:inset 4px 0 0 var(--c)}
+.mytask .rowtitle .swatch,.mtpath .swatch{margin-right:5px;vertical-align:baseline}
+.pico.tinted{--pcol:color-mix(in srgb,var(--c) 85%,#000)}
+.wtask .rowtitle .swatch,.ptag .swatch,.wlist .rowtitle .swatch{margin-right:5px;vertical-align:baseline}
+.bctitle .swatch,.accrow .swatch,.flatlist .swatch{margin-right:5px;vertical-align:baseline}
+.ganttlabels button .swatch{flex:none}

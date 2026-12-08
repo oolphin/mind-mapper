@@ -44,6 +44,7 @@ from ..schemas import (
     NodeOut,
     NodePatch,
     PersonIn,
+    ProjectColor,
     ProjectIn,
     ProjectOut,
 )
@@ -123,6 +124,38 @@ async def create_project(
         after=body.model_dump(mode="json"),
     )
     await db.commit()
+    project.can_edit = True
+    project.can_check = True
+    return project
+
+
+@router.put("/{project_id}/color", response_model=ProjectOut)
+async def set_project_color(
+    project_id: uuid.UUID,
+    body: ProjectColor,
+    request: Request,
+    user: User = Depends(require(Action.edit_structure)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Couleur de repérage de l'intervention (null pour la retirer)."""
+    project = await db.get(Project, project_id)
+    if project is None or project.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Intervention introuvable")
+    before = project.color
+    project.color = body.color
+    project.version += 1
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="update_color",
+        object_type="project",
+        object_id=project.id,
+        before={"color": before},
+        after={"color": project.color},
+    )
+    await db.commit()
+    await db.refresh(project)
     project.can_edit = True
     project.can_check = True
     return project

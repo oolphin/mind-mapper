@@ -14,6 +14,8 @@ import {
 import { Due, Faces, PriorityPill, useStored } from "./shared";
 import { useExportScope } from "../../components/ExportMenu";
 import { AcceptanceBadge } from "../../components/Acceptance";
+import { TintDot, tintProps } from "../../components/ColorPicker";
+import { tints } from "../../colors";
 
 const CARD = "application/x-mind-mapper-task";
 /** Chemin court sur une carte : la racine commune à toutes les tâches n'apprend rien, on garde la fin. */
@@ -34,6 +36,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
   const [over, setOver] = useState<string | null>(null);
 
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
+  const tinted = useMemo(() => tints(data), [data]);
   const items = useMemo(() => boardItems(data).filter((n) => matches(n, filter)), [data, filter]);
   const treeIds = useMemo(() => treeOrder(data).map((r) => r.node.id), [data]);
   // Export : les cartes du tableau, colonne par colonne, dans l'ordre de la carte.
@@ -133,14 +136,17 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
                   {lane.cells[s].map((n) => {
                     const p = prog.get(n.id);
                     const path = pathOf(n.id, byId);
+                    const tp = tintProps(tinted.get(n.id), "tinted-card");
                     return (
-                      <article key={n.id} className={`bcard s-${n.status}${selected === n.id ? " sel" : ""}${dragId === n.id ? " lifting" : ""}`}
+                      <article key={n.id} className={`bcard s-${n.status}${selected === n.id ? " sel" : ""}${dragId === n.id ? " lifting" : ""} ${tp.className}`}
+                        style={tp.style}
                         draggable={canStatus} aria-grabbed={dragId === n.id}
                         onDragStart={(e) => { e.dataTransfer.setData(CARD, n.id); e.dataTransfer.effectAllowed = "move"; setDragId(n.id); }}
                         onDragEnd={() => { setDragId(null); setOver(null); }}>
                         <div className="bctop">
                           <StatusButton status={n.status} title={n.title} canStatus={canStatus} onPick={(st) => onStatus(n.id, st)} />
                           <button type="button" className="bctitle" onClick={() => onSelect(n.id)} title={t("Ouvrir le détail de « {title} »", { title: n.title })}>
+                            <TintDot tint={tinted.get(n.id)} />
                             {n.kind === "jalon" && <span className="mk" title={t("Jalon")}>◆ </span>}
                             {n.is_key_point && <span className="mk key" title={t("Point clé")}>★ </span>}
                             {n.title}

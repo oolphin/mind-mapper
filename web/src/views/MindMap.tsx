@@ -26,6 +26,7 @@ import { placeAll } from "../layout";
 import { newlyCleared } from "../pasteList";
 import { ChecklistProvider } from "../components/ChecklistBlock";
 import { AcceptanceBadge } from "../components/Acceptance";
+import { tints, type Tint } from "../colors";
 import { ACCEPTANCE_LABEL } from "../acceptance";
 import { ExportMenu, ExportScopeProvider } from "../components/ExportMenu";
 import type { ExportScope } from "../exportScope";
@@ -56,6 +57,8 @@ type CardData = {
   canEdit: boolean; canStatus: boolean; open: boolean; dropTarget: boolean; look: "" | "dim" | "trail" | "focus"; celebrate: boolean;
   /** Check-list qui vient d'être entièrement cochée : la comète traverse la tuile. */
   cleared: boolean;
+  /** Couleur de repérage affichée (la sienne ou celle d'un parent), vide s'il n'y en a pas. */
+  tint: Tint | null;
   onStatus: (nodeId: string, status: Status) => void;
   onToggle: (nodeId: string) => void;
   onCheck: (nodeId: string, itemId: string, done: boolean) => void;
@@ -117,7 +120,7 @@ function factRow(f: Fact): [string, string] {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
+  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, tint, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
   const checks = open ? node.checklist : node.checklist.slice(0, TILE_CHECKS);
   const hidden = node.checklist.length - checks.length;
   const cols = node.checklist_columns?.length ? node.checklist_columns : null;
@@ -156,8 +159,8 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
     : label;
   return (
     <div
-      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate || cleared ? " celebrate" : ""}${cleared ? " cleared" : ""}${open ? " open" : ""}`}
-      style={{ width: tileWidth(node, open) }}
+      className={`node k-${node.kind} s-${node.status}${node.is_key_point ? " key" : ""}${node.is_no_return ? " pnr" : ""}${critical ? " crit" : ""}${selected ? " sel" : ""}${over || dropTarget ? " drop" : ""}${look ? ` ${look}` : ""}${master ? " master" : ""}${celebrate || cleared ? " celebrate" : ""}${cleared ? " cleared" : ""}${open ? " open" : ""}${tint ? (tint.own ? " tinted" : " tinted inh") : ""}`}
+      style={tint ? { width: tileWidth(node, open), ["--c" as string]: tint.color } : { width: tileWidth(node, open) }}
       onDragOver={accept} onDragEnter={accept} onDragLeave={() => setOver(false)}
       onDrop={(e) => { setOver(false); const id = e.dataTransfer.getData(PERSON); if (id) { e.preventDefault(); onAssign(node.id, id); } }}
     >
@@ -300,7 +303,7 @@ function rectOf(n: ReturnType<typeof useInternalNode>): Rect | null {
  * partent du même point et se courbent sur la même distance, sans croisements (web/src/edgeRoute.ts).
  * Pendant un déplacement en bloc, il ondule comme un tentacule autour du même tracé.
  */
-function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth, data }: EdgeProps) {
+function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, interactionWidth, data, style }: EdgeProps) {
   const w = waves.get(target);
   const a = rectOf(useInternalNode(source)), b = rectOf(useInternalNode(target));
   // Pli commun de la fratrie, relu à chaque mouvement d'une tuile (glisser compris).
@@ -314,7 +317,7 @@ function TentacleEdge({ id, source, target, sourceX, sourceY, targetX, targetY, 
   };
   const path = w && w.amp > 0.05 ? tentaclePath(sourceX, sourceY, targetX, targetY, w, bend)
     : fanPath(sourceX, sourceY, targetX, targetY, bend) ?? aside();
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : "fan"} />;
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} className={w ? "tentacle" : "fan"} style={style} />;
 }
 const NO_IDS: string[] = [];
 /** Les poignées dépassent un peu des tuiles : le pli se mesure entre poignées. */
@@ -454,6 +457,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const byId = useMemo(() => new Map(data.map((n) => [n.id, n])), [data]);
   const nameOf = (id: string) => directory.data?.find((p) => p.id === id)?.display_name ?? "?";
   const prog = useMemo(() => computeProgress(data), [data]);
+  const tinted = useMemo(() => tints(data), [data]);
   const total = useMemo(() => overall(data, prog), [data, prog]);
   const work = useMemo(() => workByPerson(data, prog), [data, prog]);
 
@@ -612,7 +616,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         node: n, prog: prog.get(n.id)!, kids: kidCount.get(n.id) ?? 0, look: looks.get(n.id) ?? "",
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
         waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, canStatus, open: opened.has(n.id), dropTarget: false, celebrate: party.has(n.id),
-        cleared: cleared.has(n.id), onStatus, onToggle, onCheck, onAssign, onUnassign,
+        cleared: cleared.has(n.id), tint: tinted.get(n.id) ?? null, onStatus, onToggle, onCheck, onAssign, onUnassign,
       },
     }));
     // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
@@ -623,7 +627,9 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       ...data.filter((n) => n.parent_id).map((n) => ({
         id: `p:${n.parent_id}:${n.id}`, source: n.parent_id as string, target: n.id, type: "tentacle",
         data: { siblings: siblings.get(n.parent_id as string) },
-        className: faded(n.parent_id as string, n.id) ? "dim" : undefined,
+        // Le lien prend la couleur de la branche qu'il ouvre.
+        ...(tinted.get(n.id) ? { style: { ["--c" as string]: tinted.get(n.id)!.color } } : {}),
+        className: [faded(n.parent_id as string, n.id) ? "dim" : "", tinted.get(n.id) ? "tinted" : ""].filter(Boolean).join(" ") || undefined,
       })),
       ...(showDeps ? depList : NO_DEPS).map((d) => ({
         id: `d:${d.depends_on_id}:${d.node_id}`, source: d.depends_on_id, target: d.node_id, type: "dependency",
@@ -632,7 +638,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, showDeps, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes]);
+  }, [data, depList, showDeps, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes, tinted]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {

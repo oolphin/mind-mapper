@@ -7,6 +7,7 @@ import { api, ApiError, type MyTask, type PlanNode, type Status } from "../api";
 import { ChecklistBlock, ChecklistChip, ChecklistProvider, ChecklistSwitch, useChecklistDisplay } from "../components/ChecklistBlock";
 import { focusNode } from "../components/CommandPalette";
 import { StatusButton } from "../components/StatusButton";
+import { Swatch } from "../components/ColorPicker";
 import { historyFor, typing } from "../history";
 import { fmtDateTime, t } from "../i18n";
 import { mapActions } from "../mapActions";
@@ -126,16 +127,18 @@ export function MyTasks({ onOpen }: { onOpen: (projectId: string) => void }) {
             <h3>{t(TITLE[b])} <span className="count">{list.length}</span></h3>
             <ul>
               {list.map((task) => (
-                <li key={task.id} className={`mytask s-${task.status}`}>
+                <li key={task.id} className={`mytask s-${task.status}${task.color ? " tinted-li" : ""}`}
+                  style={task.color ? { ["--c" as string]: task.color } : undefined}>
                   <StatusButton status={task.status} title={task.title} canStatus={task.can_status} onPick={(s) => void setStatus(task, s)} />
                   <div className="mtmain">
                     <button type="button" className="rowtitle" onClick={() => { onOpen(task.project_id); focusNode(task.id); }}
                       title={t("Ouvrir « {title} » sur la carte de {code}", { title: task.title, code: task.project_code })}>
+                      <Swatch color={task.color} />
                       {task.kind === "jalon" && <span className="mk">◆ </span>}
                       {task.is_key_point && <span className="mk key">★ </span>}
                       {task.title}
                     </button>
-                    <span className="mtpath"><b>{task.project_code}</b>{task.path.length > 0 && ` · ${task.path.join(" › ")}`}</span>
+                    <span className="mtpath"><Swatch color={task.project_color} size={8} /><b>{task.project_code}</b>{task.path.length > 0 && ` · ${task.path.join(" › ")}`}</span>
                   </div>
                   <AcceptanceBadge acc={task.acceptance} compact />
                   {task.is_lead && <span className="leadtag" title={t("Vous êtes responsable de cette tâche")}>{t("★ responsable")}</span>}

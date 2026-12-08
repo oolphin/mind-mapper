@@ -274,6 +274,37 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'couleurs') {
+    // Couleurs de repérage : une couleur par phase (les tâches la reprennent), une tâche en rouge,
+    // puis la fenêtre de choix, la carte, l'arbre et le tableau.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    const pick = async (title, color, shot) => {
+      await openTile(p, title); await p.waitForTimeout(400);
+      await p.click('.colorrow .colorbtn'); await p.waitForTimeout(300);
+      if (shot) await p.screenshot({ path: OUT + shot });
+      await p.click(`.popover .sw[aria-label="${color}"]`); await p.waitForTimeout(700);
+    };
+    for (const [title, color] of [['Cadrage', 'Bleu'], ['Préparation', 'Ambre'], ['Nuit de bascule', 'Violet'], ['Recette et supervision', 'Vert'], ['Clôture', 'Ardoise']]) {
+      await pick(title, color);
+    }
+    await zoomOn(p, 'Préparation', 7);
+    await pick('Plan de retour arrière', 'Rouge', 'couleurs-choix.png');
+    await p.keyboard.press('Escape');
+    await p.screenshot({ path: OUT + 'couleurs-carte.png' });
+    await p.click('.viewswitch [aria-label="Arbre"]'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'couleurs-arbre.png' });
+    await p.click('.viewswitch [aria-label="Tableau"]'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'couleurs-tableau.png' });
+    // On remet la démo sans couleurs pour les autres captures.
+    await p.click('.viewswitch [aria-label="Carte"]'); await p.waitForTimeout(1500);
+    for (const title of ['Cadrage', 'Préparation', 'Nuit de bascule', 'Recette et supervision', 'Clôture', 'Plan de retour arrière']) {
+      await openTile(p, title); await p.waitForTimeout(300);
+      await p.click('.colorrow .colorbtn'); await p.waitForTimeout(200);
+      await p.click('.popover .swnone'); await p.waitForTimeout(500);
+    }
+    await ctx.close();
+  }
+
   if (!only || only === 'exports') {
     // Menu d'export dans l'arbre filtré sur les tâches ouvertes, puis dans la chronologie.
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', { acceptDownloads: true });

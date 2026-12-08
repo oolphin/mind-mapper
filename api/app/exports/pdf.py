@@ -175,7 +175,8 @@ def render(ds: Dataset) -> str:
     )
     for g in ds.by_phase:
         w(
-            f"<tr><td>{esc(g.label)}</td><td class='num'>{g.tasks}</td><td>{_stack(ds, g.by_status)}</td>"
+            f"<tr><td>{_swatch(g.color)}{esc(g.label)}</td><td class='num'>{g.tasks}</td>"
+            f"<td>{_stack(ds, g.by_status)}</td>"
             f"<td>{_bar(g.pct)}</td><td class='num{' late' if g.late else ''}'>{g.late}</td>"
             f"<td class='num'>{g.minutes / 60:.1f}</td></tr>"
         )
@@ -229,7 +230,8 @@ def render(ds: Dataset) -> str:
         for r, why in ds.alerts[:60]:
             late = f"{r.late_days:.1f}" if r.late else ""
             w(
-                f"<tr><td>{esc(r.wbs)}</td><td><b>{esc(r.title)}</b></td><td>{esc(r.phase or '')}</td>"
+                f"<tr><td>{esc(r.wbs)}</td><td>{_swatch(r.color)}<b>{esc(r.title)}</b></td>"
+                f"<td>{esc(r.phase or '')}</td>"
                 f"<td>{pill(ds, r.status)}</td><td>{esc(ds.fmt(r.due))}</td><td class='num late'>{late}</td>"
                 f"<td>{esc(', '.join(r.assignees))}</td><td class='why'>{esc(' · '.join(why))}</td></tr>"
             )
@@ -405,6 +407,13 @@ def _group_table(ds: Dataset, w: Any, groups: list, label: str) -> None:
     w("</tbody></table>")
 
 
+def _swatch(color: str | None) -> str:
+    """Pastille de la couleur de repérage, devant le nom de la tâche ou de la phase."""
+    if not color:
+        return ""
+    return f"<span class='dot' style='background:{safe_color(color)}'></span>"
+
+
 def _cell(ds: Dataset, r: Any, c: str) -> str:
     if c == "status":
         return f"<td>{pill(ds, r.status)}</td>"
@@ -414,7 +423,9 @@ def _cell(ds: Dataset, r: Any, c: str) -> str:
         return f"<td>{_priority(ds, r.priority)}</td>"
     if c == "title":
         pad = min(r.depth, 8) * 9
-        return f"<td class='title' style='padding-left:{4 + pad}pt'>{esc(r.title)}</td>"
+        return f"<td class='title' style='padding-left:{4 + pad}pt'>{_swatch(r.color)}{esc(r.title)}</td>"
+    if c == "color":
+        return f"<td>{_swatch(r.color)}{esc(r.color or '')}</td>"
     if c == "late_days":
         return f"<td class='num late'>{esc(cell_text(ds, r, c))}</td>"
     if c == "due" and r.late:

@@ -364,8 +364,10 @@ def _table(
         for j, v in enumerate(row):
             fill = "#FFFFFF" if i % 2 else "#F9FAFB"
             if isinstance(v, tuple):
-                text, bg = v
-                _cell(tbl.cell(i, j), text, size=size, bold=True, color=on(bg), fill=bg)
+                # (texte, fond) en gras, ou (texte, fond, gras)
+                text, bg, *rest = v
+                bold = rest[0] if rest else True
+                _cell(tbl.cell(i, j), text, size=size, bold=bold, color=on(bg), fill=bg)
             else:
                 _cell(tbl.cell(i, j), str(v), size=size, fill=fill)
     return tbl
@@ -501,6 +503,15 @@ def _gantt(d: Deck) -> None:
         for i, r in enumerate(part):
             y = top + row_h * i
             indent = Inches(0.12) * min(r.depth, 6)
+            if r.color:
+                _box(
+                    s,
+                    MARGIN - Inches(0.1),
+                    y + Inches(0.03),
+                    Inches(0.05),
+                    row_h - Inches(0.06),
+                    fill=safe_color(r.color),
+                )
             _label(
                 s,
                 MARGIN + indent,
@@ -772,6 +783,8 @@ def _map(d: Deck) -> None:
         x, y, w, h = place(nid)
         color = safe_color(ds.status_color(r.state))
         fill = mix(d.accent, "#ffffff", 0.82) if r.kind == "phase" else "#ffffff"
+        if r.color:
+            fill = mix(safe_color(r.color), "#ffffff", 0.8 if r.own_color else 0.9)
         box = _box(s, x, y, w, h, fill=fill, line=color, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.18)
         box.line.width = Pt(2 if r.critical and r.leaf else 1.25)
         box.name = r.title
@@ -826,7 +839,14 @@ def _tasks(d: Deck) -> None:
                 elif c == "priority" and r.priority:
                     line.append((ds.priority_label(r.priority), PRIORITY_COLORS[r.priority]))
                 elif c == "title":
-                    line.append(("  " * min(r.depth, 6)) + clip(r.title, 58 - 2 * min(r.depth, 6)))
+                    text = ("  " * min(r.depth, 6)) + clip(r.title, 58 - 2 * min(r.depth, 6))
+                    if r.color:
+                        tint = mix(safe_color(r.color), "#ffffff", 0.78 if r.own_color else 0.88)
+                        line.append((text, tint, not r.leaf))
+                    else:
+                        line.append(text)
+                elif c == "color" and r.color:
+                    line.append((r.color, safe_color(r.color)))
                 else:
                     line.append(clip(cell_text(ds, r, c), 40))
             rows.append(line)

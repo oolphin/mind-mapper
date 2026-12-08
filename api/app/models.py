@@ -247,6 +247,8 @@ class Project(Timestamped, Base):
     deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
     # Réglages partagés de la vue Tableau : limite de tâches par colonne de statut ({"wip": {"en_cours": 4}}).
     board: Mapped[dict | None] = mapped_column(JSON)
+    # Couleur de repérage de l'intervention (#rrggbb), dans les listes et en tête de carte.
+    color: Mapped[str | None] = mapped_column(String(7))
 
 
 class ProjectEntry(Timestamped, Base):
@@ -332,6 +334,9 @@ class PlanNode(Timestamped, Base):
     moscow: Mapped[str | None] = mapped_column(String(8))
     # En-têtes du tableau collé dans la check-list (« Server Name », « IP »…) ; vide = simple liste.
     checklist_columns: Mapped[list[str] | None] = mapped_column(Json)
+    # Couleur de repérage choisie par l'équipe (#rrggbb) ; vide = pas de couleur, la tâche prend
+    # alors à l'écran celle de son parent le plus proche qui en a une.
+    color: Mapped[str | None] = mapped_column(String(7))
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )

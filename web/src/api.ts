@@ -65,6 +65,8 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 export interface Project {
   id: string; code: string; title: string; kind: ProjectKind; status: Status; window_start: string | null;
   can_edit: boolean; can_check?: boolean;
+  /** Couleur de repérage de l'intervention (#rrggbb), vide s'il n'y en a pas. */
+  color?: string | null;
 }
 export type CheckKind = "ping" | "tcp" | "http" | "dns";
 /** Réglage d'une vérification automatique (port pour tcp, expect = IP attendue en dns, code(s) en http). */
@@ -87,6 +89,8 @@ export interface PlanNode {
   rollback_plan: string | null; rollback_min: number | null; is_no_return: boolean;
   /** Priorité MoSCoW (must, should, could, wont), vide tant qu'elle n'est pas choisie. */
   moscow?: Moscow | null;
+  /** Couleur de repérage (#rrggbb) ; vide = celle du parent le plus proche qui en a une, ou aucune. */
+  color?: string | null;
   /** En-têtes du tableau collé dans la check-list ; vide = simple liste. */
   checklist_columns?: string[] | null;
   checklist: ChecklistItem[];
@@ -135,6 +139,8 @@ export interface MyTask {
   id: string; project_id: string; project_code: string; project_title: string; title: string; kind: Kind; status: Status;
   due_at: string | null; start_at: string | null; is_key_point: boolean; version: number; path: string[];
   items_done: number; items_total: number; is_lead: boolean; can_status: boolean;
+  /** Couleur de la tâche ou, à défaut, de son parent le plus proche ; couleur de l'intervention. */
+  color?: string | null; project_color?: string | null;
   /** Passage à « terminé » (absent sur une ancienne API). */
   finished_at?: string | null;
   /** La check-list, pour la cocher depuis « Mes tâches » (absente sur une ancienne API). */
@@ -192,7 +198,7 @@ export interface PersonProfile {
   tasks: TaskRow[];
 }
 export type NodeChanges = Partial<Pick<PlanNode, "title" | "status" | "is_key_point" | "due_at" | "weight" | "start_at" | "duration_min"
-  | "rollback_plan" | "rollback_min" | "is_no_return" | "moscow">> & {
+  | "rollback_plan" | "rollback_min" | "is_no_return" | "moscow" | "color">> & {
   user_id?: string | null; team_id?: string | null;
 };
 /** Tâche supprimée de la carte, restaurable jusqu'à purge_at. */
@@ -709,6 +715,7 @@ export const api = {
   moveNode: (pid: string, id: string, parent_id: string | null, version: number, index?: number) =>
     call<PlanNode>("POST", `/projects/${pid}/nodes/${id}/move`, index === undefined ? { parent_id, version } : { parent_id, version, index }),
   schedule: (pid: string, fromNow = false) => call<Schedule>("GET", `/projects/${pid}/schedule${fromNow ? "?from_now=true" : ""}`),
+  setProjectColor: (pid: string, color: string | null) => call<Project>("PUT", `/projects/${pid}/color`, { color }),
   setWindow: (pid: string, body: ProjectWindow) => call<ProjectWindow>("PUT", `/projects/${pid}/window`, body),
   dependencies: (pid: string) => call<Dependency[]>("GET", `/projects/${pid}/dependencies`),
   addDependency: (pid: string, body: Dependency) => call<Dependency>("POST", `/projects/${pid}/dependencies`, body),

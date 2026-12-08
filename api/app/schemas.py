@@ -79,6 +79,10 @@ class LoginOut(BaseModel):
     csrf_token: str
 
 
+# Couleur de repérage : #rrggbb, rangée en minuscules pour comparer et exporter sans surprise.
+Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$"), AfterValidator(str.lower)]
+
+
 class ProjectBase(BaseModel):
     code: str = Field(min_length=2, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     title: str = Field(min_length=2, max_length=200)
@@ -102,6 +106,12 @@ class ProjectOut(ProjectBase):
     can_edit: bool = False
     # Droit de lancer les vérifications automatiques (technicien, chef de projet)
     can_check: bool = False
+    color: str | None = None
+
+
+class ProjectColor(BaseModel):
+    # null retire la couleur
+    color: Color | None = None
 
 
 class CheckOut(BaseModel):
@@ -181,6 +191,7 @@ class NodePatch(BaseModel):
     rollback_min: Minutes | None = None
     is_no_return: bool | None = None
     moscow: Literal["must", "should", "could", "wont"] | None = None
+    color: Color | None = None
     team_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
 
@@ -202,6 +213,7 @@ class NodeOut(BaseModel):
     rollback_min: int | None = None
     is_no_return: bool = False
     moscow: str | None = None
+    color: str | None = None
     version: int
     x: float | None = None
     y: float | None = None

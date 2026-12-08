@@ -52,6 +52,8 @@ L'application tourne sur http://localhost:5173. Le jeu de démonstration crée q
    cd web && npm run build
    ```
 
+   La documentation de l'API est sur http://localhost:8000/api/docs, en mode développement uniquement. Le script `scripts.seed_demo` crée un jeu plus réduit que celui des captures, avec les comptes `chef@demo.fr`, `tech@demo.fr`, `lecteur@demo.fr` et `admin@demo.fr`.
+
 4. Ouvrez la pull request en remplissant le modèle. Une capture d'écran est bienvenue dès que l'interface change.
 
 La CI relance tout ça, plus Semgrep, Trivy et l'installation complète sur Debian, Ubuntu, Fedora et AlmaLinux. Une PR n'est fusionnée que si tout est vert.
@@ -68,9 +70,11 @@ La CI relance tout ça, plus Semgrep, Trivy et l'installation complète sur Debi
 - **Hors ligne** : aucune fonctionnalité ne doit dépendre d'un service extérieur pour marcher. Une option qui en utilise un reste facultative.
 - **Commits** : un message court au présent, en français, qui dit ce que la modification apporte (« Zoom de la carte au clavier »).
 
-## Captures d'écran du README
+## Documentation
 
-Elles se refont automatiquement à partir du jeu de démonstration. La marche à suivre est dans [docs/captures/outils/LISEZMOI.md](docs/captures/outils/LISEZMOI.md).
+La documentation vit dans le [wiki](https://github.com/oolphin/mind-mapper/wiki). Ses pages sont rangées dans le dossier `wiki/` du dépôt et publiées automatiquement à chaque fusion sur `main` : corrigez-les là, dans la même pull request que le code qu'elles décrivent. Une modification faite directement dans le wiki serait écrasée à la publication suivante.
+
+Les images de démonstration restent dans `docs/captures/`. Elles se refont automatiquement à partir du jeu de démonstration, la marche à suivre est dans [docs/captures/outils/LISEZMOI.md](docs/captures/outils/LISEZMOI.md). Dans le wiki, une image s'affiche avec son adresse complète : `https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/nom.png`.
 
 ## Contact
 

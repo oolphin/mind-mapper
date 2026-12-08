@@ -1,10 +1,8 @@
-# Comptes du domaine avec RADIUS
-
 Mind Mapper peut laisser les personnes de l'entreprise se connecter avec leur compte habituel, celui de l'Active Directory ou d'un autre annuaire. L'application ne parle pas à l'annuaire directement : elle pose la question à un serveur RADIUS (Windows NPS, FreeRADIUS, privacyIDEA, une appliance MFA…), qui répond oui ou non. C'est en option, coupé à l'installation, et les comptes locaux continuent de fonctionner à côté.
 
 Tout se règle dans l'onglet **RADIUS**, réservé aux administrateurs.
 
-<img src="captures/clair/radius-test.png" alt="Résultat d'un test RADIUS : Access-Accept, Message-Authenticator valide, preuve MS-CHAPv2 vérifiée, groupes et attributs renvoyés par le serveur" width="640">
+<img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/radius-test.png" alt="Résultat d'un test RADIUS : Access-Accept, Message-Authenticator valide, preuve MS-CHAPv2 vérifiée, groupes et attributs renvoyés par le serveur" width="640">
 
 ## Ce qu'il faut préparer côté serveur
 
@@ -66,7 +64,3 @@ Il n'existe pas de « MS-CHAP v3 » : les versions publiées sont MS-CHAP v1 (RF
 ## Vérifié avec
 
 Chaque méthode est testée à chaque modification du code, contre un faux serveur écrit pour les tests (refus, serveur muet, mauvais secret, réponse sans Message-Authenticator, fausse preuve MS-CHAPv2, second facteur) et contre un vrai FreeRADIUS 3.2 installé dans la CI. Les calculs MS-CHAP sont vérifiés avec les valeurs d'exemple des RFC 2433 et 2759.
-
----
-
-© 2026 Guy SOW / LAB-INF0. Contact : contact@thetekitpro.fr

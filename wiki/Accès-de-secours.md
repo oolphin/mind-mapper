@@ -1,5 +1,3 @@
-# Accès de secours : reprendre la main sur un compte administrateur
-
 Ça finit toujours par arriver : le seul administrateur a oublié son mot de passe, changé de téléphone sans transférer son TOTP, ou s'est fait bloquer après quelques fautes de frappe. Personne ne peut le débloquer depuis l'interface, puisque c'est justement lui qui en aurait le droit.
 
 Pour ce cas-là, Mind Mapper a une procédure de secours, souvent appelée « brise-glace ». Elle ne se fait **que sur le serveur, en root**, avec la commande `mind-mapper-secours`. Il n'existe volontairement aucune page web ni route de l'API pour y arriver : quelqu'un qui n'a que le navigateur ne peut pas s'en servir.
@@ -70,7 +68,7 @@ Tout se passe dans une seule transaction : soit tout est appliqué, soit rien.
 - La double authentification est retirée si vous l'avez demandé. Un administrateur sans TOTP devra de toute façon la configurer à sa prochaine connexion, avant de pouvoir faire quoi que ce soit.
 - Une ligne **Accès de secours depuis le serveur** est ajoutée au journal d'audit. Elle apparaît en rouge dans **Administration > Sécurité**, avec le compte concerné, le compte système qui a lancé la commande (celui derrière `sudo`), le type de mot de passe, le sort du TOTP et le nombre de sessions fermées. Aucun mot de passe n'y est écrit. Ce journal est en ajout seul : l'application ne peut ni modifier ni effacer cette ligne.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/securite-journal.png"><img src="captures/clair/securite-journal.png" alt="Journal de la carte Sécurité : la ligne rouge « Accès de secours depuis le serveur » avec le compte, l'opérateur et ce qui a été fait" width="640"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/sombre/securite-journal.png"><img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/securite-journal.png" alt="Journal de la carte Sécurité : la ligne rouge « Accès de secours depuis le serveur » avec le compte, l'opérateur et ce qui a été fait" width="640"></picture>
 
 ## Sans question, pour un script
 
@@ -110,7 +108,7 @@ L'ancienne méthode `sudo bash mind-mapper-install.sh --reset-admin --admin-emai
 
 ## Exemple complet
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="captures/sombre/acces-secours-terminal.png"><img src="captures/clair/acces-secours-terminal.png" alt="L'assistant mind-mapper-secours dans un terminal root : choix du compte, mot de passe généré, TOTP retiré, récapitulatif validé" width="760"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/sombre/acces-secours-terminal.png"><img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/acces-secours-terminal.png" alt="L'assistant mind-mapper-secours dans un terminal root : choix du compte, mot de passe généré, TOTP retiré, récapitulatif validé" width="760"></picture>
 
 Le même échange, en texte :
 
@@ -151,7 +149,3 @@ C'est fait.
 ```
 
 Ensuite, ouvrez l'application, connectez-vous avec ce mot de passe, choisissez-en un nouveau, puis scannez le nouveau QR code avec votre application TOTP.
-
----
-
-Mind Mapper, copyright Guy SOW / LAB-INF0, licence AGPL-3.0. Contact : contact@thetekitpro.fr

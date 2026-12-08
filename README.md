@@ -21,7 +21,7 @@
   <a href="#en-images">En images</a> ·
   <a href="#essayer-en-cinq-minutes">Essayer</a> ·
   <a href="#installer-sur-un-serveur">Installer</a> ·
-  <a href="docs/GUIDE.md">Guide</a> ·
+  <a href="https://github.com/oolphin/mind-mapper/wiki/">Documentation</a> ·
   <a href="#participer">Participer</a>
 </p>
 
@@ -44,32 +44,17 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 
 ## Ce que ça change
 
-| | |
-|---|---|
-| 🗺️ **Une carte qui se manipule** | Phases, jalons et tâches en mind map. On glisse une tuile sur une autre pour la rattacher, on tire un trait pour dire « celle-ci d'abord ». Une tâche qui attend une étape pas finie le signale toute seule. Une phase déplacée emporte ses sous-tâches, qui suivent en ondulant (Alt pour ne bouger qu'elle). |
-| ↶ **Droit à l'erreur** | Ctrl+Z et Ctrl+Y sur toute la carte : tuile supprimée, intitulé écrasé, rattachement raté, check-list. Une tâche supprimée revient avec ses sous-tâches et ses personnes. Les interventions supprimées passent par une corbeille, restaurable 30 jours (délai réglable). L'annulation n'écrase jamais le travail d'un collègue. |
-| ✅ **Des check-lists qui servent sur le terrain** | Points bloquants, modèles réutilisables (switch, serveur, re-IP, bascule, recette), liste collée depuis Excel ou un fichier texte, cases à cocher directement sur la tuile de la carte, avancement qui remonte jusqu'à la phase. Les techniciens cochent, le chef de projet voit. |
-| 📊 **L'avancement d'un coup d'œil** | Un anneau coloré sur chaque tuile, calculé à partir des sous-tâches et des check-lists, à tous les niveaux, avec un poids réglable par tâche. L'avancement de toute l'intervention en tête de carte, et la liste de ce qui reste à faire pour chaque personne, qu'on peut mettre en avant sur la carte. |
-| ⚡ **Des cases qui se cochent seules** | Après un re-IP, un ping, un port TCP, une page web ou un enregistrement DNS vérifie le point de check-list et le coche au vert. Les tests partent du serveur, limités aux réseaux du plan d'adressage, et sont tous inscrits au journal. |
-| ⌨️ **Ctrl+K pour aller vite** | Une palette de commandes retrouve une tâche, un onglet ou une intervention en quelques lettres. Et quand une phase atteint 100 %, la carte le fête discrètement. |
-| 🕒 **Chronologie et retour arrière** | Un Gantt calculé à partir des dépendances de la carte : durées, fenêtre d'intervention, chemin critique en rouge, tâches en retard sur leur échéance. Chaque tâche a son étape de retour arrière, et le point de non-retour se voit sur la carte comme dans le Gantt. Le plan de retour arrière se lit dans l'ordre où il faut le dérouler, avec l'heure limite pour décider. |
-| 🗂️ **Carte, arbre, liste, tableau, calendrier ou charge** | Le même plan se lit en mind map, en arbre à colonnes (n°, priorité, %, prévu, écoulé, échéance) avec des filtres qui se combinent, en liste par phase, en tableau par statut (on glisse une carte pour la faire avancer, avec une limite de tâches par colonne et des couloirs par personne ou par phase) en calendrier, où l'on glisse une tâche sur un autre jour, ou en charge de travail : une matrice tâches × personnes qui repère les doubles réservations, avec le pourcentage de charge de chacun en histogramme. On range les tâches à sa guise dans l'arbre, la liste, la charge et la chronologie, par glisser-déposer ou avec les flèches (monter, descendre, changer de niveau), et la carte suit. Rien n'est recopié d'une vue à l'autre, et Ctrl+Z marche partout. L'onglet « Mes tâches » réunit ce qui vous est confié dans toutes vos interventions, rangé par date. |
-| 🏠 **Un accueil qui dit par quoi commencer** | À la connexion : vos tâches à venir, en retard et terminées, vos interventions récentes, la charge de l'équipe, les prochaines fenêtres et un bloc-notes. Chacun affiche, range et élargit ses widgets comme il veut. |
-| 🧭 **Le diagramme qu'il vous faut** | Gantt détaillé, par phase, par personne, des jalons et prévu / réel, roadmap, burndown, burnup, courbe en S et valeur acquise, flux cumulés, histogramme de charge, Pareto, Eisenhower, matrice des risques, parties prenantes (pouvoir / intérêt), SWOT, MoSCoW, circuit des changements ITIL, cycle en V, organigramme des tâches (WBS), arbre, arbre radial, treemap, rayons de soleil, logigramme, couloirs, séquence, diagramme d'états, réseau PERT, graphe des dépendances, frise, Ishikawa, matrice RACI, carte de charge, matrice phases × statuts, anneau, schéma réseau du plan d'adressage et carte des dépendances applicatives. Les registres (risques, parties prenantes, SWOT, changements, applications) se remplissent sous le dessin. Tous dessinés depuis la carte, filtrables, cliquables, exportables en SVG ou PNG. |
-| 👥 **Plusieurs personnes par tâche** | On glisse les pastilles des personnes sur les tuiles, une étoile désigne le responsable. Le prestataire câblage peut figurer sur la carte sans avoir de compte. |
-| 🌙 **Le mode jour J** | Un écran pour la nuit d'intervention : l'heure, le temps écoulé, la fin de fenêtre et le point de non-retour en grand, l'avancement, la tâche en cours de chacun et la suivante. Un bouton « Bloqué » demande la raison et prévient le chef de projet tout de suite. |
-| 🔔 **Prévenu au bon moment** | Une notification quand on vous confie une tâche, quand celle dont vous dépendez est finie, ou quand une tâche bloque. Dans l'application d'office, et par mail, Teams ou webhook si l'administrateur les ouvre. Rien ne sort du serveur sans ça. |
-| 🌐 **Un plan d'adressage qui vérifie pour vous** | Ancien et nouveau réseau, VLAN, passerelle. Les doublons, les adresses hors plage, la passerelle prise par un équipement et les réseaux qui se chevauchent sont signalés tout de suite. Import CSV tout ou rien. |
-| 📄 **Votre planning Excel devient une carte** | Déposez un Excel, un Word, un PDF ou un CSV : phases, tâches, responsables, dates, check-lists et plan d'adressage sont proposés. Vous relisez, vous corrigez, vous créez. Analyse locale, sans IA ni service extérieur. |
-| 🌗 **Clair, sombre ou système** | Chacun choisit son mode d'un clic dans le bandeau, et le mode « système » bascule tout seul le soir. Les contrastes restent lisibles quelle que soit la couleur choisie. |
-| 🌍 **En français ou en anglais** | Chacun choisit sa langue dans le bandeau, l'application suit celle du navigateur à la première visite. Messages, dates, modèles fournis : tout suit. Ce que l'équipe saisit reste tel quel. |
-| 🎨 **À vos couleurs** | Nom, logo, couleur principale, palette, polices, densité, libellé des états, types d'intervention et cartes de départ se changent dans l'interface, avec un aperçu en direct. |
-| 🧾 **Le rapport en un clic** | Un PDF soigné, à vos couleurs, prêt à remettre au client : avancement, écarts relevés tout seuls, check-lists avec qui a coché quoi, plan d'adressage, journal et cadre de validation. En français ou en anglais. |
-| 📚 **Une bibliothèque de modèles** | Une intervention réussie devient un modèle en un clic, et la suivante part de là, échéances recalées sur la nouvelle date. Les modèles se partagent entre équipes par fichier. |
-| 🔁 **Exporter, réimporter** | Toute une intervention tient dans un fichier JSON versionné, qu'on reprend sur une autre installation. |
-| 🏢 **Comptes du domaine par RADIUS** | En option, les équipes se connectent avec leur compte AD via NPS, FreeRADIUS ou privacyIDEA : PAP, CHAP, MS-CHAP v1 et v2, EAP-MD5, EAP-MSCHAPv2, second facteur du serveur et TOTP de l'application, rôle d'administrateur tiré des groupes. Un écran de test montre la réponse et les attributs du serveur. Détails dans [docs/RADIUS.md](docs/RADIUS.md). |
-| 🔒 **Sérieux sur la sécurité** | Comptes locaux en argon2id, TOTP, rôles par intervention, journal d'audit en ajout seul, en-têtes stricts, service systemd durci. Administrateur bloqué : accès de secours en root sur le serveur seulement ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md)). Détails dans [SECURITY.md](SECURITY.md). |
-| 📦 **Installé en quelques minutes** | Un seul fichier, trois questions, et tout le reste se fait seul : paquets, base, Python, HTTPS, compte administrateur. Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky. Pas de Docker. |
+- 🗺️ **Une carte qui se manipule.** Phases, jalons et tâches en mind map : on glisse, on rattache, on tire une dépendance, Ctrl+Z rattrape tout.
+- 🗂️ **Le même plan, sept façons de le lire.** Carte, arbre, liste, tableau, calendrier, charge et chronologie, avec un rangement libre des tâches et un accueil qui dit par quoi commencer.
+- ✅ **Des check-lists qui servent sur le terrain.** Collées depuis Excel, cochées sur la carte, et même vérifiées toutes seules (ping, port, page web, DNS).
+- 🕒 **La nuit de bascule sous contrôle.** Chemin critique, point de non-retour, plan de retour arrière et un écran jour J pour suivre l'heure et l'avancement.
+- 🧭 **Trente-huit diagrammes.** PERT, Gantt prévu / réel, burndown, courbe en S, Ishikawa, matrice des risques, SWOT… tous recalculés depuis la carte.
+- 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.
+- 🧾 **Le rapport en un clic.** Un PDF à vos couleurs, prêt à remettre au client, et des modèles pour repartir d'une intervention réussie.
+- 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
+- 📦 **Installé en quelques minutes.** Un seul fichier, trois questions, sans Docker, en français ou en anglais, clair ou sombre.
+
+La liste complète est dans le wiki : **[Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités)**.
 
 ## En images
 
@@ -212,53 +197,35 @@ Ouvrez http://localhost:5173 et connectez-vous avec `camille.durand@demo.fr` et 
 
 Pour voir ce que chaque profil peut faire, essayez aussi `karim.benali@demo.fr` (technicien), `sophie.martin@demo.fr` (lecture seule) et `admin@demo.fr` (administrateur).
 
-<details>
-<summary>Tests et contrôles</summary>
-
-```bash
-cd api && pytest -q && ruff check . && bandit -q -r app
-cd web && npm run build
-```
-
-La documentation de l'API est sur http://localhost:8000/api/docs, en mode développement uniquement. Le script `scripts.seed_demo` crée un jeu plus réduit, avec les comptes `chef@demo.fr`, `tech@demo.fr`, `lecteur@demo.fr` et `admin@demo.fr`.
-</details>
+Les tests, les contrôles et les conventions sont dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Installer sur un serveur
 
-Pas de prérequis à préparer, pas de Docker, pas de fichier de configuration à écrire. On copie un fichier sur un serveur Linux tout juste installé, on le lance, on répond à trois questions :
+Pas de Docker, pas de fichier de configuration à écrire. On copie un fichier sur un serveur Linux tout juste installé (Debian, Ubuntu, Fedora, RHEL, AlmaLinux, Rocky), on le lance en root et on répond à trois questions :
 
 ```bash
 sha256sum -c mind-mapper-install.sh.sha256
 sudo bash mind-mapper-install.sh
 ```
 
-1. le nom DNS par lequel l'équipe joindra le serveur ;
-2. le port HTTPS (443 par défaut ; s'il est déjà pris, le script le dit et propose le suivant libre) ;
-3. l'identifiant du premier administrateur, `admin@mind-map.local` par défaut, ou le domaine de votre choix.
+Quelques minutes plus tard, un résumé donne l'adresse à ouvrir, l'identifiant et un mot de passe provisoire. Relancer le même fichier fait la mise à jour, avec une sauvegarde avant et un retour automatique en cas d'échec. Le fichier est joint à chaque version sur la page Releases.
 
-Un récapitulatif s'affiche, vous confirmez, et le script s'occupe du reste : paquets système, PostgreSQL, Python et son environnement virtuel, API, interface, service systemd durci, reverse proxy HTTPS (Caddy ou nginx), sauvegarde quotidienne, SELinux et firewalld. Quelques minutes plus tard, un résumé donne l'adresse à ouvrir, l'identifiant et un mot de passe provisoire tiré au hasard, affiché une seule fois.
+Administrateur bloqué (mot de passe ou TOTP perdu) ? Sur le serveur, **en root ou avec sudo** : `sudo mind-mapper-secours`.
 
-À la première connexion, l'administrateur choisit son mot de passe puis scanne un QR code pour la double authentification. Deux écrans, et il arrive sur l'application, prêt à créer sa première intervention ou à importer son planning Excel.
+Toutes les options sont dans le wiki : **[Installation](https://github.com/oolphin/mind-mapper/wiki/Installation)** et **[Accès de secours](https://github.com/oolphin/mind-mapper/wiki/Accès-de-secours)**.
 
-Le fichier est joint à chaque version sur la page Releases. Relancer le même fichier fait la mise à jour sans rien redemander, avec une sauvegarde de la base avant et un retour automatique en cas d'échec. Pour un déploiement automatisé, tout se passe aussi en options (`--yes`) ou en variables d'environnement.
+> Mind Mapper contient des plans réseau et des adressages. Gardez-le derrière un VPN ou un proxy d'identité plutôt qu'exposé directement sur Internet.
 
-Mot de passe ou téléphone TOTP de l'administrateur perdu ? Sur le serveur, **en root ou avec sudo** : `sudo mind-mapper-secours`. Un assistant remet l'accès, et rien de tout ça n'est possible depuis le web ([docs/ACCES-SECOURS.md](docs/ACCES-SECOURS.md)).
+## Documentation
 
-| Distribution | Proxy par défaut |
-|---|---|
-| Debian 13, Ubuntu 24.04 | Caddy |
-| Fedora 44 et suivantes | Caddy |
-| RHEL 9 et 10, AlmaLinux, Rocky Linux | nginx |
+Tout le détail est dans le **[wiki](https://github.com/oolphin/mind-mapper/wiki/)** :
 
-Toutes les options, la mise à jour, la désinstallation, le certificat de votre PKI et le changement de port sont détaillés dans **[docs/INSTALLATION.md](docs/INSTALLATION.md)**.
-
-> Mind Mapper contient des plans réseau et des adressages. Gardez-le derrière un VPN ou un proxy d'identité plutôt que de l'exposer directement sur Internet.
-
-## Où on en est
-
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, journal d'audit, installation native avec mise à jour et retour arrière automatique.
-
-Ce qui arrive : supervision, livrables, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), et la [maquette](prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
+| Démarrer | Utiliser | Administrer |
+|---|---|---|
+| [Installation](https://github.com/oolphin/mind-mapper/wiki/Installation) | [La carte](https://github.com/oolphin/mind-mapper/wiki/La-carte) · [Check-lists](https://github.com/oolphin/mind-mapper/wiki/Check-lists) | [Sécurité](https://github.com/oolphin/mind-mapper/wiki/Sécurité) |
+| [Premiers pas](https://github.com/oolphin/mind-mapper/wiki/Premiers-pas) | [Les vues](https://github.com/oolphin/mind-mapper/wiki/Les-vues) · [Diagrammes](https://github.com/oolphin/mind-mapper/wiki/Diagrammes) | [RADIUS](https://github.com/oolphin/mind-mapper/wiki/RADIUS) |
+| [Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités) | [Chronologie](https://github.com/oolphin/mind-mapper/wiki/Chronologie-et-retour-arrière) · [Jour J](https://github.com/oolphin/mind-mapper/wiki/Jour-J) | [Accès de secours](https://github.com/oolphin/mind-mapper/wiki/Accès-de-secours) |
+| [Architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) | [Rapport et modèles](https://github.com/oolphin/mind-mapper/wiki/Rapport-et-modèles) | [Comptes](https://github.com/oolphin/mind-mapper/wiki/Comptes-et-personnalisation) |
 
 ## Participer
 
@@ -266,20 +233,10 @@ Mind Mapper est fait par des gens du terrain, pour des gens du terrain. Votre re
 
 - **Vous avez trouvé un bug ?** Ouvrez une [issue](https://github.com/oolphin/mind-mapper/issues/new/choose) avec le modèle « Bug ».
 - **Il vous manque quelque chose pour votre prochaine migration ?** Le modèle « Idée » est fait pour ça. Racontez l'intervention, on s'occupe de la fonctionnalité.
-- **Vous voulez coder ?** Lisez [CONTRIBUTING.md](CONTRIBUTING.md) : installation, conventions et façon de proposer une modification.
+- **Vous voulez coder ?** Lisez [CONTRIBUTING.md](CONTRIBUTING.md) et l'[architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) : installation, conventions et façon de proposer une modification.
 - **Une faille de sécurité ?** Pas d'issue publique, écrivez à contact@thetekitpro.fr (voir [SECURITY.md](SECURITY.md)).
 
 Si l'outil vous rend service, une ⭐ sur le dépôt aide d'autres équipes à le trouver.
-
-## Arborescence
-
-```
-install.sh  Installation complète en un fichier (et fabrication du fichier autonome)
-api/        API FastAPI, modèle SQLAlchemy, migrations Alembic, tests
-web/        Interface React + TypeScript + Vite
-docs/       Guide, installation, architecture, captures
-prototype/  Maquette autonome en un fichier HTML
-```
 
 ---
 

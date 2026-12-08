@@ -1,4 +1,4 @@
-"""Modèle de données. Voir docs/ARCHITECTURE.md, section 4."""
+"""Modèle de données. Voir la page Architecture du wiki, section 4."""
 
 import enum
 import uuid

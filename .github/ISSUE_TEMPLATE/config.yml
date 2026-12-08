@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/oolphin/mind-mapper/blob/main/SECURITY.md
     about: Pas d'issue publique pour une faille. Écrivez à contact@thetekitpro.fr.
   - name: Une question sur l'installation
-    url: https://github.com/oolphin/mind-mapper/blob/main/docs/INSTALLATION.md
+    url: https://github.com/oolphin/mind-mapper/wiki/Installation
     about: Les options, la mise à jour, le certificat et le port sont détaillés ici.

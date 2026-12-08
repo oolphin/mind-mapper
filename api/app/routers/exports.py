@@ -12,16 +12,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, report
+from .. import audit, custom, report
 from ..db import get_db
 from ..deps import client_ip, require
 from ..exports import data as export_data
+from ..exports.themes import ExportTheme
 from ..i18n import request_lang
 from ..models import Project, User
 from ..security import Action
@@ -50,6 +51,10 @@ class ExportIn(BaseModel):
     columns: list[str] | None = Field(default=None, max_length=40)
     lang: Literal["fr", "en"] | None = None
     tz: str | None = Field(default=None, max_length=64)
+    # Thème de présentation (clé d'un thème de la Personnalisation ; absent = celui par défaut)
+    theme: str | None = Field(default=None, max_length=40)
+    # Thème ajusté pour cet export seulement (si l'administrateur le permet), rien n'est enregistré
+    theme_custom: ExportTheme | None = None
 
 
 def _csv(ds: export_data.Dataset) -> bytes:
@@ -98,6 +103,12 @@ async def _export(
     if project is None or project.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable")
     lang = body.lang or request_lang(request)
+    themes = await custom.load(db, "exports")
+    theme = themes.pick(body.theme)
+    if body.theme_custom is not None:
+        if not themes.allow_custom:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Les thèmes ajustés à l'export sont désactivés")
+        theme = body.theme_custom
     ds = await export_data.gather(
         db,
         project,
@@ -106,6 +117,7 @@ async def _export(
         view=body.view,
         ids=body.ids,
         columns=body.columns,
+        export_theme=theme,
     )
     try:
         content = await run_in_threadpool(_render, fmt, ds)
@@ -122,7 +134,14 @@ async def _export(
         action=f"export_{fmt}",
         object_type="project",
         object_id=project.id,
-        after={"view": body.view, "rows": len(ds.rows), "filtered": ds.filtered, "lang": lang, "size": len(content)},
+        after={
+            "view": body.view,
+            "rows": len(ds.rows),
+            "filtered": ds.filtered,
+            "lang": lang,
+            "size": len(content),
+            "theme": "ajusté" if body.theme_custom is not None else theme.key,
+        },
     )
     await db.commit()
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", project.code)
@@ -156,8 +175,9 @@ async def export_all(
     request: Request,
     lang: Literal["fr", "en"] | None = None,
     tz: str | None = None,
+    theme: str | None = Query(None, max_length=40),
     user: User = Depends(require(Action.view)),
     db: AsyncSession = Depends(get_db),
 ):
     """Export de toute l'intervention, colonnes par défaut (lien direct, sans filtre)."""
-    return await _export(project_id, fmt, ExportIn(lang=lang, tz=tz), request, user, db)
+    return await _export(project_id, fmt, ExportIn(lang=lang, tz=tz, theme=theme), request, user, db)

@@ -19,6 +19,7 @@
 - [Rapport et modèles](Rapport-et-modèles)
 - [Recette](Recette)
 - [Exports de pilotage](Exports-de-pilotage)
+- [Thèmes des exports](Thèmes-des-exports)
 
 **Administrer**
 - [Comptes et personnalisation](Comptes-et-personnalisation)

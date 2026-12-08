@@ -23,6 +23,7 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.exports import data, pdf, pptx, xlsx
+from app.exports.themes import presets
 from app.models import Project
 
 OUT = Path(__file__).resolve().parent.parent / "exports"
@@ -71,6 +72,32 @@ async def main() -> None:
         montage([dossier[i] for i in (0, 2, 3, 4) if i < len(dossier)], 2, OUT / "dossier-pdf.png")
         slides = pages(work / "presentation.pdf", work / "s", 60)
         montage([slides[i] for i in (0, 1, 2, 4, 6, 7) if i < len(slides)], 3, OUT / "presentation.png")
+
+        # Thèmes livrés : couverture et synthèse de chaque thème, deux thèmes par ligne
+        shots = []
+        for theme in presets():
+            async with SessionLocal() as db:
+                project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+                themed = await data.gather(
+                    db, project, lang="fr", tz=ZoneInfo("Europe/Paris"), now=NOW, export_theme=theme
+                )
+            deck = work / f"theme-{theme.key}.pptx"
+            deck.write_bytes(pptx.build(themed))
+            run("soffice", "--headless", "--convert-to", "pdf", "--outdir", str(work), str(deck))
+            run(
+                "pdftoppm",
+                "-r",
+                "40",
+                "-png",
+                "-f",
+                "1",
+                "-l",
+                "2",
+                str(deck.with_suffix(".pdf")),
+                str(work / f"t-{theme.key}"),
+            )
+            shots += sorted(work.glob(f"t-{theme.key}-*.png"))
+        montage(shots, 4, OUT / "themes-presentation.png", gap=12)
     print("Aperçus écrits dans", OUT)
 
 

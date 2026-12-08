@@ -19,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import kinds
+from .exports.themes import ExportThemes
 from .models import AppSetting
 
 HEX = r"^#[0-9a-fA-F]{6}$"
@@ -362,6 +363,7 @@ SECTIONS = {
     "trash": Trash,
     "checks": Checks,
     "map": MapMove,
+    "exports": ExportThemes,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

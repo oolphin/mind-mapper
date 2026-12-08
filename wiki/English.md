@@ -41,6 +41,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Couleurs](Couleurs) | colour coding of phases, tasks and interventions, shown in every view and export |
 | [Recette](Recette) | acceptance sign-off for a task, a phase or the whole intervention, reserves to lift, PDF acceptance record |
 | [Exports de pilotage](Exports-de-pilotage) | steering exports: Excel workbook with pivot table and charts, PDF pack, PowerPoint slides, CSV |
+| [Thèmes des exports](Thèmes-des-exports) | themes for exported files: solid, gradient, band or diagonal backgrounds in your own colours, readable text guaranteed |
 | [Comptes et personnalisation](Comptes-et-personnalisation) | accounts, language, theme, labels |
 | [Sécurité](Sécurité) | brute force, two-factor, sessions, HTTPS certificates |
 | [RADIUS](RADIUS) | domain accounts over RADIUS |

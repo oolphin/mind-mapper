@@ -34,6 +34,7 @@ export function NotifyAdmin() {
       teams: f.get("teams") === "on",
       webhook: f.get("webhook") === "on",
       allow_private: f.get("allow_private") === "on",
+      report_external: f.get("report_external") === "on",
       public_url: String(f.get("public_url") ?? "").trim().replace(/\/+$/, ""),
       smtp: {
         host: String(f.get("host") ?? "").trim(),
@@ -67,10 +68,11 @@ export function NotifyAdmin() {
           <label className="chk"><input type="checkbox" name="webhook" defaultChecked={c.webhook} /> {t("Webhook générique (JSON en POST)")}</label>
           <label className="chk"><input type="checkbox" name="allow_private" defaultChecked={c.allow_private} /> {t("Autoriser les webhooks vers le réseau local (10.x, 192.168.x…)")}</label>
           <p className="note small">{t("Les adresses du serveur lui-même (127.0.0.1, localhost) restent toujours refusées.")}</p>
+          <label className="chk"><input type="checkbox" name="report_external" defaultChecked={!!c.report_external} /> {t("Rapports planifiés : permettre l'envoi à des adresses sans compte (client, direction)")}</label>
         </fieldset>
         <label>{t("Adresse de l'application dans les messages")}
           <input name="public_url" type="url" defaultValue={c.public_url} placeholder={`https://${location.host}`} />
-          <span className="note small">{t("Facultatif : sert au lien « Ouvrir » des mails et des cartes Teams.")}</span>
+          <span className="note small">{t("Facultatif : sert au lien « Ouvrir » des mails et des cartes Teams, et aux adresses des abonnements d'agenda.")}</span>
         </label>
         <fieldset className="stackv">
           <legend>{t("Serveur mail (SMTP)")}</legend>

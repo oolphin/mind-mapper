@@ -432,7 +432,8 @@ async def _run(
                     project_id=project.id,
                     event="report",
                     title=_t(lang, "bell", name=r.name)[:300],
-                    body=text.body,
+                    # Dans la cloche, l'en-tête suffit (avancement, fenêtre) ; le détail est dans le mail.
+                    body=text.body.split("\n\n")[0],
                     created_at=now,
                 )
             )

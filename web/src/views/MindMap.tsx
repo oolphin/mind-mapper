@@ -60,6 +60,8 @@ type CardData = {
   cleared: boolean;
   /** Couleur de repérage affichée (la sienne ou celle d'un parent), vide s'il n'y en a pas. */
   tint: Tint | null;
+  /** Nombre de commentaires de la tâche (pastille), 0 s'il n'y en a pas. */
+  comments?: number;
   onStatus: (nodeId: string, status: Status) => void;
   onToggle: (nodeId: string) => void;
   onCheck: (nodeId: string, itemId: string, done: boolean) => void;
@@ -121,7 +123,7 @@ function factRow(f: Fact): [string, string] {
 }
 
 function TaskCard({ data, selected }: NodeProps<Card>) {
-  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, tint, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
+  const { node, prog, kids, who, waiting, critical, canEdit, canStatus, open, dropTarget, look, celebrate, cleared, tint, comments = 0, onStatus, onToggle, onCheck, onAssign, onUnassign } = data;
   const checks = open ? node.checklist : node.checklist.slice(0, TILE_CHECKS);
   const hidden = node.checklist.length - checks.length;
   const cols = node.checklist_columns?.length ? node.checklist_columns : null;
@@ -174,6 +176,11 @@ function TaskCard({ data, selected }: NodeProps<Card>) {
           ) : <i className={`dot s-${node.status}`} aria-label={STATUS_LABEL[node.status]} />}
           <span title={node.title}>{node.title}</span>
           <AcceptanceBadge acc={node.acceptance} iconOnly />
+          {comments > 0 && (
+            <span className="ccount" title={t("{n} commentaire(s)", { n: comments })} aria-label={t("{n} commentaire(s)", { n: comments })}>
+              <Icon name="comment" size={11} />{comments}
+            </span>
+          )}
         </div>
         <ProgressRing pct={prog.pct} state={prog.state} size={master ? 36 : 30}
           label={t("{title} : {pct} % d'avancement", { title: node.title, pct: prog.pct })} />
@@ -376,6 +383,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const { data = NONE, isPending, error } = useQuery({ queryKey: ["nodes", projectId], queryFn: () => api.nodes(projectId), refetchInterval: live });
   const deps = useQuery({ queryKey: ["deps", projectId], queryFn: () => api.dependencies(projectId), refetchInterval: live });
   const directory = useQuery({ queryKey: ["directory"], queryFn: api.directory });
+  const commentCounts = useQuery({ queryKey: ["comment-counts", projectId], queryFn: () => api.commentCounts(projectId), refetchInterval: live });
   // Chemin critique de la chronologie, surligné sur les tuiles si on le demande.
   const [showCrit, setShowCrit] = useState(() => localStorage.getItem(CRIT_KEY) !== "0");
   // Liens de dépendance (pointillés « avant ») : affichés par défaut, masquables quand la carte est chargée.
@@ -612,7 +620,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         node: n, prog: prog.get(n.id)!, kids: kidCount.get(n.id) ?? 0, look: looks.get(n.id) ?? "",
         who: n.assignees.map((a) => ({ id: a.user_id, name: names.get(a.user_id) ?? "?", lead: a.is_lead })),
         waiting: waiting.get(n.id) ?? [], critical: critical.has(n.id), canEdit, canStatus, open: opened.has(n.id), dropTarget: false, celebrate: party.has(n.id),
-        cleared: cleared.has(n.id), tint: tinted.get(n.id) ?? null, onStatus, onToggle, onCheck, onAssign, onUnassign,
+        cleared: cleared.has(n.id), tint: tinted.get(n.id) ?? null, comments: commentCounts.data?.[n.id] ?? 0, onStatus, onToggle, onCheck, onAssign, onUnassign,
       },
     }));
     // Avec le filtre par personne, un lien s'estompe dès qu'un de ses deux bouts est estompé.
@@ -634,7 +642,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       })),
     ];
     return { nodes, edges };
-  }, [data, depList, showDeps, directory.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes, tinted]);
+  }, [data, depList, showDeps, directory.data, commentCounts.data, byId, canEdit, canStatus, opened, onStatus, onToggle, onCheck, onAssign, onUnassign, prog, looks, critical, party, cleared, sizes, tinted]);
 
   // Les tâches mises en avant par le filtre sont cadrées à l'écran.
   useEffect(() => {

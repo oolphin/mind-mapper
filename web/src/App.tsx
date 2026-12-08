@@ -14,6 +14,7 @@ import { DayJ } from "./views/DayJ";
 import { NotifyAdmin } from "./views/NotifyAdmin";
 import { RadiusAdmin } from "./views/RadiusAdmin";
 import { NotifySettings } from "./views/NotifySettings";
+import { CalendarFeeds } from "./views/CalendarFeeds";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
@@ -290,6 +291,7 @@ export function App() {
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
             {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
             <NotifySettings />
+            <CalendarFeeds />
           </div>
         )}
       </main>

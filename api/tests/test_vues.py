@@ -21,6 +21,26 @@ async def test_mes_taches(ctx):
     assert t["project_code"] == "LYO-REIP"
     assert t["path"] == [root["title"], child["title"]]
     assert t["is_lead"] is True and t["can_status"] is True
+    assert t["checklist"] == [] and t["checklist_columns"] is None
+
+    # La check-list suit, colonnes comprises, pour la cocher depuis « Mes tâches »
+    body = {
+        "columns": ["Serveur", "IP"],
+        "items": [{"label": "srv1", "cells": ["srv1", "10.0.0.1"]}, {"label": "srv2", "cells": ["srv2", "10.0.0.2"]}],
+    }
+    r = await chef.post(f"/api/projects/{pid}/nodes/{sub['id']}/checklist/paste", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    t = (await tech.get("/api/me/tasks")).json()[0]
+    assert t["checklist_columns"] == ["Serveur", "IP"]
+    assert [c["cells"] for c in t["checklist"]] == [["srv1", "10.0.0.1"], ["srv2", "10.0.0.2"]]
+    assert (t["items_done"], t["items_total"]) == (0, 2)
+    item = t["checklist"][1]["id"]
+    r = await tech.put(
+        f"/api/projects/{pid}/checklist/{item}", json={"is_done": True}, headers={"X-CSRF-Token": csrf_t}
+    )
+    assert r.status_code == 200, r.text
+    t = (await tech.get("/api/me/tasks")).json()[0]
+    assert [c["is_done"] for c in t["checklist"]] == [False, True] and t["items_done"] == 1
 
     # Le statut se change ensuite par la route habituelle, avec la version rendue
     r = await tech.patch(

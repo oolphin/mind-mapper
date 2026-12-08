@@ -104,5 +104,7 @@ export function useHistory(projectId: string): History {
 /** Vrai si la touche vient d'un champ de saisie : on laisse alors le navigateur annuler la frappe. */
 export function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  // Une case qu'on vient de cocher garde le focus : Ctrl+Z doit quand même annuler la coche.
+  if (target instanceof HTMLInputElement && ["checkbox", "radio", "button", "submit", "reset"].includes(target.type)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }

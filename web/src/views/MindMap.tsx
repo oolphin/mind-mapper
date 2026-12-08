@@ -24,6 +24,7 @@ import { fmtDuration } from "../duration";
 import { curve, facingSides, fanPath, type Rect, sharedBend } from "../edgeRoute";
 import { placeAll } from "../layout";
 import { newlyCleared } from "../pasteList";
+import { ChecklistProvider } from "../components/ChecklistBlock";
 import { type Fact, readOpen, tileFacts, toggleOpen } from "../tileInfo";
 import { type Filter, isWorkView, NO_FILTER, type WorkView } from "../workViews";
 import { BoardView } from "./work/BoardView";
@@ -539,6 +540,8 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const checkRef = useRef(check.mutate);
   checkRef.current = check.mutate;
   const onCheck = useCallback((nodeId: string, itemId: string, done: boolean) => checkRef.current({ nodeId, itemId, done }), []);
+  // Les mêmes coches dans les vues en lignes (Arbre, Liste, Tableau, Charge).
+  const listActions = useMemo(() => ({ onCheck: canStatus ? onCheck : undefined, cleared }), [canStatus, onCheck, cleared]);
   const [sizes, setSizes] = useState<Map<string, number>>(() => new Map());
   // Tuiles agrandies : toutes les informations visibles, gardées d'une visite à l'autre.
   const [opened, setOpened] = useState<Set<string>>(() => readOpen(localStorage.getItem(OPEN_KEY(projectId))));
@@ -938,7 +941,9 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const link = pendingLink && { s: byId.get(pendingLink.source), t: byId.get(pendingLink.target) };
   return (
     <Workspace tools={tools} map={view !== "carte" ? (
+      <ChecklistProvider value={listActions}>
       <div className="workwrap">
+        <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
         {view === "arbre" && (
           <TreeView projectId={projectId} data={data} prog={prog} nameOf={nameOf} selected={selected} onSelect={setSelected} meId={me.data?.id}
@@ -949,7 +954,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
               onMove: (id, to, label) => { const n = byId.get(id); if (n) actions.reorder(n, to, data, label).then(ok, fail); },
             }} />
         )}
-        {view === "charge" && <LoadView projectId={projectId} data={data} nameOf={nameOf} selected={selected} onSelect={setSelected}
+        {view === "charge" && <LoadView projectId={projectId} data={data} nameOf={nameOf} selected={selected} onSelect={setSelected} canStatus={canStatus}
           onMove={canEdit ? (id, to, label) => { const n = byId.get(id); if (n) actions.reorder(n, to, data, label).then(ok, fail); } : undefined} />}
         {view === "liste" && (
           <ListView projectId={projectId} data={data} prog={prog} filter={filter} nameOf={nameOf} selected={selected} onSelect={setSelected}
@@ -981,6 +986,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         {notice && <UndoToast message={notice.message} onClose={closeNotice}
           onUndo={() => { if (history.nextUndo === notice.step) void run("undo"); }} />}
       </div>
+      </ChecklistProvider>
     ) : (
       <div className="card map">
         <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>

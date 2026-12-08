@@ -4,6 +4,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useMemo, useState } from "react";
 import { api, type BoardSettings, type PlanNode, STATUS_LABEL, type Status } from "../../api";
+import { ChecklistBlock, ChecklistChip, ChecklistSwitch, useChecklistDisplay } from "../../components/ChecklistBlock";
 import { StatusButton } from "../../components/StatusButton";
 import { t } from "../../i18n";
 import type { Progress } from "../../progress";
@@ -22,6 +23,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
   onStatus: (id: string, s: Status) => void; onError: (e: Error) => void;
 }) {
   const qc = useQueryClient();
+  const checklists = useChecklistDisplay(projectId);
   const [lanes, setLanes] = useStored<Lanes>("mm.tableau.couloirs", "aucun", isLanes);
   const board = useQuery({ queryKey: ["board", projectId], queryFn: () => api.board(projectId) });
   const wip = board.data?.wip ?? {};
@@ -84,6 +86,7 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
           {canStatus ? t("Glissez une carte dans une autre colonne pour changer son statut (Ctrl+Z pour revenir).")
             : t("Lecture seule : votre rôle ne permet pas de changer les statuts.")}
         </span>
+        <ChecklistSwitch display={checklists} />
         {canEdit && <button type="button" className={`btn ghost small${editing ? " on" : ""}`} aria-expanded={editing} onClick={() => setEditing((v) => !v)}
           title={t("Nombre maximum de tâches par colonne, pour toute l'équipe")}>{t("Limites des colonnes")}</button>}
       </div>
@@ -121,7 +124,6 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
                   {lane.cells[s].map((n) => {
                     const p = prog.get(n.id);
                     const path = pathOf(n.id, byId);
-                    const done = n.checklist.filter((c) => c.is_done).length;
                     return (
                       <article key={n.id} className={`bcard s-${n.status}${selected === n.id ? " sel" : ""}${dragId === n.id ? " lifting" : ""}`}
                         draggable={canStatus} aria-grabbed={dragId === n.id}
@@ -139,11 +141,12 @@ export function BoardView({ projectId, data, prog, filter, nameOf, people, selec
                         <div className="bcmeta">
                           <PriorityPill value={n.moscow} />
                           <Due node={n} />
-                          {n.checklist.length > 0 && <span className="pts" title={t("{done}/{total} points cochés", { done, total: n.checklist.length })}>☑ {done}/{n.checklist.length}</span>}
+                          <ChecklistChip node={n} display={checklists} />
                           <span className="spacer" />
                           <Faces who={n.assignees.map((a) => ({ id: a.user_id, name: nameOf(a.user_id), lead: a.is_lead }))} />
                         </div>
                         {p && n.checklist.length > 0 && <div className={`bar r-${p.state}`}><b style={{ width: `${p.pct}%` }} /></div>}
+                        {checklists.shown(n.id) && n.checklist.length > 0 && <ChecklistBlock node={n} canCheck={canStatus} />}
                       </article>
                     );
                   })}

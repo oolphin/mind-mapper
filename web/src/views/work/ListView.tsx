@@ -7,6 +7,7 @@
 // Tri, regroupement et colonnes affichées sont des choix de chacun, gardés par le navigateur.
 import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { type Kind, type Moscow, type NodeChanges, type PlanNode, STATUS_LABEL, type Status } from "../../api";
+import { ChecklistChip, type ChecklistDisplayApi, ChecklistRow, ChecklistSwitch, useChecklistDisplay } from "../../components/ChecklistBlock";
 import { Icon, type IconName } from "../../components/Icon";
 import { Popover, usePop } from "../../components/Popover";
 import { ProgressRing } from "../../components/ProgressRing";
@@ -62,6 +63,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
   const [cols, setCols] = useStored<Col[]>("mm.liste.colonnes", DEFAULT_COLS, isCols);
   const [folded, setFolded] = useStored<string[]>(`mm.liste.replies.${projectId}`, [], isIds);
   const [opened, setOpened] = useStored<string[]>(`mm.liste.ouverts.${projectId}`, [], isIds);
+  const checklists = useChecklistDisplay(projectId);
   const open = useMemo(() => new Set(opened), [opened]);
   const closedSecs = useMemo(() => new Set(folded), [folded]);
   const [adding, setAdding] = useState<string | null>(null);
@@ -157,6 +159,7 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
             </div>
           )}
         </Menu>
+        <ChecklistSwitch display={checklists} />
         <Menu icon="columns" label={t("Options")}>
           {() => (
             <div className="menu">
@@ -246,7 +249,9 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
                   <TaskRow row={r} cols={shown.map((c) => c.id)} prog={prog.get(r.node.id)} nameOf={nameOf} people={people}
                     path={group !== "phase" ? pathOf(r.node) : ""} selected={selected === r.node.id} open={open.has(r.node.id) || filtered}
                     canEdit={canEdit} canStatus={canStatus} actions={actions} onSelect={onSelect} onToggle={() => toggleOpen(r.node.id)} move={move} data={data}
-                    onAddSub={group === "phase" && !filtered ? () => { openTask(r.node.id); setAdding(`sub:${r.node.id}`); } : undefined} />
+                    onAddSub={group === "phase" && !filtered ? () => { openTask(r.node.id); setAdding(`sub:${r.node.id}`); } : undefined}
+                    checklists={checklists} />
+                  <ChecklistRow node={r.node} span={span} depth={r.depth} canCheck={canStatus} display={checklists} />
                   {(subAdd.get(i) ?? []).map((parent) => (
                     <tr key={`sub:${parent.node.id}`} className="addrow">
                       <td colSpan={span}>
@@ -289,10 +294,11 @@ export function ListView({ projectId, data, prog, filter, nameOf, people, select
 }
 
 /** Une ligne de tâche : coche, nom modifiable, sous-tâches, puis les colonnes choisies. */
-function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub, move, data }: {
+function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdit, canStatus, actions, onSelect, onToggle, onAddSub, move, data, checklists }: {
   row: Row<PlanNode>; cols: Col[]; prog?: Progress; nameOf: (id: string) => string; people: { id: string; name: string }[];
   path: string; selected: boolean; open: boolean; canEdit: boolean; canStatus: boolean; actions: ListActions;
   onSelect: (id: string) => void; onToggle: () => void; onAddSub?: () => void; move: TreeMove; data: PlanNode[];
+  checklists: ChecklistDisplayApi;
 }) {
   const n = row.node;
   const done = n.status === "termine";
@@ -317,9 +323,7 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
           </span>
         ) : null;
       case "checklist":
-        return n.checklist.length > 0
-          ? <span className="pts">{t("{done}/{n} points", { done: n.checklist.filter((x) => x.is_done).length, n: n.checklist.length })}</span>
-          : null;
+        return <ChecklistChip node={n} display={checklists} />;
     }
   };
   return (
@@ -350,6 +354,7 @@ function TaskRow({ row, cols, prog, nameOf, people, path, selected, open, canEdi
               {row.kids}<Icon name="subtasks" size={13} />
             </button>
           )}
+          {!cols.includes("checklist") && <ChecklistChip node={n} display={checklists} />}
           {path && <span className="rowpath" title={path}>{path}</span>}
           <span className="rowtools">
             <MoveButtons node={n} data={data} move={move} />

@@ -29,7 +29,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 |---|---|
 | [Premiers pas](Premiers-pas) | first sign-in, first intervention, creating one from a document, export and import |
 | [La carte](La-carte) | the mind map: tiles, links, dependencies, status, progress, undo |
-| [Check-lists](Check-lists) | pasted lists, ticking on the map, automatic checks |
+| [Check-lists](Check-lists) | pasted lists, ticking on the map and in the tree, list, board, workload and My tasks views, automatic checks |
 | [Chronologie et retour arrière](Chronologie-et-retour-arrière) | Gantt, critical path, point of no return |
 | [Les vues](Les-vues) | tree, list, board, calendar, workload, home page, my tasks, reordering |
 | [Équipes](Équipes) | teams, managers, field workers, shared tasks, member profile |

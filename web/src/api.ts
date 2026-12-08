@@ -112,6 +112,9 @@ export interface MyTask {
   items_done: number; items_total: number; is_lead: boolean; can_status: boolean;
   /** Passage à « terminé » (absent sur une ancienne API). */
   finished_at?: string | null;
+  /** La check-list, pour la cocher depuis « Mes tâches » (absente sur une ancienne API). */
+  checklist?: ChecklistItem[];
+  checklist_columns?: string[] | null;
 }
 /** Chiffres de l'accueil sur une période : mes tâches terminées et l'activité de chaque collaborateur. */
 export interface HomeStats {

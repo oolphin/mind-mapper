@@ -9,8 +9,9 @@
 // Les dates viennent de la chronologie (dépendances, durées, fenêtre) : rien n'est stocké à part.
 // Les réglages (période, unité, heures par jour, week-end, seuil) restent dans le navigateur.
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { api, type PlanNode } from "../../api";
+import { ChecklistChip, ChecklistRow, ChecklistSwitch, useChecklistDisplay } from "../../components/ChecklistBlock";
 import { Icon } from "../../components/Icon";
 import { initials } from "../../components/ModeSwitch";
 import { fmtDuration, fromLocalInput, toLocalInput } from "../../duration";
@@ -35,8 +36,10 @@ const isPreset = (v: unknown): v is LoadPreset => PRESETS.some((p) => p.id === v
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const NO_NODES: PlanNode[] = [];
 
-export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }: {
+export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, canStatus = false }: {
   projectId: string; data: PlanNode[]; nameOf: (id: string) => string; selected: string | null; onSelect: (id: string) => void;
+  /** Droit de cocher les check-lists. */
+  canStatus?: boolean;
   /** Reclasser les lignes ; absent sans le droit de modifier la structure. */
   onMove?: MoveFn;
 }) {
@@ -44,6 +47,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
   const [opts, setOpts] = useStored<Settings>("mm.charge.reglages", DEFAULTS, isSettings);
   const [preset, setPreset] = useStored<LoadPreset>(`mm.charge.periode.${projectId}`, "intervention", isPreset);
   const [folded, setFolded] = useStored<string[]>(`mm.charge.replies.${projectId}`, [], isIds);
+  const checklists = useChecklistDisplay(projectId);
   const [custom, setCustom] = useState<{ from: Date; to: Date } | null>(null);
   const s = sched.data;
   const reorder = useTreeMove({
@@ -129,6 +133,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
           </select>
         </label>
         <label className="fcheck"><input type="checkbox" checked={opts.onlyPeriod} onChange={(e) => set({ onlyPeriod: e.target.checked })} />{t("Seulement les tâches de la période")}</label>
+        <ChecklistSwitch display={checklists} />
       </div>
       <p className="note small ld-cap">
         {t("Du {a} au {b} : chaque personne peut travailler {cap} sur cette période.", {
@@ -152,7 +157,8 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
                 const n = r.node, isParent = parents.has(n.id), closed = folded.includes(n.id);
                 const row = load.cells.get(n.id);
                 return (
-                  <tr key={n.id} {...reorder.rowProps(n.id)} onClick={() => onSelect(n.id)}
+                  <Fragment key={n.id}>
+                  <tr {...reorder.rowProps(n.id)} onClick={() => onSelect(n.id)}
                     className={`${isParent ? "parent" : ""}${selected === n.id ? " sel" : ""} s-${n.status} ${reorder.rowProps(n.id).className}`}>
                     <th scope="row" className="c-title">
                       <span className="tv-title" style={{ ["--lvl" as string]: r.depth }}>
@@ -164,6 +170,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
                           </button>
                         ) : <span className="fold" aria-hidden="true" />}
                         <span className="tv-name">{n.title}</span>
+                        <ChecklistChip node={n} display={checklists} />
                         <MoveButtons node={n} data={data} move={reorder} />
                       </span>
                     </th>
@@ -179,6 +186,8 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove }
                       );
                     })}
                   </tr>
+                  <ChecklistRow node={n} span={cols.length + 1} depth={r.depth} canCheck={canStatus} display={checklists} />
+                  </Fragment>
                 );
               })}
             </tbody>

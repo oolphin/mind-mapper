@@ -46,7 +46,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 
 - 🗺️ **Une carte qui se manipule.** Phases, jalons et tâches en mind map : on glisse, on rattache, on tire une dépendance, Ctrl+Z rattrape tout.
 - 🗂️ **Le même plan, sept façons de le lire.** Carte, arbre, liste, tableau, calendrier, charge et chronologie, avec un rangement libre des tâches et un accueil qui dit par quoi commencer.
-- ✅ **Des check-lists qui servent sur le terrain.** Collées depuis Excel, cochées sur la carte, et même vérifiées toutes seules (ping, port, page web, DNS).
+- ✅ **Des check-lists qui servent sur le terrain.** Collées depuis Excel, cochées sur la carte comme dans l'arbre, la liste, le tableau ou Mes tâches, et même vérifiées toutes seules (ping, port, page web, DNS).
 - 🕒 **La nuit de bascule sous contrôle.** Chemin critique, point de non-retour, plan de retour arrière et un écran jour J pour suivre l'heure et l'avancement.
 - 🧭 **Trente-huit diagrammes.** PERT, Gantt prévu / réel, burndown, courbe en S, Ishikawa, matrice des risques, SWOT… tous recalculés depuis la carte.
 - 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.

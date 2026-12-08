@@ -395,6 +395,34 @@ class Modules(BaseModel):
     portfolio: PortfolioModule = PortfolioModule()
 
 
+class ChangePolicy(BaseModel):
+    """Règles des demandes de changement (voir app/changes.py)."""
+
+    # Membres du comité des changements (CAB) : approbateurs par défaut de toutes les interventions.
+    # Vide : ce sont les chefs de projet de chaque intervention.
+    cab: list[str] = Field(default=[], max_length=50)
+    # Nombre d'avis favorables qu'il faut au comité par défaut (les approbateurs désignés, eux, signent tous).
+    quorum: int = Field(default=1, ge=1, le=10)
+    # Une période de gel bloque la soumission des changements standard et normaux.
+    freeze_blocks: bool = True
+    # Délai de prévenance d'un changement normal, en jours (0 = aucun).
+    lead_days: int = Field(default=0, ge=0, le=60)
+    # Le jour J ne démarre pas tant que l'intervention n'a pas de changement approuvé.
+    gate_dayj: bool = False
+
+    @field_validator("cab")
+    @classmethod
+    def _ids(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in v:
+            raw = str(raw).strip().lower()
+            if not re.fullmatch(r"[0-9a-f-]{36}", raw):
+                raise ValueError("identifiant de compte invalide")
+            if raw not in out:
+                out.append(raw)
+        return out
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -407,6 +435,7 @@ SECTIONS = {
     "map": MapMove,
     "exports": ExportThemes,
     "modules": Modules,
+    "changes": ChangePolicy,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

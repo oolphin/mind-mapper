@@ -642,6 +642,132 @@ class AcceptanceReserve(Base):
     lift_comment: Mapped[str | None] = mapped_column(Text)
 
 
+class ChangeRequest(Timestamped, Base):
+    """Demande de changement (RFC) d'une intervention, avec son circuit d'approbation.
+
+    Le cycle et les règles (qui approuve, fenêtres de maintenance, périodes de gel) sont décrits
+    dans app/changes.py. Une intervention peut porter plusieurs demandes : une par lot de
+    bascule, par exemple. Chaque étape est gardée dans history, en plus du journal d'audit.
+    """
+
+    __tablename__ = "change_request"
+    __table_args__ = (UniqueConstraint("project_id", "number"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    # Numéro dans l'intervention (RFC-001, RFC-002…)
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    # standard (pré-approuvé), normal, urgent
+    category: Mapped[str] = mapped_column(String(16), default="normal")
+    # brouillon, soumis, approuve, refuse, en_cours, termine, annule
+    state: Mapped[str] = mapped_column(String(16), default="brouillon")
+    description: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    impact: Mapped[str | None] = mapped_column(Text)
+    services: Mapped[str | None] = mapped_column(Text)
+    rollback: Mapped[str | None] = mapped_column(Text)
+    tests: Mapped[str | None] = mapped_column(Text)
+    communication: Mapped[str | None] = mapped_column(Text)
+    # Analyse de risque : probabilité et impact de 1 à 5
+    risk_probability: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    risk_impact: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    # Coupure de service prévue, en minutes (0 = sans coupure)
+    downtime_min: Mapped[int | None] = mapped_column(Integer)
+    planned_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    planned_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Date du passage en comité (CAB), facultative
+    cab_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    round: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Approbateurs désignés (identifiants de comptes). Vide : CAB de la Personnalisation, sinon chefs de projet.
+    approvers: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Avis du passage en cours : [{"by", "decision": "approuve"|"refuse", "comment", "at"}]
+    approvals: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # succes, partiel, echec, retour_arriere
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    review: Mapped[str | None] = mapped_column(Text)
+    history: Mapped[list[dict]] = mapped_column(JSON, default=list)
+
+
+class ChangeWindow(Timestamped, Base):
+    """Fenêtre de maintenance (créneau où l'on a le droit d'intervenir) ou période de gel
+    (aucun changement, sauf urgence). Sans intervention : vaut pour toutes."""
+
+    __tablename__ = "change_window"
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    # maintenance, gel
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(160))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Répétée chaque semaine au même créneau, jusqu'à « until » (vide = sans fin)
+    weekly: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class DocTemplate(Timestamped, Base):
+    """Modèle de livrable (DAT, DEX, procédure de retour arrière, fiche de changement…).
+
+    Le texte est écrit en Markdown simple avec des champs {{…}} remplis depuis l'intervention
+    (voir app/deliverables). Les modèles d'origine (builtin) se modifient et se rétablissent.
+    """
+
+    __tablename__ = "doc_template"
+    kind: Mapped[str] = mapped_column(String(24))
+    name: Mapped[str] = mapped_column(String(120))
+    lang: Mapped[str] = mapped_column(String(2), default="fr")
+    description: Mapped[str | None] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text)
+    # Clé du modèle d'origine dont celui-ci est la version (« dat:fr »), vide pour un modèle ajouté
+    builtin: Mapped[str | None] = mapped_column(String(24), unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class ProjectDoc(Timestamped, Base):
+    """Livrable d'une intervention, créé depuis un modèle puis retouché pour elle."""
+
+    __tablename__ = "project_doc"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    template_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("doc_template.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(200))
+    lang: Mapped[str] = mapped_column(String(2), default="fr")
+    body: Mapped[str] = mapped_column(Text)
+    # brouillon, relecture, valide, livre
+    status: Mapped[str] = mapped_column(String(16), default="brouillon")
+    # Numéro affiché dans le cartouche (« 0.1 », « 1.0 »)
+    doc_version: Mapped[str] = mapped_column(String(16), default="0.1")
+    # Demande de changement concernée (fiche RFC), facultative
+    change_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("change_request.id", ondelete="SET NULL"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class ProjectDocRevision(Base):
+    """Version figée d'un livrable, gardée à chaque livraison : on retélécharge exactement ce qui
+    a été remis, même si la carte a bougé depuis."""
+
+    __tablename__ = "project_doc_revision"
+    __table_args__ = (UniqueConstraint("doc_id", "number"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    doc_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_doc.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    doc_version: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
+    # Document rendu : liste de blocs (voir app/deliverables/render.py)
+    blocks: Mapped[list] = mapped_column(Json)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class NodeLive(Base):
     """Suivi du jour J d'une tâche : début et fin réels, blocage signalé et sa raison.
 

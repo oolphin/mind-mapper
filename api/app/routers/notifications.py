@@ -111,6 +111,7 @@ class Events(BaseModel):
     dependency_done: bool = True
     blocked: bool = True
     acceptance: bool = True
+    change: bool = True
 
 
 class Channels(BaseModel):

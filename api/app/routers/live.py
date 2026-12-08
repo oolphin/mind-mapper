@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, notify
+from .. import audit, custom, notify
+from .. import changes as change_rules
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, project_role, require
 from ..models import (
@@ -88,6 +89,16 @@ async def on_status(
 ) -> None:
     """À appeler quand le statut d'une tâche change, avant le commit."""
     now = datetime.now(UTC)
+    if new == NodeStatus.en_cours and old != NodeStatus.en_cours:
+        # Demandes de changement : le premier démarrage fait passer les changements approuvés
+        # « en cours » ; si la Personnalisation l'exige, rien ne démarre sans changement approuvé.
+        if old == NodeStatus.a_faire and (await custom.load(db, "changes")).gate_dayj:
+            if not change_rules.ready_for_dayj(await change_rules.project_changes(db, node.project_id)):
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "Aucun changement approuvé pour cette intervention : le démarrage attend l'accord du CAB",
+                )
+        await change_rules.on_task_started(db, node.project_id, actor)
     live = await _live(db, node.id)
     if new == NodeStatus.en_cours and live.started_at is None:
         live.started_at = now
@@ -243,6 +254,16 @@ class Totals(BaseModel):
     percent: int = 0
 
 
+class LiveChange(BaseModel):
+    id: uuid.UUID
+    ref: str
+    title: str
+    state: str
+    category: str
+    planned_start: datetime | None = None
+    planned_end: datetime | None = None
+
+
 class Board(BaseModel):
     now: datetime
     project: LiveProject
@@ -253,6 +274,9 @@ class Board(BaseModel):
     blocked: list[LiveTask]
     unassigned: list[LiveTask]
     recent: list[LiveTask]
+    # Demandes de changement de l'intervention, et si le démarrage attend leur approbation
+    changes: list[LiveChange] = []
+    change_gate: bool = False
 
 
 def _tree_order(nodes: list[PlanNode]) -> dict[uuid.UUID, int]:
@@ -392,6 +416,20 @@ async def board(project_id: uuid.UUID, user: User = Depends(require(Action.view)
         blocked=[task(n) for n in work if n.status == NodeStatus.bloque],
         unassigned=[task(n) for n in work if not n.assignees and n.status in (NodeStatus.en_cours, NodeStatus.bloque)],
         recent=[task(n) for n in finished[:8]],
+        changes=[
+            LiveChange(
+                id=c.id,
+                ref=change_rules.ref(c),
+                title=c.title,
+                state=c.state,
+                category=c.category,
+                planned_start=c.planned_start,
+                planned_end=c.planned_end,
+            )
+            for c in await change_rules.project_changes(db, project_id)
+            if c.state not in ("annule",)
+        ],
+        change_gate=(await custom.load(db, "changes")).gate_dayj,
     )
 
 

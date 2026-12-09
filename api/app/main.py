@@ -1,13 +1,17 @@
 import asyncio
 import contextlib
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from . import logs as app_logs
 from . import scheduled
 from .config import get_settings
 from .db import SessionLocal
+from .deps import client_ip
 from .i18n import Translate
 from .middleware import Protections
 from .routers import (
@@ -27,6 +31,7 @@ from .routers import (
     exports,
     library,
     live,
+    logs,
     notifications,
     portal,
     preferences,
@@ -51,12 +56,22 @@ from .routers import (
 cfg = get_settings()
 
 
+# Avertissements et erreurs gardés en base pour l'onglet Journaux (voir app/logs.py)
+app_logs.install_handler()
+http_log = logging.getLogger("mind_mapper.http")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Boucle des rapports planifiés, dans chaque processus (voir app/scheduled.py)."""
-    task = asyncio.create_task(scheduled.loop(SessionLocal)) if cfg.scheduler else None
+    """Boucles de fond, dans chaque processus : rapports planifiés (app/scheduled.py) et
+    journaux (écriture des erreurs, envoi syslog, conservation : app/logs.py)."""
+    tasks = (
+        [asyncio.create_task(scheduled.loop(SessionLocal)), asyncio.create_task(app_logs.loop(SessionLocal))]
+        if cfg.scheduler
+        else []
+    )
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -82,6 +97,25 @@ app.add_middleware(
 app.add_middleware(Protections)
 # Ajouté en dernier, donc exécuté en premier : il voit aussi les refus de Protections.
 app.add_middleware(Translate)
+
+
+@app.middleware("http")
+async def unhandled_errors(request: Request, call_next):
+    """Erreur non prévue : notée dans les journaux avec la route, réponse 500 sans détail technique."""
+    try:
+        return await call_next(request)
+    except Exception:  # noqa: BLE001
+        http_log.exception(
+            "Erreur non gérée sur %s %s",
+            request.method,
+            request.url.path,
+            extra={
+                "mm_method": request.method,
+                "mm_path": request.url.path,
+                "mm_ip": client_ip(request),
+            },
+        )
+        return JSONResponse({"detail": "Erreur interne du serveur"}, status_code=500)
 
 
 @app.middleware("http")
@@ -111,6 +145,7 @@ ROUTERS = (
     server.router,
     server.port_router,
     security.router,
+    logs.router,
     radius.router,
     sso.router,
     sso.admin,

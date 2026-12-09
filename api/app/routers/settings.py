@@ -165,7 +165,9 @@ async def update(
 ):
     changed = {}
     for section in custom.SECTIONS:
-        # La politique des comptes a sa propre route (écran Sécurité), avec ressaisie du mot de passe.
+        # Politique des comptes, verrouillage et journaux ont leurs propres routes, avec ressaisie.
+        if section in custom.GUARDED:
+            continue
         value = getattr(body, section, None)
         if value is not None:
             await custom.save(db, section, value)
@@ -181,7 +183,7 @@ async def update(
 async def restore(
     section: str, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
-    if section not in custom.SECTIONS or section == "account_security":
+    if section not in custom.SECTIONS or section in custom.GUARDED:
         raise HTTPException(404, "Rubrique inconnue")
     await custom.reset(db, section)
     await audit.record(

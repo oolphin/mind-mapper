@@ -43,15 +43,89 @@ def too_many(seconds: int) -> HTTPException:
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
         bruteforce.wait_message(seconds),
-        headers={"Retry-After": str(max(1, seconds))},
+        headers={"Retry-After": bruteforce.retry_after(seconds)},
     )
 
 
-async def _failed(db: AsyncSession, request: Request, email: str, user: User | None, action: str) -> None:
-    """Inscrit un échec et, s'il déclenche un blocage, le note au journal d'audit."""
+def user_agent(request: Request) -> str:
+    return (request.headers.get("user-agent") or "")[:300]
+
+
+# Tâches d'envoi des alertes (mail, Teams) : gardées en référence le temps qu'elles finissent.
+_pending: set[asyncio.Task] = set()
+
+
+def _send_later(outbox: notify.Outbox) -> None:
+    if not outbox.items:
+        return
+    task = asyncio.get_running_loop().create_task(outbox.flush())
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+async def alert_admins(
+    db: AsyncSession, *, what: str, value: str, ip: str | None, minutes: int | None, permanent: bool = False
+) -> None:
+    """Prévient les administrateurs d'un verrouillage (identifiant ou adresse IP), si le réglage le demande."""
+    if not (await bruteforce.policy(db)).notify_admins:
+        return
+    admins = set(
+        (
+            await db.execute(
+                select(User.id).where(User.is_admin.is_(True), User.is_active.is_(True), User.has_login.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not admins:
+        return
+    outbox = notify.Outbox()
+    cfg = await outbox.config(db)
+    at = datetime.now(UTC).strftime("%d/%m/%Y %H:%M UTC")
+
+    def build(lang: str) -> notify.Message:
+        en = lang == "en"
+        if what == "ip":
+            title = "IP address blocked" if en else "Adresse IP bloquée"
+            body = (
+                f"Address {value} was blocked for {minutes} min on {at} after too many failed sign-ins."
+                if en
+                else f"L'adresse {value} est bloquée {minutes} min depuis le {at} après trop d'échecs de connexion."
+            )
+        elif permanent:
+            title = "Account locked until an administrator unlocks it" if en else "Compte verrouillé jusqu'à déblocage"
+            body = (
+                f"The sign-in name {value} was locked on {at} after repeated failures (last address: {ip or '?'}). "
+                "Unlock it from Server > Security or Accounts once you know who it was."
+                if en
+                else f"L'identifiant {value} est verrouillé depuis le {at} après des échecs répétés "
+                f"(dernière adresse : {ip or '?'}). Déverrouillez-le depuis Serveur > Sécurité ou Comptes "
+                "une fois l'origine connue."
+            )
+        else:
+            title = "Account locked" if en else "Compte verrouillé"
+            body = (
+                f"The sign-in name {value} is locked for {minutes} min since {at} after too many failures "
+                f"(last address: {ip or '?'})."
+                if en
+                else f"L'identifiant {value} est bloqué {minutes} min depuis le {at} après trop d'échecs "
+                f"(dernière adresse : {ip or '?'})."
+            )
+        return notify.Message(event="security", title=title, body=body, link=notify.link(cfg))
+
+    await notify.emit(db, outbox, recipients=admins, actor_id=None, build=build)
+    _send_later(outbox)
+
+
+async def _failed(
+    db: AsyncSession, request: Request, email: str, user: User | None, action: str, source: str = "local"
+) -> None:
+    """Inscrit un échec et, s'il déclenche un blocage, le note au journal d'audit et prévient les admins."""
     ip = client_ip(request)
-    was_ip_blocked = await bruteforce.ip_wait(db, ip) > 0
-    await bruteforce.record(db, email, ip, "failed")
+    pol = await bruteforce.policy(db)
+    was_ip_blocked = await bruteforce.ip_wait(db, ip, pol=pol) > 0
+    await bruteforce.record(db, email, ip, "failed", agent=user_agent(request), source=source)
     await audit.record(
         db,
         user_id=user.id if user else None,
@@ -61,20 +135,24 @@ async def _failed(db: AsyncSession, request: Request, email: str, user: User | N
         object_id=user.id if user else None,
         after={"email": email},
     )
-    email_wait = await bruteforce.email_wait(db, email)
+    permanent = await bruteforce.escalate(db, email, ip)
+    email_wait = await bruteforce.email_wait(db, email, pol=pol)
     if email_wait:
         if user:
-            user.locked_until = datetime.now(UTC) + timedelta(seconds=email_wait)
+            user.locked_until = datetime.now(UTC) + timedelta(seconds=min(email_wait, 3650 * 86400))
+        minutes = None if permanent else -(-email_wait // 60)
         await audit.record(
             db,
             user_id=user.id if user else None,
             ip=ip,
-            action="login_locked",
+            action="account_locked" if permanent else "login_locked",
             object_type="login",
-            after={"email": email, "minutes": -(-email_wait // 60)},
+            after={"email": email, "minutes": minutes} if not permanent else {"email": email, "permanent": True},
         )
-    if not was_ip_blocked and await bruteforce.ip_wait(db, ip):
+        await alert_admins(db, what="email", value=email, ip=ip, minutes=minutes, permanent=permanent)
+    if not was_ip_blocked and await bruteforce.ip_wait(db, ip, pol=pol):
         await audit.record(db, user_id=None, ip=ip, action="ip_blocked", object_type="login", after={"ip": ip})
+        await alert_admins(db, what="ip", value=ip or "?", ip=ip, minutes=pol.ip_lock_minutes)
 
 
 class RadiusUnavailable(HTTPException):
@@ -251,7 +329,7 @@ async def login(
     # vers RADIUS : un attaquant ne peut pas verrouiller le compte AD depuis l'application.
     wait = await bruteforce.wait(db, email, ip)
     if wait:
-        await bruteforce.record(db, email, ip, "blocked")
+        await bruteforce.record(db, email, ip, "blocked", agent=user_agent(request), source="local")
         await db.commit()
         raise too_many(wait)
 
@@ -268,11 +346,11 @@ async def login(
         ok = step is not None
 
     if not ok or not user or not user.is_active or not user.has_login:
-        await _failed(db, request, email, user, "login_failed")
+        await _failed(db, request, email, user, "login_failed", "radius" if radius else "local")
         await db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC)
 
-    await bruteforce.record(db, email, ip, "ok")
+    await bruteforce.record(db, email, ip, "ok", agent=user_agent(request), source="radius" if radius else "local")
     user.failed_logins = 0
     user.locked_until = None
     user.last_login_at = now
@@ -405,7 +483,7 @@ async def reauthenticate(db: AsyncSession, request: Request, user: User, passwor
         step = totp_step(user.mfa_secret, otp, user.mfa_last_step)
         ok = step is not None
     if not ok:
-        await _failed(db, request, email, user, "reauth_failed")
+        await _failed(db, request, email, user, "reauth_failed", "reauth")
         if await bruteforce.email_wait(db, email):
             await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
         await db.commit()
@@ -437,7 +515,7 @@ async def change_password(
     if wait:
         raise too_many(wait)
     if not verify_password(body.current_password, user.password_hash):
-        await _failed(db, request, email, user, "reauth_failed")
+        await _failed(db, request, email, user, "reauth_failed", "reauth")
         if await bruteforce.email_wait(db, email):
             await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
         await db.commit()
@@ -500,7 +578,7 @@ async def mfa_enable(
         raise HTTPException(status.HTTP_409_CONFLICT, "Commencez par générer un secret")
     step = totp_step(user.mfa_pending, body.otp, None)
     if step is None:
-        await _failed(db, request, bruteforce.normalize(user.email or ""), user, "mfa_enable_failed")
+        await _failed(db, request, bruteforce.normalize(user.email or ""), user, "mfa_enable_failed", "totp")
         await db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code incorrect : vérifiez l'heure de votre téléphone")
     user.mfa_secret, user.mfa_pending, user.mfa_last_step = user.mfa_pending, None, step

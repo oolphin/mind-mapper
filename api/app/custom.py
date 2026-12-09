@@ -457,6 +457,85 @@ class AccountSecurity(BaseModel):
         return out
 
 
+def _env_lockout(field: str) -> int:
+    from .config import get_settings
+
+    return int(getattr(get_settings(), field))
+
+
+class Lockout(BaseModel):
+    """Verrouillage des comptes après des échecs de connexion, réglé dans l'écran Sécurité.
+
+    Les valeurs d'origine sont celles d'api.env (MM_LOGIN_*), pour qu'une installation
+    qui les avait déjà ajustées garde le même comportement tant que personne n'y touche ici.
+    """
+
+    # Échecs tolérés avant le premier blocage d'un identifiant
+    max_failures: int = Field(default_factory=lambda: _env_lockout("login_max_failures"), ge=3, le=50)
+    # Durée du premier blocage, en minutes
+    lock_minutes: int = Field(default_factory=lambda: _env_lockout("login_lock_minutes"), ge=1, le=1440)
+    # Durée doublée à chaque nouvelle série d'échecs, sans dépasser max_minutes
+    progressive: bool = True
+    max_minutes: int = Field(default_factory=lambda: _env_lockout("login_lock_max_minutes"), ge=1, le=7 * 1440)
+    # Verrouillage qui ne se lève que par un administrateur, après ce nombre de séries (0 = jamais)
+    permanent_after: int = Field(default=0, ge=0, le=20)
+    # Blocage par adresse IP, tous identifiants confondus
+    ip_max_failures: int = Field(default_factory=lambda: _env_lockout("login_ip_max_failures"), ge=5, le=1000)
+    ip_window_minutes: int = Field(default_factory=lambda: _env_lockout("login_ip_window_minutes"), ge=1, le=1440)
+    ip_lock_minutes: int = Field(default_factory=lambda: _env_lockout("login_ip_lock_minutes"), ge=1, le=7 * 1440)
+    # Prévenir les administrateurs (cloche, mail, Teams selon leurs préférences) à chaque verrouillage
+    notify_admins: bool = True
+
+    @model_validator(mode="after")
+    def _coherent(self):
+        if self.max_minutes < self.lock_minutes:
+            self.max_minutes = self.lock_minutes
+        return self
+
+
+class Syslog(BaseModel):
+    """Envoi des journaux vers un serveur syslog ou un SIEM."""
+
+    enabled: bool = False
+    host: str = Field(default="", max_length=253)
+    port: int = Field(default=514, ge=1, le=65535)
+    protocol: Literal["udp", "tcp", "tls"] = "udp"
+    # rfc5424 (syslog moderne), cef (ArcSight, QRadar, Sentinel…), json (Elastic, Graylog, Splunk HEC via relais)
+    format: Literal["rfc5424", "cef", "json"] = "rfc5424"
+    # local0 par défaut ; 4 = auth, 10 = authpriv, 16 à 23 = local0 à local7
+    facility: int = Field(default=16, ge=0, le=23)
+    sources: list[Literal["audit", "logins", "errors"]] = ["audit", "logins", "errors"]
+    # Autorité qui a signé le certificat du collecteur (PEM), pour TLS ; vide = autorités du système
+    ca_pem: str = Field(default="", max_length=20_000)
+
+    @field_validator("host")
+    @classmethod
+    def _host(cls, v: str) -> str:
+        v = v.strip()
+        if v and not re.fullmatch(r"[A-Za-z0-9.:\-\[\]]+", v):
+            raise ValueError("nom ou adresse du serveur invalide")
+        return v.strip("[]")
+
+    @model_validator(mode="after")
+    def _complete(self):
+        if self.enabled and not self.host:
+            raise ValueError("indiquez le serveur syslog")
+        return self
+
+
+class Logs(BaseModel):
+    """Conservation des journaux et envoi vers un syslog / SIEM."""
+
+    # Journal d'audit : effacé par la sauvegarde nocturne (le compte de l'application ne peut
+    # pas effacer ce journal). 0 = garder tout.
+    audit_days: int = Field(default=0, ge=0, le=3650)
+    # Tentatives de connexion : 8 jours au moins, le verrouillage regarde les 7 derniers jours
+    logins_days: int = Field(default=90, ge=8, le=3650)
+    # Erreurs du serveur
+    errors_days: int = Field(default=30, ge=1, le=3650)
+    syslog: Syslog = Syslog()
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -471,7 +550,12 @@ SECTIONS = {
     "modules": Modules,
     "changes": ChangePolicy,
     "account_security": AccountSecurity,
+    "lockout": Lockout,
+    "logs": Logs,
 }
+# Rubriques de sécurité : enregistrées par leurs propres routes, avec ressaisie du mot de passe,
+# jamais par la route générale de la personnalisation.
+GUARDED = {"account_security", "lockout", "logs"}
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 
 

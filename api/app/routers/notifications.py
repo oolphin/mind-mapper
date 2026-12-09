@@ -113,6 +113,7 @@ class Events(BaseModel):
     acceptance: bool = True
     mention: bool = True
     comment: bool = True
+    security: bool = True
 
 
 class Channels(BaseModel):

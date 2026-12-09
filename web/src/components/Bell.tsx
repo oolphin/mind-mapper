@@ -6,7 +6,7 @@ import { fmtDateTime, t } from "../i18n";
 import { Popover } from "./Popover";
 
 const ICON: Record<AppNotification["event"], string> = {
-  assigned: "＋", dependency_done: "✓", blocked: "!", acceptance: "✎", mention: "@", comment: "”", report: "≡", test: "•",
+  assigned: "＋", dependency_done: "✓", blocked: "!", acceptance: "✎", mention: "@", comment: "”", report: "≡", security: "⚠", test: "•",
 };
 
 export function Bell({ onOpenProject }: { onOpenProject: (projectId: string) => void }) {

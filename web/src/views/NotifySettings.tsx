@@ -11,6 +11,7 @@ const EVENTS: { key: NotifyEvent; label: string }[] = [
   { key: "acceptance", label: "Recette : quand on me demande de valider, et quand ma recette est tranchée" },
   { key: "mention", label: "Quand quelqu'un me cite (@) dans un commentaire" },
   { key: "comment", label: "Quand on commente une tâche qui m'est confiée" },
+  { key: "security", label: "Sécurité : quand mon compte se connecte depuis une adresse inhabituelle" },
 ];
 const CHANNEL: Record<NotifyTestResult["channel"], string> = {
   app: "Dans l'application", email: "Mail", teams: "Teams", webhook: "Webhook",

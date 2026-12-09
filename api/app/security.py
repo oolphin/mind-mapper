@@ -11,6 +11,7 @@ import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from . import passwords, secretbox
 from .models import ProjectRole
 
 _ph = PasswordHasher()  # argon2id, paramètres par défaut recommandés par la bibliothèque
@@ -20,11 +21,17 @@ _DUMMY_HASH = _ph.hash(secrets.token_hex(16))
 _WEAK = {"motdepasse123", "password1234", "azertyuiop12", "123456789012", "administrateur"}
 
 
-def password_problems(password: str, email: str = "") -> list[str]:
-    """Règles de mot de passe, renvoyées en clair à l'utilisateur."""
+def password_problems(
+    password: str, email: str = "", *, min_length: int = 12, banned_words: tuple[str, ...] = ()
+) -> list[str]:
+    """Règles de mot de passe, renvoyées en clair à l'utilisateur.
+
+    En plus de la longueur et de la variété, le mot de passe est comparé hors ligne aux listes
+    de mots de passe divulgués et aux mots qui servent de base aux plus courants (passwords.py).
+    """
     problems = []
-    if len(password) < 12:
-        problems.append("au moins 12 caractères")
+    if len(password) < min_length:
+        problems.append(f"au moins {min_length} caractères")
     if len(password) > 256:
         problems.append("256 caractères au maximum")
     classes = sum(
@@ -40,6 +47,10 @@ def password_problems(password: str, email: str = "") -> list[str]:
     local = email.split("@")[0].lower()
     if password.lower() in _WEAK or (len(local) >= 4 and local in password.lower()):
         problems.append("trop facile à deviner")
+    elif len(password) <= 256:
+        found = passwords.common_problem(password, extra_words=banned_words)
+        if found:
+            problems.append(found)
     return problems
 
 
@@ -64,13 +75,45 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
+_SEALED = "v1:"
+
+
+def seal_totp(secret: str) -> str:
+    """Secret TOTP tel qu'il est rangé en base : chiffré par MM_SECRET_KEY quand elle existe.
+
+    Une copie de la base (sauvegarde égarée, injection SQL en lecture) ne suffit alors plus
+    à générer les codes. Sans clé en production, le secret reste en clair plutôt que d'empêcher
+    l'activation de la double authentification ; l'écran Sécurité le signale.
+    """
+    if not secretbox.available():
+        return secret
+    return _SEALED + secretbox.encrypt(secret, "totp")
+
+
+def open_totp(stored: str | None) -> str | None:
+    """Secret TOTP en clair, que la valeur en base soit chiffrée ou d'avant le chiffrement."""
+    if not stored:
+        return None
+    if stored.startswith(_SEALED):
+        return secretbox.decrypt(stored[len(_SEALED) :], "totp")
+    return stored
+
+
+def totp_is_sealed(stored: str | None) -> bool:
+    return bool(stored) and stored.startswith(_SEALED)
+
+
 def totp_step(secret: str, code: str | None, last_step: int | None, at: float | None = None) -> int | None:
     """Pas de temps du code TOTP s'il est valable (un pas d'écart toléré), sinon None.
 
     Un code déjà accepté (pas inférieur ou égal au dernier utilisé) est refusé : un code
     intercepté ne peut pas être rejoué dans les 30 à 90 secondes où il reste valable.
+    Le secret peut être donné chiffré (valeur en base) ou en clair.
     """
     if not code or not code.isdigit() or len(code) != 6:
+        return None
+    secret = open_totp(secret) or ""
+    if not secret:
         return None
     totp = pyotp.TOTP(secret)
     now = time.time() if at is None else at

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Blocked, type SecurityEvent } from "../api";
+import { type FormEvent, useEffect, useState } from "react";
+import { type AccountSecurity, api, ApiError, type Blocked, type SecurityEvent } from "../api";
 import { fmtDateTime, t } from "../i18n";
 
 const LABELS: Record<string, string> = {
@@ -23,8 +24,92 @@ const LABELS: Record<string, string> = {
   tls_key_export_request: "Export de clé demandé",
   tls_key_exported: "Clé privée exportée",
   https_port: "Port HTTPS changé",
+  login_new_ip: "Connexion depuis une nouvelle adresse",
+  sessions_closed: "Sessions fermées par leur titulaire",
+  security_policy: "Politique des comptes modifiée",
+  radius_config: "Réglages RADIUS modifiés",
+  radius_test: "Test RADIUS",
+  radius_challenge: "Second facteur RADIUS demandé",
+  radius_unreachable: "Serveur RADIUS injoignable",
+  radius_role: "Rôle changé par le groupe RADIUS",
 };
-const ALERT = new Set(["login_failed", "login_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass"]);
+const ALERT = new Set([
+  "login_failed", "login_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass",
+  "login_new_ip", "radius_unreachable",
+]);
+
+/** Politique des comptes : longueur, mots interdits, Have I Been Pwned, double authentification imposée, alertes. */
+function AccountPolicy({ value, mfaActive }: { value: AccountSecurity; mfaActive: boolean }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<AccountSecurity>(value);
+  const [words, setWords] = useState(value.banned_words.join(", "));
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { setForm(value); setWords(value.banned_words.join(", ")); }, [value]);
+  const save = useMutation({
+    mutationFn: (v: { accounts: AccountSecurity; password: string; otp: string | null }) =>
+      api.saveAccountPolicy(v.accounts, v.password, v.otp),
+    onSuccess: () => { setMsg({ ok: true, text: t("Politique enregistrée.") }); qc.invalidateQueries({ queryKey: ["security"] }); },
+    onError: (e: Error) => setMsg({ ok: false, text: e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message }),
+  });
+  const set = <K extends keyof AccountSecurity>(k: K, v: AccountSecurity[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const banned = words.split(/[,;\n]/).map((w) => w.trim()).filter(Boolean);
+    save.mutate({
+      accounts: { ...form, banned_words: banned },
+      password: String(f.get("password") ?? ""),
+      otp: mfaActive ? String(f.get("otp") ?? "") : null,
+    });
+  }
+
+  return (
+    <form className="stackv" onSubmit={submit}>
+      <h3>{t("Politique des comptes")}</h3>
+      <label>
+        {t("Longueur minimale des mots de passe")}
+        <input type="number" min={12} max={128} value={form.min_length}
+          onChange={(e) => set("min_length", Math.max(12, Number(e.target.value) || 12))} />
+      </label>
+      <p className="note">
+        {t("Chaque nouveau mot de passe est comparé, sans connexion à Internet, à une liste de mots de passe divulgués et aux mots qui servent de base aux plus courants (« Soleil2025! », « P@ssw0rd-1 »…).")}
+      </p>
+      <label>
+        {t("Mots interdits dans les mots de passe (nom de la société, des sites…), séparés par des virgules")}
+        <input value={words} onChange={(e) => setWords(e.target.value)} placeholder={t("ex. : acme, lyon, siege")} />
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={form.hibp_online} onChange={(e) => set("hibp_online", e.target.checked)} />
+        {t("Vérifier aussi auprès de Have I Been Pwned")}
+      </label>
+      <p className="note">
+        {t("Seuls les 5 premiers caractères de l'empreinte SHA-1 du mot de passe partent sur Internet, jamais le mot de passe. Sans réponse du service, le contrôle hors ligne suffit.")}
+      </p>
+      <label className="row">
+        <input type="checkbox" checked={form.mfa_admins} onChange={(e) => set("mfa_admins", e.target.checked)} />
+        {t("Imposer la double authentification aux administrateurs")}
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={form.mfa_everyone} onChange={(e) => set("mfa_everyone", e.target.checked)} />
+        {t("Imposer la double authentification à tous les comptes")}
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={form.alert_new_ip} onChange={(e) => set("alert_new_ip", e.target.checked)} />
+        {t("Prévenir la personne quand son compte se connecte depuis une adresse inhabituelle")}
+      </label>
+      <p className="note">{t("Confirmez avec votre mot de passe pour enregistrer.")}</p>
+      <div className="row">
+        <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
+        {mfaActive && (
+          <label>{t("Code")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required /></label>
+        )}
+      </div>
+      {msg && <p className={msg.ok ? "ok" : "err"} role="status">{msg.text}</p>}
+      <div><button className="btn" disabled={save.isPending}>{t("Enregistrer la politique")}</button></div>
+    </form>
+  );
+}
 
 const minutes = (s: number) => `${Math.max(1, Math.ceil(s / 60))} min`;
 
@@ -35,7 +120,7 @@ function detail(e: SecurityEvent): string {
 }
 
 /** Politique anti force brute, blocages en cours et derniers événements de sécurité. */
-export function Security() {
+export function Security({ mfaActive = false }: { mfaActive?: boolean }) {
   const qc = useQueryClient();
   const sec = useQuery({ queryKey: ["security"], queryFn: api.security, refetchInterval: 30_000 });
   const unblock = useMutation({
@@ -45,7 +130,7 @@ export function Security() {
 
   if (sec.isPending) return <div className="card"><p>{t("Chargement…")}</p></div>;
   if (sec.error) return <div className="card"><p className="err">{sec.error.message}</p></div>;
-  const { policy: p, blocked_emails, blocked_ips, events, admins_without_mfa } = sec.data;
+  const { policy: p, accounts, blocked_emails, blocked_ips, events, admins_without_mfa, totp_encrypted, totp_plain_count } = sec.data;
 
   const list = (items: Blocked[], kind: "email" | "ip") =>
     items.length === 0 ? <p className="note">{t("Aucun.")}</p> : (
@@ -69,6 +154,17 @@ export function Security() {
           {t("Administrateurs sans double authentification : {list}. Chacun peut l'activer en cliquant sur son nom en haut à droite.", { list: admins_without_mfa.join(", ") })}
         </p>
       )}
+      {!totp_encrypted && (
+        <p className="err" role="alert">
+          {t("MM_SECRET_KEY est absente de /etc/mind-mapper/api.env : les secrets de double authentification restent en clair dans la base. Relancez l'installation pour la créer.")}
+        </p>
+      )}
+      {totp_encrypted && totp_plain_count > 0 && (
+        <p className="note">
+          {t("{n} secret(s) de double authentification encore en clair : ils seront chiffrés à la prochaine connexion de leur titulaire.", { n: totp_plain_count })}
+        </p>
+      )}
+      <AccountPolicy value={accounts} mfaActive={mfaActive} />
       <details>
         <summary>{t("Politique en vigueur")}</summary>
         <ul className="note">

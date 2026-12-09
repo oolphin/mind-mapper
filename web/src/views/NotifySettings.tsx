@@ -10,6 +10,9 @@ const EVENTS: { key: NotifyEvent; label: string }[] = [
   { key: "blocked", label: "Quand une tâche est signalée bloquée (chefs de projet et responsables)" },
   { key: "acceptance", label: "Recette : quand on me demande de valider, et quand ma recette est tranchée" },
   { key: "change", label: "Changements : quand on attend mon avis, et quand ma demande est approuvée ou refusée" },
+  { key: "mention", label: "Quand quelqu'un me cite (@) dans un commentaire" },
+  { key: "comment", label: "Quand on commente une tâche qui m'est confiée" },
+  { key: "security", label: "Sécurité : quand mon compte se connecte depuis une adresse inhabituelle" },
 ];
 const CHANNEL: Record<NotifyTestResult["channel"], string> = {
   app: "Dans l'application", email: "Mail", teams: "Teams", webhook: "Webhook",

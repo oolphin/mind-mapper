@@ -318,9 +318,18 @@ export interface TlsUploadBody {
 }
 export interface Blocked { value: string; seconds: number }
 export interface SecurityEvent { at: string; action: string; ip: string | null; who: string | null; detail: Record<string, unknown> | null }
+export interface AccountSecurity {
+  min_length: number; hibp_online: boolean; banned_words: string[];
+  mfa_admins: boolean; mfa_everyone: boolean; alert_new_ip: boolean;
+}
 export interface SecurityOverview {
-  policy: Record<string, number>;
+  policy: Record<string, number>; accounts: AccountSecurity;
   blocked_emails: Blocked[]; blocked_ips: Blocked[]; events: SecurityEvent[]; admins_without_mfa: string[];
+  totp_encrypted: boolean; totp_plain_count: number;
+}
+export interface MySession {
+  id: string; current: boolean; ip: string | null; user_agent: string | null;
+  created_at: string; last_seen_at: string | null; expires_at: string;
 }
 
 /** Envoie un fichier d'export tel quel ; check=true vérifie sans rien créer. */
@@ -486,9 +495,9 @@ export interface ProjectDoc {
   updated_at: string | null; updated_by: string | null; revisions: DocRevision[];
 }
 
-export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance" | "change";
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance" | "mention" | "comment" | "security" | "change";
 export interface AppNotification {
-  id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
+  id: string; event: NotifyEvent | "test" | "report"; title: string; body: string | null; project_id: string | null;
   project_code: string | null; node_id: string | null; created_at: string; read: boolean;
 }
 export interface NotifySettings {
@@ -525,6 +534,8 @@ export interface RadiusTestResult {
 }
 export interface NotifyAdmin {
   email: boolean; teams: boolean; webhook: boolean; allow_private: boolean; public_url: string;
+  /** Rapports planifiés : envoi permis à des adresses mail sans compte. */
+  report_external?: boolean;
   smtp: { host: string; port: number; security: "starttls" | "ssl" | "none"; username: string; sender: string; has_password?: boolean; password?: string | null };
 }
 
@@ -620,6 +631,66 @@ async function uploadTemplate(file: File, name?: string, replace?: string): Prom
   return data;
 }
 
+/** Rapport planifié d'une intervention (point d'avancement envoyé tout seul). */
+export type ReportFrequency = "daily" | "weekly" | "monthly";
+export type ReportSection = "kpi" | "blocked" | "late" | "upcoming" | "milestones" | "done" | "acceptance";
+export interface ReportRecipients {
+  users: string[]; roles: ProjectRole[]; emails: string[]; teams_url: string | null; webhook_url: string | null;
+}
+export interface ScheduledReportIn {
+  name: string; enabled: boolean; frequency: ReportFrequency; weekday: number; monthday: number; hour: number; minute: number;
+  timezone: string; workdays: boolean; lang: Lang; content: { sections: ReportSection[]; formats: ExportFormat[] };
+  theme: string | null; recipients: ReportRecipients; version?: number;
+}
+export interface ScheduledReport extends ScheduledReportIn {
+  id: string; next_run_at: string | null; last_run_at: string | null; last_status: "ok" | "partiel" | "echec" | null;
+  last_detail: string | null; version: number;
+}
+export interface ScheduledReportList {
+  items: ScheduledReport[]; can_manage: boolean;
+  people: { id: string; name: string; role: ProjectRole; has_email: boolean }[];
+  channels: { email: boolean; teams: boolean; webhook: boolean; external: boolean };
+}
+export interface ReportSendResult {
+  status: "ok" | "partiel" | "echec"; sent: number; failed: string[]; notes: string[]; attachments: string[]; last_run_at: string | null;
+}
+
+/** Commentaires d'une tâche. */
+export interface PersonRef { id: string; name: string }
+export interface CommentFile { id: string; filename: string; mime: string; size: number; inline: boolean }
+export interface TaskComment {
+  id: string; node_id: string; author: PersonRef | null; body: string; mentions: PersonRef[]; created_at: string;
+  edited_at: string | null; attachments: CommentFile[]; can_edit: boolean; can_delete: boolean;
+}
+export interface CommentThread {
+  items: TaskComment[]; can_comment: boolean; people: PersonRef[]; accept: string[]; max_bytes: number; max_files: number;
+}
+
+async function uploadCommentFile(pid: string, commentId: string, file: File): Promise<CommentFile> {
+  const q = new URLSearchParams({ filename: file.name });
+  const res = await fetch(`/api/projects/${pid}/comments/${commentId}/attachments?${q}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf, "Accept-Language": lang() },
+    credentials: "same-origin",
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
+  return data;
+}
+
+/** Abonnement d'agenda (flux ICS). */
+export interface CalendarOptions { tasks: boolean; milestones: boolean; done: boolean; window: boolean; alarm: number }
+export interface CalendarFeed {
+  id: string; name: string; scope: "mine" | "project"; project_id: string | null; project_code: string | null;
+  options: CalendarOptions; created_at: string; last_used_at: string | null;
+}
+export interface CalendarFeedCreated extends CalendarFeed { path: string }
+export interface CalendarFeedIn { name: string; scope: "mine" | "project"; project_id?: string | null; options: CalendarOptions }
+export interface CalendarFeedList {
+  items: CalendarFeed[]; projects: { id: string; code: string; title: string }[]; public_url: string;
+}
+
 /** Format d'un export de pilotage. */
 export type ExportFormat = "xlsx" | "pdf" | "pptx" | "csv";
 export interface ExportBody {
@@ -651,6 +722,31 @@ async function downloadExportView(pid: string, fmt: ExportFormat, body: ExportBo
 }
 
 export const api = {
+  scheduledReports: (pid: string) => call<ScheduledReportList>("GET", `/projects/${pid}/scheduled-reports`),
+  createScheduledReport: (pid: string, body: ScheduledReportIn) =>
+    call<ScheduledReport>("POST", `/projects/${pid}/scheduled-reports`, body),
+  updateScheduledReport: (pid: string, id: string, body: ScheduledReportIn) =>
+    call<ScheduledReport>("PUT", `/projects/${pid}/scheduled-reports/${id}`, body),
+  deleteScheduledReport: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/scheduled-reports/${id}`),
+  previewScheduledReport: (pid: string, id: string) =>
+    call<{ subject: string; body: string }>("GET", `/projects/${pid}/scheduled-reports/${id}/preview`),
+  sendScheduledReport: (pid: string, id: string) =>
+    call<ReportSendResult>("POST", `/projects/${pid}/scheduled-reports/${id}/send`),
+  comments: (pid: string, nodeId: string) => call<CommentThread>("GET", `/projects/${pid}/nodes/${nodeId}/comments`),
+  commentCounts: (pid: string) => call<Record<string, number>>("GET", `/projects/${pid}/comments/counts`),
+  addComment: (pid: string, nodeId: string, body: string, mentions: string[]) =>
+    call<TaskComment>("POST", `/projects/${pid}/nodes/${nodeId}/comments`, { body, mentions }),
+  editComment: (pid: string, id: string, body: string, mentions: string[]) =>
+    call<TaskComment>("PUT", `/projects/${pid}/comments/${id}`, { body, mentions }),
+  deleteComment: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/comments/${id}`),
+  addCommentFile: uploadCommentFile,
+  deleteCommentFile: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/attachments/${id}`),
+  commentFileUrl: (pid: string, id: string, inline = false) => `/api/projects/${pid}/attachments/${id}${inline ? "?inline=true" : ""}`,
+  calendars: () => call<CalendarFeedList>("GET", "/me/calendars"),
+  createCalendar: (body: CalendarFeedIn) => call<CalendarFeedCreated>("POST", "/me/calendars", body),
+  updateCalendar: (id: string, body: CalendarFeedIn) => call<CalendarFeed>("PUT", `/me/calendars/${id}`, body),
+  renewCalendar: (id: string) => call<CalendarFeedCreated>("POST", `/me/calendars/${id}/renew`),
+  deleteCalendar: (id: string) => call<void>("DELETE", `/me/calendars/${id}`),
   companyTemplates: () => call<CompanyTemplate[]>("GET", "/export-templates"),
   addCompanyTemplate: (file: File, name?: string) => uploadTemplate(file, name),
   replaceCompanyTemplate: (id: string, file: File) => uploadTemplate(file, undefined, id),
@@ -761,6 +857,10 @@ export const api = {
   fetchKeyExport: () => downloadFile("/admin/tls/export-key", "mind-mapper.pfx"),
   security: () => call<SecurityOverview>("GET", "/admin/security"),
   unblock: (kind: "email" | "ip", value: string) => call<void>("POST", "/admin/security/unblock", { kind, value }),
+  saveAccountPolicy: (accounts: AccountSecurity, password: string, otp: string | null) =>
+    call<AccountSecurity>("PUT", "/admin/security/accounts", { accounts, password, otp }),
+  mySessions: () => call<MySession[]>("GET", "/auth/sessions"),
+  closeSession: (id: string | "others") => call<void>("DELETE", `/auth/sessions/${encodeURIComponent(id)}`),
   resetMfa: (id: string) => call<Account>("POST", `/admin/users/${id}/reset-mfa`),
   mfaSetup: (password: string) => call<{ secret: string; uri: string; qr_svg: string }>("POST", "/auth/mfa/setup", { password }),
   mfaEnable: (otp: string) => call<Me>("POST", "/auth/mfa/enable", { otp }),

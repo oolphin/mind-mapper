@@ -151,7 +151,8 @@ async def update(
 ):
     changed = {}
     for section in custom.SECTIONS:
-        value = getattr(body, section)
+        # La politique des comptes a sa propre route (écran Sécurité), avec ressaisie du mot de passe.
+        value = getattr(body, section, None)
         if value is not None:
             await custom.save(db, section, value)
             changed[section] = "logo modifié" if section == "branding" and value.logo else True
@@ -166,7 +167,7 @@ async def update(
 async def restore(
     section: str, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
-    if section not in custom.SECTIONS:
+    if section not in custom.SECTIONS or section == "account_security":
         raise HTTPException(404, "Rubrique inconnue")
     await custom.reset(db, section)
     await audit.record(

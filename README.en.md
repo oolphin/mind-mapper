@@ -52,7 +52,7 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 - 📄 **Your Excel schedule becomes a map.** Excel, Word, PDF or CSV, with no outside service, and a preview to fix before creating.
 - 🧾 **The report, the sign-off and the steering committee in one click.** A PDF report in your colours for the client, the architecture document, operations handbook and rollback procedure filled from the intervention and delivered as PDF or Word, acceptance per task, phase or intervention (with reserves) and its record to sign, and in every view an Excel (pivot table, summaries, charts), PDF or PowerPoint export for the steering committee.
 - 💶 **Projects too, if you want.** Costs (budget, planned, actual, labour at hourly rates, forecast) and a project portfolio with health indicators, as optional modules: switched off, they leave no trace.
-- 🔒 **Serious about security.** TOTP, brute-force protection, RADIUS for domain accounts, append-only audit log, break-glass access for root on the server only.
+- 🔒 **Serious about security.** Enforceable TOTP, brute-force protection, leaked passwords refused offline, unusual sign-in alerts, RADIUS for domain accounts, append-only audit log, weekly CVE scans, break-glass access for root on the server only.
 - 📦 **Up and running in minutes.** One file, three questions, no Docker, in English or French, light or dark.
 
 The full list is in the wiki: **[Features](https://github.com/oolphin/mind-mapper/wiki/Features)**.

@@ -314,7 +314,7 @@ function ExportCard({ st, busy }: { st: TlsStatus; busy: boolean }) {
   );
 }
 
-export function Server() {
+export function Server({ mfaActive = false }: { mfaActive?: boolean }) {
   const qc = useQueryClient();
   const tls = useQuery({
     queryKey: ["tls"],
@@ -362,7 +362,7 @@ export function Server() {
       <ImportCard st={st} busy={busy} onDone={done} />
       <ExportCard st={st} busy={busy} />
       <PortCard st={st} />
-      <Security />
+      <Security mfaActive={mfaActive} />
     </section>
   );
 }

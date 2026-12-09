@@ -112,6 +112,9 @@ class Events(BaseModel):
     blocked: bool = True
     acceptance: bool = True
     change: bool = True
+    mention: bool = True
+    comment: bool = True
+    security: bool = True
 
 
 class Channels(BaseModel):
@@ -252,6 +255,7 @@ class ConfigOut(BaseModel):
     webhook: bool
     allow_private: bool
     public_url: str
+    report_external: bool
     smtp: SmtpOut
 
 
@@ -271,6 +275,7 @@ class ConfigIn(BaseModel):
     webhook: bool = False
     allow_private: bool = False
     public_url: str = Field(default="", max_length=300, pattern=r"^(https?://[^\s]+)?$")
+    report_external: bool = False
     smtp: SmtpIn = SmtpIn()
 
 
@@ -282,6 +287,7 @@ def _out(cfg: notify.Config) -> ConfigOut:
         webhook=cfg.webhook,
         allow_private=cfg.allow_private,
         public_url=cfg.public_url,
+        report_external=cfg.report_external,
         smtp=SmtpOut(
             host=s.host,
             port=s.port,

@@ -423,6 +423,40 @@ class ChangePolicy(BaseModel):
         return out
 
 
+class AccountSecurity(BaseModel):
+    """Politique des comptes, réglée par l'administrateur dans l'écran Sécurité.
+
+    Les seuils anti force brute et la durée des sessions restent dans api.env : ce sont des
+    réglages de serveur. Ici, ce qu'un administrateur doit pouvoir ajuster sans se connecter
+    au système.
+    """
+
+    # Longueur minimale des mots de passe locaux (12 au moins, recommandation ANSSI et NIST)
+    min_length: int = Field(default=12, ge=12, le=128)
+    # Contrôle en ligne auprès de Have I Been Pwned (k-anonymat), en plus de la liste hors ligne
+    hibp_online: bool = False
+    # Mots refusés dans les mots de passe : nom de la société, des sites, du produit…
+    banned_words: list[str] = Field(default=[], max_length=50)
+    # Double authentification imposée à la prochaine connexion
+    mfa_admins: bool = False
+    mfa_everyone: bool = False
+    # Prévenir la personne (cloche, et mail si elle le reçoit) quand son compte se connecte
+    # depuis une adresse IP jamais vue pour lui ces 90 derniers jours
+    alert_new_ip: bool = True
+
+    @field_validator("banned_words")
+    @classmethod
+    def _words(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for w in v:
+            w = w.strip().lower()
+            if len(w) > 60:
+                raise ValueError("60 caractères au plus par mot interdit")
+            if len(w) >= 4 and w not in out:
+                out.append(w)
+        return out
+
+
 SECTIONS = {
     "branding": Branding,
     "statuses": Statuses,
@@ -436,6 +470,7 @@ SECTIONS = {
     "exports": ExportThemes,
     "modules": Modules,
     "changes": ChangePolicy,
+    "account_security": AccountSecurity,
 }
 DEFAULTS = {"kinds": default_kinds, "checklists": default_checklists}
 

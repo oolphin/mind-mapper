@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     tls_state_dir: str = "/var/lib/mind-mapper/tls"
     # Clé qui chiffre les secrets gardés en base (secret partagé RADIUS). Générée par l'installation.
     secret_key: str = ""
+    # Envoi des rapports planifiés par l'API elle-même (une vérification par minute).
+    scheduler: bool = True
 
 
 @lru_cache

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { InkEngineAdmin } from "./draw/InkEngineAdmin";
 import { type ChangeEvent, useEffect, useState } from "react";
 import { setSiteTheme } from "../theme";
 import { ThemeEditor } from "./ThemeEditor";
@@ -486,6 +487,9 @@ export function Customize() {
       <Section title={t("Déplacement sur la carte")} custom={custom("map")} onReset={() => reset.mutate("map")}>
         <p className="note">{t("Réglage par défaut pour tout le monde. Chacun peut choisir autrement pour lui-même depuis la carte, et la touche Alt inverse le choix le temps d'un glisser.")}</p>
         <MapMoveForm value={s.map ?? { drag: "bloc", animation: true }} busy={save.isPending} save={(map) => save.mutate({ map })} />
+      </Section>
+      <Section title={t("Dessin sur la carte : moteur renforcé d'écriture")} custom={false} onReset={() => undefined}>
+        <InkEngineAdmin />
       </Section>
       <Section title={t("Types d'intervention et cartes de départ")} custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>
         <KindsForm value={s.kinds.items} save={(items) => save.mutate({ kinds: { items } })} />

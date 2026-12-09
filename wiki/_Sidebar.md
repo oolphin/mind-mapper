@@ -7,6 +7,7 @@
 
 **Utiliser**
 - [La carte](La-carte)
+- [Dessin sur la carte](Dessin-sur-la-carte)
 - [Check-lists](Check-lists)
 - [Chronologie et retour arrière](Chronologie-et-retour-arrière)
 - [Les vues](Les-vues)

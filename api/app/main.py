@@ -38,6 +38,7 @@ from .routers import (
     security,
     server,
     settings,
+    sketches,
     teams,
     timesheet,
     transfer,
@@ -140,6 +141,9 @@ ROUTERS = (
     deliverables.router,
     notifications.me,
     notifications.admin,
+    sketches.router,
+    sketches.me,
+    sketches.admin,
 )
 for r in ROUTERS:
     app.include_router(r, prefix="/api")

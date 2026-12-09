@@ -4,7 +4,7 @@
 // d'annulation est enregistrée seulement si le serveur l'a acceptée.
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api, type CheckConfig, type ChecklistItem, type PasteItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
+import { type Annotation, type AnnotationInput, api, type CheckConfig, type SketchInput, type ChecklistItem, type PasteItem, type Dependency, type NodeChanges, type PlanNode, STATUS_LABEL, type TrashedNode } from "./api";
 import { historyFor, type Step, UndoConflict } from "./history";
 import { t } from "./i18n";
 import { type Spot, spotOf } from "./treeGrid";
@@ -49,6 +49,7 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
     qc.invalidateQueries({ queryKey: ["deps", pid] });
     qc.invalidateQueries({ queryKey: ["trash", pid] });
     qc.invalidateQueries({ queryKey: ["schedule", pid] });
+    qc.invalidateQueries({ queryKey: ["annotations", pid] });
   };
   /** Carte relue sur le serveur, pour travailler sur l'état réel et pas sur l'affichage. */
   const fresh = () => qc.fetchQuery({ queryKey: ["nodes", pid], queryFn: () => api.nodes(pid), staleTime: 0 });
@@ -433,6 +434,85 @@ export function mapActions(projectId: string, qc: ReturnType<typeof useQueryClie
           },
         });
       }
+      reload();
+    },
+
+    /**
+     * Dessin reconnu appliqué d'un coup : tâches, check-lists, dépendances et annotations.
+     * Une seule étape Ctrl+Z, qui retire tout ce que le dessin a créé.
+     */
+    async applySketch(input: SketchInput, label: string) {
+      const out = await api.applySketch(pid, input);
+      const created = new Set(Object.values(out.nodes));
+      const parentOf = new Map(input.nodes.map((n) => [out.nodes[n.ref], n.parent ? out.nodes[n.parent] ?? n.parent : null]));
+      // Racines de ce qui a été créé : les supprimer emporte leurs sous-tâches et leurs dépendances.
+      const roots = [...created].filter((id) => !created.has(parentOf.get(id) ?? ""));
+      const outside = out.dependencies.filter((d) => !created.has(d.node_id) && !created.has(d.depends_on_id));
+      const notes = input.annotations.map((a, i) => ({ ...a, id: out.annotations[i] }));
+      let trash: string[] = [];
+      record({
+        label,
+        undo: async () => {
+          const all = await fresh();
+          const there = new Set(all.map((n) => n.id));
+          trash = [];
+          for (const id of roots) if (there.has(id)) trash.push(await trashNode(id));
+          for (const d of outside) await api.removeDependency(pid, d).catch(() => undefined);
+          for (const a of notes) await api.deleteAnnotation(pid, a.id).catch(() => undefined);
+        },
+        redo: async () => {
+          for (const tid of trash) await api.restoreNode(pid, tid);
+          for (const d of outside) await api.addDependency(pid, d).catch(() => undefined);
+          for (const a of notes) await api.addAnnotation(pid, a);
+        },
+      });
+      reload();
+      return out;
+    },
+
+    async addAnnotation(input: AnnotationInput, label: string) {
+      const a = await api.addAnnotation(pid, input);
+      const again: AnnotationInput = { ...input, id: a.id };
+      record({
+        label,
+        undo: () => api.deleteAnnotation(pid, a.id),
+        redo: () => api.addAnnotation(pid, again).then(() => undefined),
+      });
+      reload();
+      return a;
+    },
+
+    async removeAnnotation(a: Annotation) {
+      const back: AnnotationInput = {
+        id: a.id, kind: a.kind, x: a.x, y: a.y, w: a.w, h: a.h, color: a.color,
+        strokes: a.data.strokes, text: a.data.text, shape: a.data.shape,
+      };
+      await api.deleteAnnotation(pid, a.id);
+      const label = a.kind === "note" ? t("supprimer la bulle {title}", { title: q(a.data.text ?? "") }) : t("supprimer un dessin");
+      record({
+        label,
+        undo: () => api.addAnnotation(pid, back).then(() => undefined),
+        redo: () => api.deleteAnnotation(pid, a.id),
+      }, a.kind === "note" ? t("Bulle supprimée.") : t("Dessin supprimé."));
+      reload();
+    },
+
+    async patchAnnotation(a: Annotation, changes: { x?: number; y?: number; text?: string }) {
+      const before: { x?: number; y?: number; text?: string } = {};
+      if (changes.x !== undefined) before.x = a.x;
+      if (changes.y !== undefined) before.y = a.y;
+      if (changes.text !== undefined) before.text = a.data.text;
+      await api.patchAnnotation(pid, a.id, { version: a.version, ...changes });
+      const go = async (target: typeof changes) => {
+        const cur = (await api.annotations(pid)).find((x) => x.id === a.id);
+        if (!cur) throw new UndoConflict(t("Cette annotation n'est plus sur la carte."));
+        await api.patchAnnotation(pid, a.id, { version: cur.version, ...target });
+      };
+      record({
+        label: changes.text !== undefined ? t("modifier une bulle") : t("déplacer une annotation"),
+        undo: () => go(before),
+        redo: () => go(changes),
+      });
       reload();
     },
   };

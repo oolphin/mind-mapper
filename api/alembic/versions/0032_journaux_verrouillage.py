@@ -52,14 +52,11 @@ def upgrade() -> None:
             sa.Column("source", sa.String(16), primary_key=True),
             sa.Column("last_id", sa.Integer(), nullable=False, server_default="0"),
         )
-    # Recherche par action et par période dans le journal d'audit
-    idx = {i["name"] for i in insp.get_indexes("audit_log")}
-    if "ix_audit_log_action" not in idx:
-        op.create_index("ix_audit_log_action", "audit_log", ["action"])
+    # Pas d'index ajouté sur audit_log : sur une base restaurée ou ancienne, la table n'appartient
+    # pas toujours au rôle de l'application, qui ne peut alors rien y changer (et c'est voulu).
 
 
 def downgrade() -> None:
-    op.drop_index("ix_audit_log_action", table_name="audit_log")
     op.drop_table("log_cursor")
     op.drop_table("server_log")
     op.drop_table("account_lock")

@@ -92,6 +92,8 @@ class PreviewIn(BaseModel):
     body: str = Field(max_length=MAX_BODY)
     project_id: uuid.UUID
     change_id: uuid.UUID | None = None
+    # Livrable en cours d'écriture : son titre, sa version et son statut remplissent {{document.…}}
+    doc_id: uuid.UUID | None = None
     lang: Literal["fr", "en"] | None = None
     tz: str | None = Field(default=None, max_length=64)
 
@@ -307,7 +309,10 @@ async def preview_template(
     project = await _visible_project(db, body.project_id, user)
     change = await _change(db, project.id, body.change_id)
     lang = body.lang or request_lang(request)
-    ctx = await gather(db, project, lang, report.zone(body.tz), doc=_doc_values(None, lang, user), change=change)
+    doc = await _doc(db, project.id, body.doc_id) if body.doc_id else None
+    names = await _names(db, {doc.updated_by, doc.created_by}) if doc else {}
+    values = _doc_values(doc, lang, user, names)
+    ctx = await gather(db, project, lang, report.zone(body.tz), doc=values, change=change)
     out = render(body.body, ctx)
     return PreviewOut(blocks=out.blocks, unknown=out.unknown)
 

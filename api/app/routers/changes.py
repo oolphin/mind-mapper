@@ -926,7 +926,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
             continue
         acc = await _access(db, ch.project_id, user)
         items.append(await _out(db, ch, user, acc, b, project, with_issues=ch.state == "soumis"))
-    items.sort(key=lambda c: (not c.can_decide, c.planned_start or datetime.max.replace(tzinfo=UTC)))
+    items.sort(key=lambda c: (not c.can_decide, rules.aware(c.planned_start) or datetime.max.replace(tzinfo=UTC)))
     leads = await _lead_projects(db, user)
     codes = {pid: p.code for pid, p in projects.items()}
     wq = select(ChangeWindow).where(

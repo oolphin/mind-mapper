@@ -91,7 +91,9 @@ async def test_livrable_rempli_pdf_word_et_version_livree(ctx):
     tech, ct = await login("tech")
     assert (await tech.get(f"/api/projects/{pid}/docs")).json()["can_edit"] is False
     r = await tech.patch(
-        f"/api/projects/{pid}/docs/{doc['id']}", json={"version": doc["version"], "title": "x"}, headers={"X-CSRF-Token": ct}
+        f"/api/projects/{pid}/docs/{doc['id']}",
+        json={"version": doc["version"], "title": "x"},
+        headers={"X-CSRF-Token": ct},
     )
     assert r.status_code == 403
 
@@ -105,7 +107,10 @@ async def test_livrable_rempli_pdf_word_et_version_livree(ctx):
     # Texte retouché pour l'intervention, avec un champ inconnu signalé
     r = await chef.patch(
         f"/api/projects/{pid}/docs/{doc['id']}",
-        json={"version": doc["version"], "body": "# Retour\n\n{{projet.code}} {{projet.inconnu}}\n\n{{tableau:adressage}}"},
+        json={
+            "version": doc["version"],
+            "body": "# Retour\n\n{{projet.code}} {{projet.inconnu}}\n\n{{tableau:adressage}}",
+        },
         headers=h,
     )
     doc = r.json()
@@ -140,7 +145,9 @@ async def test_livrable_rempli_pdf_word_et_version_livree(ctx):
 
     # Livraison : version figée
     r = await chef.post(
-        f"/api/projects/{pid}/docs/{doc['id']}/deliver", json={"doc_version": "1.0", "note": "Remis au client"}, headers=h
+        f"/api/projects/{pid}/docs/{doc['id']}/deliver",
+        json={"doc_version": "1.0", "note": "Remis au client"},
+        headers=h,
     )
     assert r.status_code == 200, r.text
     doc = r.json()

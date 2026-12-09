@@ -30,11 +30,15 @@ from app.models import (
     Acceptance,
     AcceptanceReserve,
     AcceptanceState,
+    ChangeRequest,
+    ChangeWindow,
+    DocTemplate,
     NodeLive,
     NodeStatus,
     NodeTeam,
     PlanNode,
     Project,
+    ProjectDoc,
     ProjectRole,
     ProjectTeam,
     Team,
@@ -824,6 +828,177 @@ async def recettes(db) -> None:
     db.add_all(rows)
 
 
+async def changements(db) -> None:
+    """Circuit des changements du datacenter : la demande principale approuvée par le client et
+    l'exploitation, une bascule de routage en attente d'avis (hors fenêtre), une mise à jour
+    standard en brouillon ; une fenêtre de maintenance hebdomadaire et un gel de fin de trimestre.
+    Un DAT et une procédure de retour arrière déjà créés dans les livrables."""
+    project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+    people = {u.display_name: u for u in (await db.execute(select(User))).scalars().all()}
+    camille, karim, sophie = people["Camille Durand"], people["Karim Benali"], people["Sophie Martin"]
+    julie, admin = people["Julie Moreau"], people["Lucas Bernard"]
+
+    def at(days: int, hour: int) -> datetime:
+        return datetime.fromisoformat(day(days, hour))
+
+    def step(when, who, action, state, rnd=1, comment=None):
+        out = {
+            "at": when.isoformat(),
+            "by": str(who.id) if who else None,
+            "action": action,
+            "state": state,
+            "round": rnd,
+        }
+        return out | ({"comment": comment} if comment else {})
+
+    db.add_all(
+        [
+            ChangeWindow(
+                kind="maintenance",
+                title="Créneau du vendredi soir",
+                starts_at=datetime(2027, 3, 5, 19, 0, tzinfo=UTC),
+                ends_at=datetime(2027, 3, 6, 7, 0, tzinfo=UTC),
+                weekly=True,
+                notes="Créneau convenu avec les métiers : production arrêtée du vendredi soir au samedi matin.",
+                created_by=admin.id,
+            ),
+            ChangeWindow(
+                kind="gel",
+                title="Gel de clôture trimestrielle",
+                starts_at=datetime(2027, 3, 26, 0, 0, tzinfo=UTC),
+                ends_at=datetime(2027, 4, 3, 0, 0, tzinfo=UTC),
+                notes="Clôture comptable : aucun changement hors urgence.",
+                created_by=admin.id,
+            ),
+        ]
+    )
+    main = ChangeRequest(
+        project_id=project.id,
+        number=1,
+        title="Déménagement des baies A1 à A6 vers Nantes Est",
+        category="normal",
+        state="approuve",
+        description=(
+            "Arrêt contrôlé des serveurs des baies A1 à A6, transport vers Nantes Est, remontage, "
+            "recâblage et redémarrage dans l'ordre des dépendances applicatives."
+        ),
+        reason="Fin du bail de la salle actuelle au 31 mars ; la climatisation n'est plus maintenue.",
+        impact="Arrêt des applications métier pendant la nuit. ERP et messagerie indisponibles de 20 h à 6 h.",
+        services="ERP, messagerie, partages de fichiers, téléphonie. 84 serveurs, 12 switchs, 2 firewalls.",
+        rollback=(
+            "- Si le transport est retardé après 1 h : remise en route sur place dans l'ancienne salle (2 h).\n"
+            "- Si le cœur réseau ne monte pas : retour sur les switchs d'origine laissés en place (45 min)."
+        ),
+        tests="Check-lists de recette par baie, ping des passerelles, connexion ERP et envoi de messagerie.",
+        communication="Mail aux utilisateurs J-7 et J-1, bandeau sur l'intranet, astreinte joignable toute la nuit.",
+        risk_probability=3,
+        risk_impact=4,
+        downtime_min=600,
+        planned_start=at(0, 19),
+        planned_end=at(1, 6),
+        cab_at=at(-7, 14),
+        requested_by=camille.id,
+        submitted_at=at(-9, 10),
+        approvers=[str(sophie.id), str(karim.id)],
+        approvals=[
+            {
+                "by": str(karim.id),
+                "decision": "approuve",
+                "comment": "Ordre de redémarrage validé.",
+                "at": at(-7, 15).isoformat(),
+            },
+            {
+                "by": str(sophie.id),
+                "decision": "approuve",
+                "comment": "OK côté métier, communication à faire J-7.",
+                "at": at(-7, 16).isoformat(),
+            },
+        ],
+        decided_at=at(-7, 16),
+        history=[
+            step(at(-10, 9), camille, "create", "brouillon"),
+            step(at(-9, 10), camille, "submit", "soumis"),
+            step(at(-7, 15), karim, "approuve", "soumis", comment="Ordre de redémarrage validé."),
+            step(at(-7, 16), sophie, "approuve", "soumis", comment="OK côté métier."),
+            step(at(-7, 16), None, "decided_approuve", "approuve"),
+        ],
+    )
+    routing = ChangeRequest(
+        project_id=project.id,
+        number=2,
+        title="Bascule du routage inter-sites sur le nouveau cœur",
+        category="normal",
+        state="soumis",
+        description="Annonce des réseaux du datacenter par le nouveau cœur, puis retrait des routes statiques.",
+        reason="Les liaisons vers les agences doivent suivre le déménagement.",
+        impact="Coupures de quelques secondes pour les agences pendant la convergence.",
+        rollback="Remettre les routes statiques d'origine (sauvegardées dans le dépôt de configuration), 15 min.",
+        risk_probability=2,
+        risk_impact=4,
+        downtime_min=5,
+        planned_start=at(1, 22),
+        planned_end=at(2, 1),
+        requested_by=julie.id,
+        submitted_at=at(-2, 11),
+        approvers=[],
+        approvals=[],
+        history=[step(at(-3, 9), julie, "create", "brouillon"), step(at(-2, 11), julie, "submit", "soumis")],
+    )
+    firmware = ChangeRequest(
+        project_id=project.id,
+        number=3,
+        title="Mise à jour des firmwares des switchs d'accès",
+        category="standard",
+        state="brouillon",
+        description="Passage en version 17.12 des switchs d'accès, un par un, pendant le créneau du vendredi.",
+        risk_probability=1,
+        risk_impact=2,
+        requested_by=karim.id,
+        approvers=[],
+        approvals=[],
+        history=[step(at(-1, 10), karim, "create", "brouillon")],
+    )
+    db.add_all([main, routing, firmware])
+    await db.flush()
+    from app.routers.deliverables import ensure_builtins
+
+    await ensure_builtins(db)
+    templates = {t.builtin: t for t in (await db.execute(select(DocTemplate))).scalars()}
+    for key, title, status, version in (
+        ("dat:fr", "DAT du datacenter de Nantes Est", "relecture", "0.3"),
+        ("retour_arriere:fr", "Procédure de retour arrière", "valide", "1.0"),
+    ):
+        t = templates[key]
+        db.add(
+            ProjectDoc(
+                project_id=project.id,
+                template_id=t.id,
+                kind=t.kind,
+                title=title,
+                lang="fr",
+                body=t.body,
+                status=status,
+                doc_version=version,
+                created_by=camille.id,
+                updated_by=camille.id,
+            )
+        )
+    t = templates["rfc:fr"]
+    db.add(
+        ProjectDoc(
+            project_id=project.id,
+            template_id=t.id,
+            kind="rfc",
+            title="Fiche RFC-001",
+            lang="fr",
+            body=t.body,
+            change_id=main.id,
+            created_by=camille.id,
+            updated_by=camille.id,
+        )
+    )
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -841,6 +1016,8 @@ async def main(password: str) -> None:
         await realise(db)
         await equipes(db, users)
         await recettes(db)
+        await db.commit()
+        await changements(db)
         await db.commit()
     print("Jeu de démonstration créé : 4 interventions, 6 comptes, 3 équipes.")
 

@@ -5,6 +5,7 @@ import type { TaskPaletteKey } from "./colors";
 import type { CostState, PortfolioRow } from "./costs";
 import type { ExportTheme, ExportThemes } from "./exportThemes";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
+import type { ChangeCategory, ChangeOutcome, ChangeState, RiskLevel, WindowKind } from "./changes";
 let csrf = "";
 
 export class ApiError extends Error {
@@ -417,10 +418,75 @@ export interface LiveBoard {
   can_act: boolean; can_edit: boolean;
   totals: Record<Status, number> & { total: number; percent: number };
   people: LivePerson[]; blocked: LiveTask[]; unassigned: LiveTask[]; recent: LiveTask[];
+  /** Demandes de changement de l'intervention ; change_gate : le démarrage attend un changement approuvé. */
+  changes?: { id: string; ref: string; title: string; state: ChangeState; category: ChangeCategory; planned_start: string | null; planned_end: string | null }[];
+  change_gate?: boolean;
 }
 export type LiveAction = "start" | "done" | "block" | "unblock" | "reopen";
 
-export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance";
+
+// --- Demandes de changement ----------------------------------------------------------------------
+
+export interface ChangePerson { id: string; name: string }
+export interface ChangeIssue { code: string; blocking: boolean; detail: string; at: string | null }
+export interface Change {
+  id: string; project_id: string; project_code: string; project_title: string; ref: string; number: number; version: number;
+  title: string; category: ChangeCategory; state: ChangeState;
+  description: string | null; reason: string | null; impact: string | null; services: string | null; rollback: string | null;
+  tests: string | null; communication: string | null;
+  risk_probability: number; risk_impact: number; risk_level: RiskLevel; downtime_min: number | null;
+  planned_start: string | null; planned_end: string | null; cab_at: string | null;
+  requested_by: ChangePerson | null; submitted_at: string | null; round: number;
+  approvers: ChangePerson[]; board: ChangePerson[]; board_source: "designes" | "cab" | "chefs"; needed: number;
+  approvals: { by: ChangePerson | null; decision: "approuve" | "refuse"; comment: string | null; at: string }[];
+  decided_at: string | null; started_at: string | null; finished_at: string | null; outcome: ChangeOutcome | null; review: string | null;
+  history: { at: string; by: string | null; action: string; state: string | null; round: number; comment: string | null }[];
+  issues: ChangeIssue[]; acceptance: string | null;
+  can_edit: boolean; can_submit: boolean; can_decide: boolean; can_revise: boolean; can_cancel: boolean;
+  can_start: boolean; can_finish: boolean; can_delete: boolean; my_decision: string | null;
+}
+export type ChangeFields = Partial<Pick<Change, "title" | "category" | "description" | "reason" | "impact" | "services" | "rollback"
+  | "tests" | "communication" | "risk_probability" | "risk_impact" | "downtime_min" | "planned_start" | "planned_end" | "cab_at">>
+  & { approvers?: string[] };
+export interface ChangeList { items: Change[]; can_create: boolean; people: ChangePerson[] }
+export interface ChangeWindow {
+  id: string; version: number; project_id: string | null; project_code: string | null; kind: WindowKind; title: string;
+  starts_at: string; ends_at: string; weekly: boolean; until: string | null; notes: string | null; can_edit: boolean;
+}
+export type ChangeWindowIn = Omit<ChangeWindow, "id" | "version" | "project_code" | "can_edit">;
+export interface ChangePolicy { cab: string[]; quorum: number; freeze_blocks: boolean; lead_days: number; gate_dayj: boolean }
+export interface ChangeOverview { items: Change[]; to_decide: number; windows: ChangeWindow[]; can_manage_global: boolean; policy: ChangePolicy }
+export interface ChangeCalendar {
+  start: string; end: string;
+  slots: { window_id: string; kind: WindowKind; title: string; project_code: string | null; starts_at: string; ends_at: string }[];
+  changes: Change[];
+}
+
+// --- Livrables ---------------------------------------------------------------------------------------
+
+export type DocKind = "dat" | "dex" | "retour_arriere" | "rfc" | "autre";
+export type DocStatus = "brouillon" | "relecture" | "valide" | "livre";
+export interface DocTemplate {
+  id: string; version: number; kind: DocKind; kind_label: string; name: string; lang: Lang; description: string | null;
+  body: string; builtin: string | null; modified: boolean;
+}
+export interface DocField { key: string; kind: "valeur" | "texte" | "bloc"; label: string }
+export type DocBlock =
+  | { t: "h"; l: number; x: string }
+  | { t: "p" | "quote"; x: string }
+  | { t: "ul" | "ol"; items: [number, string][] }
+  | { t: "table"; h: string[]; r: string[][]; w: number[] | null }
+  | { t: "outline"; items: [number, string, string][] }
+  | { t: "hr" | "page" };
+export interface DocPreview { blocks: DocBlock[]; unknown: string[] }
+export interface DocRevision { id: string; number: number; doc_version: string; title: string; note: string | null; created_by: string | null; created_at: string }
+export interface ProjectDoc {
+  id: string; version: number; project_id: string; template_id: string | null; kind: DocKind; kind_label: string; title: string;
+  lang: Lang; body: string; status: DocStatus; doc_version: string; change_id: string | null; change_ref: string | null;
+  updated_at: string | null; updated_by: string | null; revisions: DocRevision[];
+}
+
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance" | "change";
 export interface AppNotification {
   id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
   project_code: string | null; node_id: string | null; created_at: string; read: boolean;
@@ -713,6 +779,50 @@ export const api = {
   resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
   changePort: (port: number) => call<TlsStatus>("POST", "/admin/server/port", { port }),
   live: (pid: string) => call<LiveBoard>("GET", `/projects/${pid}/live`),
+  changes: (pid: string) => call<ChangeList>("GET", `/projects/${pid}/changes`),
+  changeOverview: () => call<ChangeOverview>("GET", "/changes"),
+  changeCalendar: (start: Date, end: Date, pid?: string) =>
+    call<ChangeCalendar>("GET", `/changes-calendar?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}${pid ? `&project_id=${pid}` : ""}`),
+  createChange: (pid: string, body: { title: string; category: ChangeCategory; prefill: boolean }) =>
+    call<Change>("POST", `/projects/${pid}/changes`, body),
+  change: (id: string) => call<Change>("GET", `/changes/${id}`),
+  patchChange: (id: string, version: number, body: ChangeFields) => call<Change>("PATCH", `/changes/${id}`, { version, ...body }),
+  deleteChange: (id: string) => call<void>("DELETE", `/changes/${id}`),
+  changeStep: (id: string, step: "submit" | "revise" | "cancel" | "start", comment?: string) =>
+    call<Change>("POST", `/changes/${id}/${step}`, step === "submit" || step === "start" ? undefined : { comment: comment || null }),
+  decideChange: (id: string, decision: "approuve" | "refuse", comment: string) =>
+    call<Change>("POST", `/changes/${id}/decision`, { decision, comment: comment || null }),
+  finishChange: (id: string, outcome: ChangeOutcome, review: string) =>
+    call<Change>("POST", `/changes/${id}/finish`, { outcome, review: review || null }),
+  createWindow: (body: ChangeWindowIn) => call<ChangeWindow>("POST", "/changes/windows", body),
+  patchWindow: (id: string, version: number, body: Partial<ChangeWindowIn>) =>
+    call<ChangeWindow>("PATCH", `/changes/windows/${id}`, { version, ...body }),
+  deleteWindow: (id: string) => call<void>("DELETE", `/changes/windows/${id}`),
+  saveChangePolicy: (changes: ChangePolicy) => call<unknown>("PUT", "/admin/settings", { changes }),
+  docTemplates: () => call<DocTemplate[]>("GET", "/doc-templates"),
+  docFields: () => call<DocField[]>("GET", "/doc-templates/fields"),
+  createDocTemplate: (body: { kind: DocKind; name: string; lang: Lang; description: string | null; body: string }) =>
+    call<DocTemplate>("POST", "/doc-templates", body),
+  patchDocTemplate: (id: string, version: number, body: Partial<Pick<DocTemplate, "kind" | "name" | "lang" | "description" | "body">>) =>
+    call<DocTemplate>("PATCH", `/doc-templates/${id}`, { version, ...body }),
+  resetDocTemplate: (id: string) => call<DocTemplate>("POST", `/doc-templates/${id}/reset`),
+  deleteDocTemplate: (id: string) => call<void>("DELETE", `/doc-templates/${id}`),
+  previewText: (body: { body: string; project_id: string; change_id?: string | null; doc_id?: string | null; lang?: Lang; tz?: string }) =>
+    call<DocPreview>("POST", "/doc-templates/preview", body),
+  docs: (pid: string) => call<{ items: ProjectDoc[]; can_edit: boolean }>("GET", `/projects/${pid}/docs`),
+  createDoc: (pid: string, body: { template_id: string; title?: string | null; change_id?: string | null }) =>
+    call<ProjectDoc>("POST", `/projects/${pid}/docs`, body),
+  patchDoc: (pid: string, id: string, version: number, body: Partial<Pick<ProjectDoc, "title" | "body" | "status" | "doc_version" | "lang" | "change_id">>) =>
+    call<ProjectDoc>("PATCH", `/projects/${pid}/docs/${id}`, { version, ...body }),
+  deleteDoc: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/docs/${id}`),
+  deliverDoc: (pid: string, id: string, body: { doc_version: string; note: string | null }) =>
+    call<ProjectDoc>("POST", `/projects/${pid}/docs/${id}/deliver?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`, body),
+  downloadDoc: (pid: string, id: string, format: "pdf" | "docx", opts: { revision?: number; theme?: string | null } = {}) => {
+    const q = new URLSearchParams({ format, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    if (opts.revision) q.set("revision", String(opts.revision));
+    if (opts.theme) q.set("theme", opts.theme);
+    return downloadFile(`/projects/${pid}/docs/${id}/file?${q}`, `livrable.${format}`);
+  },
   actuals: (pid: string) => call<Actual[]>("GET", `/projects/${pid}/actuals`),
   entries: (pid: string) => call<Entry[]>("GET", `/projects/${pid}/entries`),
   addEntry: (pid: string, body: EntryChanges & { kind: string; title: string }) => call<Entry>("POST", `/projects/${pid}/entries`, body),

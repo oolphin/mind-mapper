@@ -177,9 +177,7 @@ async def test_approbateurs_designes_et_cab(ctx):
     r = await ext.post(f"/api/changes/{ch['id']}/decision", json={"decision": "approuve"}, headers=he)
     assert r.json()["state"] == "soumis"  # il faut deux avis
     lec, cl = await login("lecteur")
-    r = await lec.post(
-        f"/api/changes/{ch['id']}/decision", json={"decision": "approuve"}, headers={"X-CSRF-Token": cl}
-    )
+    r = await lec.post(f"/api/changes/{ch['id']}/decision", json={"decision": "approuve"}, headers={"X-CSRF-Token": cl})
     assert r.json()["state"] == "approuve"
 
     # Approbateurs désignés : ils signent tous
@@ -195,6 +193,12 @@ async def test_approbateurs_designes_et_cab(ctx):
     # Un tiers ne voit rien
     r = await ext.get(f"/api/changes/{ch2['id']}")
     assert r.status_code == 404
+
+    # Vue d'ensemble avec une demande planifiée et une sans date : le tri ne doit pas casser
+    await _draft(chef, hc, pid, title="Sans date")
+    r = await chef.get("/api/changes")
+    assert r.status_code == 200, r.text
+    assert len(r.json()["items"]) == 3
 
 
 async def test_gel_et_fenetres(ctx):

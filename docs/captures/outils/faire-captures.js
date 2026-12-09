@@ -274,6 +274,31 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'changements') {
+    // Demandes de changement : la RFC approuvée dépliée, celle qui attend l'avis de Camille, puis le
+    // calendrier de mars 2027 (créneau du vendredi soir, gel de fin de trimestre). L'horloge est
+    // placée quelques jours avant la bascule pour que le calendrier s'ouvre sur le bon mois.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', {}, '2027-03-08T10:00:00+01:00');
+    await p.click('nav.tabs >> text=Changements'); await p.waitForTimeout(1500);
+    await p.click('text=Déménagement des baies A1'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'changements-demande.png', fullPage: true });
+    await p.click('text=Bascule du routage inter-sites'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'changements-avis.png', fullPage: true });
+    await p.click('.seg >> text=Calendrier'); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'changements-calendrier.png' });
+    await ctx.close();
+  }
+
+  if (!only || only === 'livrables') {
+    // Livrables : le DAT ouvert, texte du modèle à gauche et aperçu rempli par l'intervention à droite.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', {}, '2027-03-08T10:00:00+01:00');
+    await p.click('nav.tabs >> text=Livrables'); await p.waitForTimeout(1500);
+    await p.click('text=DAT du datacenter de Nantes Est'); await p.waitForTimeout(2500);
+    await p.locator('.docedit').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'livrables-editeur.png' });
+    await ctx.close();
+  }
+
   if (!only || only === 'couleurs') {
     // Couleurs de repérage : une couleur par phase (les tâches la reprennent), une tâche en rouge,
     // puis la fenêtre de choix, la carte, l'arbre et le tableau.

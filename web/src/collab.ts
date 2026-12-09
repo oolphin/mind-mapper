@@ -65,14 +65,20 @@ export function mentionsIn(text: string, people: Mentionable[]): string[] {
 export function splitMentions(text: string, names: string[]): { text: string; mention: boolean }[] {
   const sorted = [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length);
   if (!sorted.length) return [{ text, mention: false }];
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`@(?:${sorted.map(esc).join("|")})(?![\\p{L}\\p{N}])`, "gu");
+  // Pas d'expression régulière construite à partir des noms : on teste chaque « @ » à la main,
+  // le nom le plus long d'abord, et on exige qu'il ne soit pas suivi d'une lettre ou d'un chiffre.
+  const word = /[\p{L}\p{N}]/u;
   const out: { text: string; mention: boolean }[] = [];
   let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > last) out.push({ text: text.slice(last, m.index), mention: false });
-    out.push({ text: m[0], mention: true });
-    last = m.index! + m[0].length;
+  let at = text.indexOf("@");
+  while (at !== -1) {
+    const name = sorted.find((n) => text.startsWith(n, at + 1) && !word.test(text.charAt(at + 1 + n.length)));
+    if (name) {
+      if (at > last) out.push({ text: text.slice(last, at), mention: false });
+      out.push({ text: "@" + name, mention: true });
+      last = at + 1 + name.length;
+    }
+    at = text.indexOf("@", name ? last : at + 1);
   }
   if (last < text.length) out.push({ text: text.slice(last), mention: false });
   return out;

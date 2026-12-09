@@ -9,7 +9,13 @@ Trois événements :
 - assigned : on vous ajoute à une tâche ;
 - dependency_done : une tâche dont la vôtre dépend vient d'être terminée ;
 - blocked : une tâche est signalée bloquée (prévient les chefs de projet) ;
+- acceptance : recette demandée ou tranchée ;
+- mention : quelqu'un vous cite (@) dans un commentaire ;
+- comment : nouveau commentaire sur une tâche qui vous est confiée ;
 - security : connexion à votre compte depuis une adresse jamais vue (voir routers/auth.py).
+
+Les rapports planifiés (app/scheduled.py) passent aussi par ici pour l'envoi, avec des
+pièces jointes pour le mail.
 
 L'envoi externe part après la réponse HTTP (tâche de fond) : un serveur mail lent ou un
 webhook injoignable ne ralentit jamais l'écran. Un échec est écrit dans le journal du service.
@@ -45,8 +51,8 @@ from .models import AppSetting, Notification, NotifyPref, ProjectMember, Project
 
 log = logging.getLogger("mind_mapper.notify")
 
-EVENTS = ("assigned", "dependency_done", "blocked", "acceptance", "security")
-Event = Literal["assigned", "dependency_done", "blocked", "acceptance", "security"]
+EVENTS = ("assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security")
+Event = Literal["assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security"]
 SETTING_KEY = "notifications"
 TIMEOUT = 10
 
@@ -71,6 +77,8 @@ class Config(BaseModel):
     allow_private: bool = False
     # Adresse de l'application, pour mettre un lien dans les messages (vide : pas de lien)
     public_url: str = Field(default="", max_length=300)
+    # Rapports planifiés : envoi permis à des adresses mail sans compte (client, direction…)
+    report_external: bool = False
     smtp: Smtp = Smtp()
 
 
@@ -166,11 +174,20 @@ class Message:
 
 
 @dataclass
+class Attachment:
+    filename: str
+    mime: str
+    content: bytes
+
+
+@dataclass
 class Delivery:
     channel: Literal["email", "teams", "webhook"]
     target: str
     message: Message
     display_name: str = ""
+    # Mail seulement : Teams et les webhooks reçoivent le lien vers l'application
+    attachments: list[Attachment] = field(default_factory=list)
 
 
 LABELS = {
@@ -280,7 +297,7 @@ def _post_json(url: str, payload: dict, address: str) -> None:
         conn.close()
 
 
-def _send_mail(cfg: Smtp, to: str, name: str, m: Message) -> None:
+def _send_mail(cfg: Smtp, to: str, name: str, m: Message, attachments: list[Attachment] | None = None) -> None:
     msg = EmailMessage()
     msg["Subject"] = f"[Mind Mapper] {m.title}"
     msg["From"] = cfg.sender
@@ -295,6 +312,9 @@ def _send_mail(cfg: Smtp, to: str, name: str, m: Message) -> None:
         lines += ["", m.link]
     lines += ["", "--", _l(m, "footer")]
     msg.set_content("\n".join(lines))
+    for a in attachments or []:
+        maintype, _, subtype = a.mime.partition("/")
+        msg.add_attachment(a.content, maintype=maintype, subtype=subtype.split(";")[0], filename=a.filename)
     context = ssl.create_default_context()
     if cfg.security == "ssl":
         server: smtplib.SMTP = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=TIMEOUT, context=context)
@@ -313,7 +333,7 @@ def send_one(cfg: Config, d: Delivery) -> None:
     if d.channel == "email":
         if not cfg.smtp.host or not cfg.smtp.sender:
             raise OSError("serveur mail non configuré")
-        _send_mail(cfg.smtp, d.target, d.display_name, d.message)
+        _send_mail(cfg.smtp, d.target, d.display_name, d.message, d.attachments)
         return
     address = check_url(d.target, allow_private=cfg.allow_private, https_only=d.channel == "teams")
     payload = teams_payload(d.message) if d.channel == "teams" else webhook_payload(d.message)

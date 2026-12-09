@@ -569,6 +569,43 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'collaboration') {
+    // Commentaires d'une tâche (mention en cours de saisie), rapports planifiés et agenda.
+    // Le jeu de démonstration contient déjà les commentaires et les deux rapports ; l'abonnement
+    // d'agenda créé ici est révoqué à la fin.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    await openTile(p, 'Préconfig. switchs cœur'); await p.waitForTimeout(1200);
+    await p.locator('section.comments').scrollIntoViewIfNeeded();
+    await p.locator('section.comments textarea').last().click();
+    await p.keyboard.type('Merci à vous deux. @ju');
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: OUT + 'commentaires.png' });
+    await p.locator('section.comments textarea').last().fill('');
+    await p.click('nav.tabs >> text=Rapport'); await p.waitForTimeout(1500);
+    const sched = p.locator('section.sched');
+    await sched.scrollIntoViewIfNeeded();
+    await sched.locator('article:has-text("Point hebdo du lundi") button:has-text("Aperçu")').click();
+    await p.waitForTimeout(1200);
+    await sched.screenshot({ path: OUT + 'rapports-planifies.png' });
+    await sched.locator('article:has-text("Point hebdo du lundi") button:has-text("Modifier")').click();
+    await p.waitForTimeout(800);
+    await p.locator('form.sched-form').screenshot({ path: OUT + 'rapports-planifies-reglage.png' });
+    await p.locator('form.sched-form button:has-text("Annuler")').click();
+    await p.click('.userchip'); await p.waitForTimeout(1200);
+    const ag = p.locator('section[aria-label="Agenda"]');
+    await ag.scrollIntoViewIfNeeded();
+    await ag.locator('input[name=name]').fill('Mes tâches');
+    await ag.locator('select[name=alarm]').selectOption('15');
+    await ag.locator('button:has-text("Créer l\'abonnement")').click();
+    await p.waitForTimeout(1200);
+    await ag.screenshot({ path: OUT + 'agenda.png' });
+    await ag.locator('button:has-text("C\'est noté")').click();
+    p.once('dialog', (d) => d.accept());
+    await ag.locator('li:has-text("Mes tâches") button:has-text("Révoquer")').first().click();
+    await p.waitForTimeout(600);
+    await ctx.close();
+  }
+
   if (!only || only === 'gif') {
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', {
       viewport: { width: 1440, height: 810 },

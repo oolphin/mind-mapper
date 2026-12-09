@@ -37,6 +37,9 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Plan d'adressage](Plan-d'adressage) | addressing plan and checks |
 | [Jour J](Jour-J) | D-Day screen |
 | [Notifications](Notifications) | bell, email, Teams, webhooks |
+| [Commentaires](Commentaires) | comment thread on each task, @ mentions, checked attachments |
+| [Rapports planifiés](Rapports-planifiés) | scheduled reports by email, Teams or webhook, with the steering files attached |
+| [Agenda](Agenda) | subscribe Outlook or Google Calendar to your tasks or to an intervention |
 | [Rapport et modèles](Rapport-et-modèles) | PDF report and template library |
 | [Couleurs](Couleurs) | colour coding of phases, tasks and interventions, shown in every view and export |
 | [Recette](Recette) | acceptance sign-off for a task, a phase or the whole intervention, reserves to lift, PDF acceptance record |

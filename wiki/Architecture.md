@@ -168,6 +168,10 @@ Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `n
 | `incident` | project_id, node_id optionnel, severity (mineur, majeur, critique), description, resolution, opened_at, closed_at |
 | `report` | project_id, summary, deviations, recommendations, generated_pdf_key, signed_by_client, signed_at, locked. Le PDF est fabriqué à la demande (`app/report.py`, WeasyPrint), il n'est pas stocké. Les exports de pilotage (`/projects/{id}/exports/{xlsx,pdf,pptx,csv}`) ne stockent rien non plus : ils lisent les mêmes tables, sans migration. |
 | `template` | name, description, tree (contenu au format d'export d'intervention, remis à zéro, échéances en décalage par rapport au début), kind, source_code, created_by. Voir `app/library.py`. |
+| `scheduled_report` | project_id, name, enabled, frequency (daily, weekly, monthly), weekday, monthday, hour, minute, timezone, workdays, lang, content (sections, formats), theme, recipients (users, roles, emails, teams_url, webhook_url), next_run_at, last_run_at, last_status. Une boucle asyncio dans chaque processus (`app/scheduled.py`) passe toutes les minutes ; un processus « réserve » un rapport par un UPDATE conditionnel sur next_run_at, si bien qu'un rapport ne part jamais deux fois. Désactivable avec `MM_SCHEDULER=false`. |
+| `node_comment` | project_id, node_id (sans clé étrangère, pour survivre à la corbeille), author_id, body, mentions, created_at, edited_at. Effacé quand la corbeille est purgée. |
+| `comment_attachment` | comment_id, filename, mime, size, sha256, content (dans la base). Type vérifié sur le contenu (`app/attachments.py`), servi en téléchargement sous CSP stricte. |
+| `calendar_feed` | user_id, token_hash (le jeton n'est jamais stocké en clair), scope (mine, project), project_id, name, options, last_used_at. Flux ICS public en `/api/calendar/{jeton}.ics`, droits revérifiés à chaque lecture (`app/calendar_ics.py`). |
 | `audit_log` | at, user_id, ip, action, object_type, object_id, before et after en JSONB. Table en ajout seul : pas d'UPDATE ni de DELETE accordés au rôle applicatif. |
 
 ### Modules facultatifs : coûts et portefeuille

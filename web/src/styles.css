@@ -1756,6 +1756,45 @@ tr:hover .colorbtn .swatch.nocolor,tr .colorbtn:focus-visible .swatch.nocolor,tr
 .ctfacts dt{color:var(--muted)}
 .ctfacts dd{margin:0;overflow-wrap:anywhere}
 
+/* ---------- Modules Coûts et Portefeuille ---------- */
+td.num,th.num{text-align:right;white-space:nowrap}
+.nowrap{white-space:nowrap}
+.row.nowrap{flex-wrap:nowrap}
+.w20{width:20%}
+.warn{color:#b45309;font-weight:600}
+[data-mode="dark"] .warn{color:#fbbf24}
+.over{color:var(--danger) !important;font-weight:600}
+input.amount{width:8.5em;text-align:right;font-variant-numeric:tabular-nums}
+td.num input.amount{min-height:34px !important;padding:2px 8px !important;width:7.5em;font-size:14px !important}
+.under{color:var(--success) !important}
+.portfoliofilters select{width:auto;max-width:16em}
+input.short{max-width:8em}
+.coststable tr.group td{font-weight:600;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.coststable tfoot th{border-top:2px solid var(--line-strong)}
+.coststate{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font:600 12.5px var(--font-body);border:1px solid currentColor;white-space:nowrap}
+.coststate.ok{color:var(--success)}
+.coststate.attention{color:#b45309}
+.coststate.depasse{color:var(--danger)}
+.coststate.sans_budget{color:var(--muted)}
+.meter.hot>i{background:#d97706}
+.meter.over>i{background:var(--danger)}
+.meter.thin{height:5px;margin-top:4px;min-width:60px}
+.nodeplan.costs .row{gap:var(--s2)}
+.healthpill{display:inline-block;padding:2px 9px;border-radius:999px;font:600 12px var(--font-body);color:#fff;white-space:nowrap}
+.healthpill.vert,.healthdot.vert{background:#16a34a}
+.healthpill.orange,.healthdot.orange{background:#d97706}
+.healthpill.rouge,.healthdot.rouge{background:#dc2626}
+.healthpill.termine,.healthdot.termine{background:#6b7280}
+.healthdot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
+button.health-kpi{font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color var(--fast),transform var(--fast) var(--ease)}
+button.health-kpi:hover{border-color:var(--accent-line);transform:translateY(-1px)}
+button.health-kpi.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.portfoliofilters{gap:var(--s2);align-items:center}
+.portfoliofilters input[type=search]{min-width:16em;flex:1}
+.portfoliotable td{vertical-align:top}
+tr.clickrow{cursor:pointer}
+tr.clickrow:hover td{background:var(--accent-soft)}
+tr.clickrow:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
 /* ---------- Disponibilités, temps passé, plannings de référence ---------- */
 :root{--av-conge:#0e8f8a;--av-absence:#b45309;--av-formation:#6d4bc4;--av-astreinte:#1a63c4}
 .avtag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;color:#fff;background:var(--av-conge)}

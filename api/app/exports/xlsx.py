@@ -163,6 +163,8 @@ def build(ds: Dataset) -> bytes:
     _gantt_sheet(wb, wb.add_worksheet(t("s_gantt")[:31]), ds, F)
     _load_sheet(wb, wb.add_worksheet(t("s_load")[:31]), ds, F)
     _risks_sheet(wb, wb.add_worksheet(t("s_risks")[:31]), ds, F)
+    if ds.costs:
+        _costs_sheet(wb, wb.add_worksheet(t("s_costs")[:31]), ds, F)
     _checklists_sheet(wb, wb.add_worksheet(t("s_checklists")[:31]), ds, F)
     _acceptance_sheet(wb, wb.add_worksheet(t("s_acceptance")[:31]), ds, F)
     _summary(wb, ws_sum, ds, F, phase_ref, person_ref, status_ref)
@@ -1017,6 +1019,157 @@ def _risks_sheet(wb, ws, ds: Dataset, F: Formats) -> None:
                 ),
             )
         ws.set_row(row, 48)
+
+
+def money_format(currency: str, lang: str) -> str:
+    """Format de nombre Excel pour un montant : 1 234,50 € ; sans décimales pour XOF, XAF, JPY."""
+    from ..costs import NO_DECIMALS, SYMBOLS
+
+    sym = SYMBOLS.get(currency, currency).replace('"', "")
+    digits = "" if currency in NO_DECIMALS else ".00"
+    return f'#,##0{digits} "{sym}";-#,##0{digits} "{sym}"'
+
+
+def _costs_sheet(wb, ws, ds: Dataset, F: Formats) -> None:
+    """Module Coûts : synthèse en formules, par phase, par personne et détail par tâche."""
+    t = ds.t
+    c = ds.costs
+    cur = c["currency"]
+    tot = c["totals"]
+    top = _title(ws, F, ds, t("s_costs"), t("co_note", cur=cur), width=9)
+    mfmt = money_format(cur, ds.lang)
+    cell = F(border=1, border_color=GRID)
+    money_cell = F(border=1, border_color=GRID, num_format=mfmt)
+    money_bold = F(border=1, border_color=GRID, num_format=mfmt, bold=True)
+    pct_cell = F(border=1, border_color=GRID, num_format="0%", bold=True)
+    label = F(border=1, border_color=GRID, bold=True, bg_color=mix(F.accent, "#ffffff", 0.88))
+    widths = [44, 16, 16, 16, 16, 16, 16, 16, 16]
+    for j, w in enumerate(widths):
+        ws.set_column(j, j, w)
+
+    # Détail par tâche d'abord en mémoire : la synthèse en haut le somme par formules.
+    # Vue filtrée : le détail suit le filtre, la synthèse garde les totaux de l'intervention entière.
+    rows = [r for r in ds.rows if r.id in c["nodes"]]
+
+    # Synthèse (B : prévu, C : réel)
+    ws.write(top, 0, "", _head(F))
+    ws.write(top, 1, t("co_planned"), _head(F))
+    ws.write(top, 2, t("co_actual"), _head(F))
+    detail_top = top + 12 + len(c["phases"]) + len(c["people"]) + 6
+    first, last = detail_top + 2, detail_top + 1 + max(len(rows), 1)
+
+    def col_sum(letter: str) -> str:
+        return f"SUM({letter}{first}:{letter}{last})"
+
+    lines = [
+        (t("co_fixed"), f"={col_sum('C')}", tot["fixed_planned"], f"={col_sum('D')}", tot["fixed_actual"]),
+        (t("co_labour"), f"={col_sum('E')}", tot["labour_planned"], f"={col_sum('F')}", tot["labour_actual"]),
+    ]
+    r0 = top + 1
+    for i, (name, fp, vp, fa, va) in enumerate(lines):
+        ws.write(r0 + i, 0, name, label)
+        if ds.filtered:
+            ws.write_number(r0 + i, 1, vp, money_cell)
+            ws.write_number(r0 + i, 2, va, money_cell)
+        else:
+            ws.write_formula(r0 + i, 1, fp, money_cell, vp)
+            ws.write_formula(r0 + i, 2, fa, money_cell, va)
+    tr_ = r0 + 2
+    ws.write(tr_, 0, t("co_total"), label)
+    ws.write_formula(tr_, 1, f"=B{r0 + 1}+B{r0 + 2}", money_bold, tot["planned"])
+    ws.write_formula(tr_, 2, f"=C{r0 + 1}+C{r0 + 2}", money_bold, tot["actual"])
+    ws.write(tr_ + 1, 0, t("co_variance"), label)
+    ws.write_formula(tr_ + 1, 2, f"=C{tr_ + 1}-B{tr_ + 1}", money_bold, tot["variance"])
+    ws.write(tr_ + 2, 0, t("co_forecast"), label)
+    ws.write_number(tr_ + 2, 2, tot["forecast"], money_bold)
+    ws.write(tr_ + 3, 0, t("co_budget"), label)
+    if tot["budget"] is not None:
+        ws.write_number(tr_ + 3, 2, tot["budget"], money_bold)
+        ws.write(tr_ + 4, 0, t("co_remaining"), label)
+        ws.write_formula(tr_ + 4, 2, f"=C{tr_ + 4}-C{tr_ + 1}", money_bold, tot["remaining"])
+        ws.write(tr_ + 5, 0, t("co_consumed"), label)
+        ws.write_formula(
+            tr_ + 5, 2, f"=IF(C{tr_ + 4}>0,C{tr_ + 1}/C{tr_ + 4},0)", pct_cell, (tot["consumed_pct"] or 0) / 100
+        )
+    else:
+        ws.write(tr_ + 3, 2, t("co_state_sans_budget"), cell)
+    ws.write(tr_ + 6, 0, t("co_state"), label)
+    state_color = {"ok": "#16a34a", "attention": "#d97706", "depasse": "#dc2626"}.get(tot["state"], "#6b7280")
+    ws.write(tr_ + 6, 2, t("co_state_" + tot["state"]), F(bold=True, font_color="#ffffff", bg_color=state_color))
+
+    # Par phase
+    row = tr_ + 8
+    ws.write(row, 0, t("co_by_phase"), F(bold=True, font_size=12))
+    row += 1
+    for j, h in enumerate([t("co_phase"), t("co_planned"), t("co_actual"), t("co_forecast"), t("co_variance")]):
+        ws.write(row, j, h, _head(F))
+    for ph in c["phases"]:
+        row += 1
+        ws.write(row, 0, ph["title"], cell)
+        ws.write_number(row, 1, ph["planned"], money_cell)
+        ws.write_number(row, 2, ph["actual"], money_cell)
+        ws.write_number(row, 3, ph["forecast"], money_cell)
+        ws.write_formula(row, 4, f"=C{row + 1}-B{row + 1}", money_cell, ph["variance"])
+
+    # Par personne
+    row += 2
+    ws.write(row, 0, t("co_by_person"), F(bold=True, font_size=12))
+    row += 1
+    heads = [t("co_person"), t("co_hours_planned"), t("co_hours_actual"), t("co_planned"), t("co_actual")]
+    for j, h in enumerate(heads):
+        ws.write(row, j, h, _head(F))
+    hours = F(border=1, border_color=GRID, num_format="0.0")
+    for p in c["people"]:
+        row += 1
+        ws.write(row, 0, p["name"], cell)
+        ws.write_number(row, 1, p["hours_planned"], hours)
+        ws.write_number(row, 2, p["hours_actual"], hours)
+        ws.write_number(row, 3, p["planned"], money_cell)
+        ws.write_number(row, 4, p["actual"], money_cell)
+    if c["missing_rates"]:
+        row += 1
+        ws.write(row, 0, t("co_missing", names=", ".join(c["missing_rates"])), F(font_color="#b45309", italic=True))
+
+    # Détail par tâche : montants propres, totaux en formules
+    row = detail_top
+    ws.write(row, 0, t("co_by_task"), F(bold=True, font_size=12))
+    row += 1
+    heads = [
+        t("co_task"),
+        "WBS",
+        f"{t('co_fixed')} · {t('co_planned')}",
+        f"{t('co_fixed')} · {t('co_actual')}",
+        f"{t('co_labour')} · {t('co_planned')}",
+        f"{t('co_labour')} · {t('co_actual')}",
+        f"{t('co_total')} · {t('co_planned')}",
+        f"{t('co_total')} · {t('co_actual')}",
+        t("co_variance"),
+    ]
+    for j, h in enumerate(heads):
+        ws.write(row, j, h, _head(F))
+    ws.set_row(row, 30)
+    for r in rows:
+        row += 1
+        n = c["nodes"][r.id]
+        ws.write(row, 0, ("  " * r.depth) + r.title, F(border=1, border_color=GRID, bold=not r.leaf))
+        ws.write(row, 1, r.wbs, cell)
+        ws.write_number(row, 2, n["fixed_planned"], money_cell)
+        ws.write_number(row, 3, n["fixed_actual"], money_cell)
+        ws.write_number(row, 4, n["labour_planned"], money_cell)
+        ws.write_number(row, 5, n["labour_actual"], money_cell)
+        x = row + 1
+        ws.write_formula(row, 6, f"=C{x}+E{x}", money_cell, n["planned"])
+        ws.write_formula(row, 7, f"=D{x}+F{x}", money_cell, n["actual"])
+        ws.write_formula(row, 8, f"=H{x}-G{x}", money_cell, n["actual"] - n["planned"])
+    if rows:
+        ws.conditional_format(
+            first - 1,
+            8,
+            last - 1,
+            8,
+            {"type": "cell", "criteria": ">", "value": 0.005, "format": F(font_color="#b91c1c", bold=True)},
+        )
+        ws.autofilter(first - 2, 0, last - 1, len(heads) - 1)
 
 
 def _checklists_sheet(wb, ws, ds: Dataset, F: Formats) -> None:

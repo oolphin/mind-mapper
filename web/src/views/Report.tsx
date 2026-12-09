@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type ReportData, STATUS_LABEL, type Status } from "../api";
 import { fmtDateTime, lang, t } from "../i18n";
+import { COST_STATE_LABEL, formatMoney } from "../costs";
 import { chosenThemeKey } from "../components/ExportMenu";
 
 const STATUSES: Status[] = ["a_faire", "en_cours", "termine", "bloque"];
@@ -86,6 +87,26 @@ export function Report({ projectId }: { projectId: string }) {
           <span className="note small">{STATUSES.map((s) => `${STATUS_LABEL[s]} : ${p.by_status[s] ?? 0}`).join(" · ")}</span>
         </div>
       </div>
+
+      {d.costs && (
+        <div className="card stackv">
+          <div className="row between wrap">
+            <strong>{t("Coûts")}</strong>
+            <span className={`coststate ${d.costs.totals.state}`}>{t(COST_STATE_LABEL[d.costs.totals.state])}</span>
+          </div>
+          <p className="note">
+            {t("Prévu {planned}, réel {actual}, prévision {forecast}.", {
+              planned: formatMoney(d.costs.totals.planned, d.costs.currency, lang()),
+              actual: formatMoney(d.costs.totals.actual, d.costs.currency, lang()),
+              forecast: formatMoney(d.costs.totals.forecast, d.costs.currency, lang()),
+            })}
+            {d.costs.totals.budget !== null && ` ${t("Budget {budget}, dépensé à {pct} %.", {
+              budget: formatMoney(d.costs.totals.budget, d.costs.currency, lang()), pct: d.costs.totals.consumed_pct ?? 0,
+            })}`}
+          </p>
+          <p className="note">{t("Le détail par phase et par personne figure dans le PDF.")}</p>
+        </div>
+      )}
 
       {p.phases.length > 0 && (
         <div className="card scroll">

@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -28,6 +29,8 @@ from .db import Base
 Inet = String(45).with_variant(INET(), "postgresql")
 Cidr = String(49).with_variant(CIDR(), "postgresql")
 Json = JSON().with_variant(JSONB(), "postgresql")
+# Montants (module Coûts) : deux décimales en base, rendus en float côté Python.
+Money = Numeric(14, 2, asdecimal=False)
 
 
 def now() -> datetime:
@@ -148,6 +151,8 @@ class User(Timestamped, Base):
     lang: Mapped[str | None] = mapped_column(String(5))
     # Déplacement sur la carte (bloc, tuile) ; vide = réglage par défaut de l'installation
     drag_mode: Mapped[str | None] = mapped_column(String(8))
+    # Module Coûts : taux horaire de la personne (devise de l'installation) ; vide = taux par défaut
+    cost_rate: Mapped[float | None] = mapped_column(Money)
 
     @property
     def mfa_enabled(self) -> bool:
@@ -251,6 +256,8 @@ class Project(Timestamped, Base):
     board: Mapped[dict | None] = mapped_column(JSON)
     # Couleur de repérage de l'intervention (#rrggbb), dans les listes et en tête de carte.
     color: Mapped[str | None] = mapped_column(String(7))
+    # Module Coûts : budget alloué à l'intervention ou au projet (devise de l'installation)
+    budget: Mapped[float | None] = mapped_column(Money)
 
 
 class ProjectEntry(Timestamped, Base):
@@ -339,6 +346,11 @@ class PlanNode(Timestamped, Base):
     # Couleur de repérage choisie par l'équipe (#rrggbb) ; vide = pas de couleur, la tâche prend
     # alors à l'écran celle de son parent le plus proche qui en a une.
     color: Mapped[str | None] = mapped_column(String(7))
+    # Module Coûts : dépenses hors main-d'œuvre (matériel, licences, sous-traitance), prévues et réelles,
+    # et temps réellement passé sur la tâche (minutes). La main-d'œuvre se calcule avec les taux.
+    cost_planned: Mapped[float | None] = mapped_column(Money)
+    cost_actual: Mapped[float | None] = mapped_column(Money)
+    spent_min: Mapped[int | None] = mapped_column(Integer)
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )

@@ -1,8 +1,8 @@
 """Disponibilités (congés, absences, astreintes, temps partiel), temps passé par tâche et
 plannings de référence.
 
-Revision ID: 0025_disponibilites_temps
-Revises: 0024_modeles_powerpoint
+Revision ID: 0026_disponibilites_temps
+Revises: 0025_couts
 Create Date: 2026-12-08
 """
 
@@ -11,8 +11,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "0025_disponibilites_temps"
-down_revision = "0024_modeles_powerpoint"
+revision = "0026_disponibilites_temps"
+down_revision = "0025_couts"
 branch_labels = None
 depends_on = None
 

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { NodeCosts } from "../components/CostFields";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   api, ApiError, CHECKLIST_TEMPLATES, CHECKS, type CheckConfig, type CheckKind, type ChecklistItem, type CheckResult,
@@ -572,6 +573,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
           onChange={(e) => patch.mutate({ due_at: e.target.value ? new Date(e.target.value + "T12:00:00").toISOString() : null })} />
       </label>
       <Planning node={node} canEdit={canEdit} onSave={(body) => patch.mutate(body)} />
+      <NodeCosts projectId={projectId} node={node} hasChildren={all.some((n) => n.parent_id === node.id)} canEdit={canEdit} onError={onError} />
       <TimeSpent projectId={projectId} node={node} isParent={isParent} nameOf={(id) => name.get(id) ?? "?"} />
       <Checklist projectId={projectId} node={node} canEdit={canEdit} canCheck={canCheck} onError={onError} actions={actions} />
       <AcceptanceCard key={node.id} projectId={projectId} nodeId={node.id} kind={node.kind} status={node.status} />

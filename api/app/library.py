@@ -67,6 +67,8 @@ def from_export(data: dict[str, Any], *, include_people: bool, include_addressin
             "y": n.get("y"),
             "assignees": n.get("assignees", []) if include_people else [],
             **({"checklist_columns": n["checklist_columns"]} if n.get("checklist_columns") else {}),
+            # Module Coûts : le prévu sert de base au prochain chantier, le réel repart de zéro.
+            **({"cost_planned": n["cost_planned"]} if n.get("cost_planned") is not None else {}),
             "checklist": [
                 {
                     "label": c["label"],

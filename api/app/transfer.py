@@ -102,6 +102,13 @@ class AssigneeX(_In):
 ColorX = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
+COST_FIELDS = ("cost_planned", "cost_actual", "spent_min")
+
+
+def _num(v):
+    return v if isinstance(v, int) else float(v)
+
+
 class NodeX(_In):
     ref: Ref
     parent: Ref | None = None
@@ -121,6 +128,10 @@ class NodeX(_In):
     # Priorité MoSCoW ; absente des fichiers d'avant les registres.
     moscow: Literal["must", "should", "could", "wont"] | None = None
     color: ColorX | None = None
+    # Module Coûts ; absents des fichiers d'avant le module ou quand rien n'est saisi.
+    cost_planned: float | None = Field(default=None, ge=0, le=1e9)
+    cost_actual: float | None = Field(default=None, ge=0, le=1e9)
+    spent_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
     assignees: list[AssigneeX] = Field(default_factory=list, max_length=200)
@@ -229,6 +240,7 @@ class ProjectX(_In):
     # Limites de la vue Tableau ; absentes des fichiers d'avant la vue.
     board: BoardSettings | None = None
     color: ColorX | None = None
+    budget: float | None = Field(default=None, ge=0, le=1e9)
 
 
 class ExportFile(_In):
@@ -404,6 +416,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
             "rollback_deadline": _iso(project.rollback_deadline),
             "board": project.board or None,
             **({"color": project.color} if project.color else {}),
+            **({"budget": float(project.budget)} if project.budget is not None else {}),
         },
         "people": [
             {
@@ -433,6 +446,7 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
                 "is_no_return": n.is_no_return,
                 "moscow": n.moscow,
                 **({"color": n.color} if n.color else {}),
+                **{f: _num(getattr(n, f)) for f in COST_FIELDS if getattr(n, f) is not None},
                 "x": n.x,
                 "y": n.y,
                 "assignees": [
@@ -585,6 +599,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
         rollback_deadline=p.rollback_deadline,
         board={"wip": {k: v for k, v in p.board.wip.items() if v}} if p.board else None,
         color=p.color.lower() if p.color else None,
+        budget=p.budget,
     )
     db.add(project)
     await db.flush()
@@ -657,6 +672,9 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 is_no_return=n.is_no_return,
                 moscow=n.moscow,
                 color=n.color.lower() if n.color else None,
+                cost_planned=n.cost_planned,
+                cost_actual=n.cost_actual,
+                spent_min=n.spent_min,
                 checklist_columns=n.checklist_columns,
                 x=n.x,
                 y=n.y,

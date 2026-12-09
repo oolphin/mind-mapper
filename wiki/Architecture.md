@@ -142,7 +142,7 @@ Deux façons de garder ce qui est supprimé, chacune pour une raison. Une interv
 
 Le déplacement d'une grappe (une tâche et ses sous-tâches) se fait entièrement dans le navigateur, dans `web/src/octopus.ts`, sans React ni React Flow : chaque sous-tâche est tirée vers sa place par un petit ressort, plus mou à chaque niveau, et le lien qui y mène ondule tant qu'elle n'est pas arrivée. Les positions changent par image, sans feuille de style injectée, ce qui reste compatible avec la CSP. À la fin du glisser, toutes les positions partent dans un seul `PUT /layout` et forment une seule étape d'annulation. Seules les sous-tâches déjà placées à la main sont enregistrées : celles qui suivent la disposition automatique se recalent toutes seules sur leur parent. Le réglage par défaut est dans `app_setting` (rubrique `map`), le choix de chacun dans `user_account.drag_mode`.
 
-### Disponibilités, temps passé et références (migration `0025_disponibilites_temps`)
+### Disponibilités, temps passé et références (migration `0026_disponibilites_temps`)
 
 | Table | Champs principaux |
 |---|---|
@@ -180,6 +180,12 @@ Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `n
 | `report` | project_id, summary, deviations, recommendations, generated_pdf_key, signed_by_client, signed_at, locked. Le PDF est fabriqué à la demande (`app/report.py`, WeasyPrint), il n'est pas stocké. Les exports de pilotage (`/projects/{id}/exports/{xlsx,pdf,pptx,csv}`) ne stockent rien non plus : ils lisent les mêmes tables, sans migration. |
 | `template` | name, description, tree (contenu au format d'export d'intervention, remis à zéro, échéances en décalage par rapport au début), kind, source_code, created_by. Voir `app/library.py`. |
 | `audit_log` | at, user_id, ip, action, object_type, object_id, before et after en JSONB. Table en ajout seul : pas d'UPDATE ni de DELETE accordés au rôle applicatif. |
+
+### Modules facultatifs : coûts et portefeuille
+
+Migration `0025_couts` : `project.budget`, `plan_node.cost_planned`, `plan_node.cost_actual`, `plan_node.spent_min`, `user_account.cost_rate` (montants en `NUMERIC(14,2)`, tous facultatifs). Les réglages sont dans la rubrique `modules` de `app_setting` (`app/custom.py`, classes `CostModule` et `PortfolioModule`), coupés d'origine.
+
+Le calcul est dans `app/costs.py`, sans accès à la base : dépenses saisies à tout niveau, main-d'œuvre seulement sur les tâches sans sous-tâches (durée prévue, une heure par défaut comme `schedule.DEFAULT_MIN`, ou temps passé, × taux de chaque personne affectée), cumuls par branche, prévision à terminaison. Les routes sont dans `app/routers/costs.py` : `GET /api/projects/{id}/costs`, `PUT /api/projects/{id}/budget`, `PUT /api/projects/{id}/nodes/{node_id}/costs`, `GET/PUT /api/admin/rates`, `GET /api/portfolio`. Module coupé : 404. Montants réservés aux chefs de projet par défaut (`visible_to`), écriture avec `edit_structure`, taux réservés à l'administrateur, tout au journal d'audit. Les montants ne sont jamais dans `NodeOut` : un technicien qui lit la carte ne les reçoit pas. `block_for()` ajoute la partie Coûts au rapport et aux exports seulement pour qui peut la voir. Côté interface : `web/src/costs.ts` (formats, saisie, filtres du portefeuille, testé par `tests/couts.test.ts`), `views/Costs.tsx`, `views/Portfolio.tsx`, `views/ModulesForm.tsx`, `components/CostFields.tsx`.
 
 ---
 

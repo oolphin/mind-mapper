@@ -376,6 +376,8 @@ def build(ds: Dataset) -> bytes:
     _gantt(d)
     _attention(d)
     _acceptance(d)
+    if ds.costs:
+        _costs(d)
     _risks(d)
     _map(d)
     _tasks(d)
@@ -919,6 +921,47 @@ def _acceptance(d: Deck) -> None:
             [3, 2.2, 2, 1.6, 4],
             size=10,
         )
+
+
+def _costs(d: Deck) -> None:
+    """Module Coûts : prévu et réel par phase en graphique, chiffres clés en tableau."""
+    from ..costs import fmt
+
+    ds, t = d.ds, d.ds.t
+    c = ds.costs
+    tot = c["totals"]
+    cur = c["currency"]
+    s = d.slide(t("s_costs"), t("co_note", cur=cur))
+    phases = c["phases"][:12]
+    if phases:
+        data = CategoryChartData()
+        data.categories = [clip(p["title"], 26) for p in phases]
+        data.add_series(t("co_planned"), [p["planned"] for p in phases])
+        data.add_series(t("co_actual"), [p["actual"] for p in phases])
+        gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, MARGIN, Inches(1.3), Inches(7.2), Inches(5.6), data)
+        ch = gf.chart
+        ch.has_legend = True
+        ch.legend.position = XL_LEGEND_POSITION.BOTTOM
+        ch.legend.include_in_layout = False
+        ch.category_axis.reverse_order = True
+        ch.category_axis.tick_labels.font.size = Pt(11)
+        ch.value_axis.has_major_gridlines = True
+        ch.plots[0].gap_width = 60
+        for i, color in enumerate((mix(d.accent, "#ffffff", 0.45), d.accent)):
+            ser = ch.plots[0].series[i]
+            ser.format.fill.solid()
+            ser.format.fill.fore_color.rgb = rgb(color)
+    rows = [
+        [t("co_budget"), fmt(tot["budget"], cur, ds.lang) if tot["budget"] is not None else "—"],
+        [t("co_planned"), fmt(tot["planned"], cur, ds.lang)],
+        [t("co_actual"), fmt(tot["actual"], cur, ds.lang)],
+        [t("co_forecast"), fmt(tot["forecast"], cur, ds.lang)],
+        [t("co_variance"), fmt(tot["variance"], cur, ds.lang)],
+    ]
+    if tot["consumed_pct"] is not None:
+        rows.append([t("co_consumed"), f"{tot['consumed_pct']} %"])
+    rows.append([t("co_state"), t("co_state_" + tot["state"])])
+    _table(d, s, [t("s_costs"), ""], rows, Inches(7.9), Inches(1.4), Inches(4.9), [2.6, 2.3], size=12)
 
 
 def _risks(d: Deck) -> None:

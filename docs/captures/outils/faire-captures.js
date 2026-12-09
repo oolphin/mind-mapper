@@ -463,6 +463,84 @@ async function zoomOn(p, t, steps) {
     await a.ctx.close();
   }
 
+  if (!only || only === 'couts') {
+    // Modules Coûts et Portefeuille : l'administrateur les active et règle les taux, la cheffe de projet
+    // saisit un budget et quelques dépenses, puis on capture la rubrique, l'onglet Coûts, le panneau
+    // d'une tâche et le portefeuille. Tout est remis d'origine à la fin (modules coupés, montants vidés).
+    const { request } = require('playwright');
+    const api = async (email) => {
+      const r = await request.newContext({ baseURL: 'http://localhost:5173' });
+      const res = await r.post('/api/auth/login', { data: { email, password: PASS } });
+      const csrf = (await res.json()).csrf_token;
+      const call = async (method, url, data) => {
+        const out = await r.fetch(url, { method, data, headers: { 'X-CSRF-Token': csrf } });
+        if (!out.ok()) throw new Error(`${method} ${url} : ${out.status()} ${await out.text()}`);
+        return out.json().catch(() => null);
+      };
+      return { r, call };
+    };
+    const admin = await api('admin@demo.fr');
+    const modules = (on) => ({
+      costs: { enabled: on, currency: 'EUR', default_rate: 55, done_counts_planned: true, visible_to: 'chefs', warn_pct: 90 },
+      portfolio: { enabled: on, horizon_days: 7 },
+    });
+    await admin.call('PUT', '/api/admin/settings', { modules: modules(true) });
+    const people = await admin.call('GET', '/api/admin/rates');
+    const rates = { 'Camille Durand': 85, 'Karim Benali': 70, 'Julie Moreau': 62, 'Thomas Lefèvre': 58, 'Sophie Martin': 65 };
+    for (const pr of people) if (rates[pr.name]) await admin.call('PUT', `/api/admin/rates/${pr.id}`, { rate: rates[pr.name] });
+
+    const chef = await api('camille.durand@demo.fr');
+    const projects = await chef.call('GET', '/api/projects');
+    const byCode = Object.fromEntries(projects.map((x) => [x.code, x]));
+    const nte = byCode['NTE-DC27'];
+    const nodes = await chef.call('GET', `/api/projects/${nte.id}/nodes`);
+    const node = (title) => nodes.find((n) => n.title.startsWith(title));
+    await chef.call('PUT', `/api/projects/${nte.id}/budget`, { budget: 48000 });
+    const spend = [
+      ['Préparation', 12500, 11850.4], ['Préconfig. switchs cœur', 3200, 3480], ['Nuit de bascule', 6000, null],
+      ['Recette et supervision', 1500, null], ['Cadrage', 0, 0],
+    ];
+    for (const [title, planned, actual] of spend) {
+      const n = node(title);
+      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: planned || null, cost_actual: actual });
+    }
+    const pre = node('Préconfig. switchs cœur');
+    if (pre) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${pre.id}/costs`, { spent_min: 480 });
+    const budgets = { 'LYO-SEG': 22000, 'BDX-WIFI': 9500, 'ORB-INT': 15000 };
+    for (const [code, v] of Object.entries(budgets)) if (byCode[code]) await chef.call('PUT', `/api/projects/${byCode[code].id}/budget`, { budget: v }).catch(() => {});
+
+    // Rubrique de la personnalisation
+    const a = await session(b, 'admin@demo.fr');
+    await a.p.click('nav.tabs >> text=Personnalisation'); await a.p.waitForTimeout(1200);
+    const sec = a.p.locator('.card:has(h2:text-is("Modules de gestion de projet"))').first();
+    await sec.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(500);
+    await sec.screenshot({ path: OUT + 'modules-personnalisation.png' });
+    await a.ctx.close();
+
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr');
+    await openTile(p, 'Préconfig. switchs cœur'); await p.waitForTimeout(600);
+    const box = p.locator('fieldset.costs');
+    await box.scrollIntoViewIfNeeded(); await p.waitForTimeout(400);
+    await p.locator('aside.panel').screenshot({ path: OUT + 'couts-panneau.png' });
+    await p.click('nav.tabs >> text=Coûts'); await p.waitForTimeout(1500);
+    await p.screenshot({ path: OUT + 'couts-onglet.png' });
+    await p.click('nav.tabs >> text=Portefeuille'); await p.waitForTimeout(1500);
+    await p.screenshot({ path: OUT + 'portefeuille.png' });
+    await p.click('nav.tabs >> text=Projet / Intervention'); await p.waitForTimeout(800);
+    await p.locator('nav.tabs').screenshot({ path: OUT + 'onglet-projet-intervention.png' });
+    await ctx.close();
+
+    // Remise d'origine
+    for (const [title] of spend) {
+      const n = node(title);
+      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: null, cost_actual: null, spent_min: null });
+    }
+    for (const x of projects) await chef.call('PUT', `/api/projects/${x.id}/budget`, { budget: null }).catch(() => {});
+    for (const pr of people) if (rates[pr.name]) await admin.call('PUT', `/api/admin/rates/${pr.id}`, { rate: null });
+    await admin.call('DELETE', '/api/admin/settings/modules');
+    await admin.r.dispose(); await chef.r.dispose();
+  }
+
   if (!only || only === 'secours') {
     // La commande d'accès de secours dans un terminal : texte réel de l'assistant, mis en page en HTML.
     const lines = [

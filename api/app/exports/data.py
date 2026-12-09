@@ -241,6 +241,8 @@ class Dataset:
     look: Look | None = None
     # Modèle PowerPoint de société retenu (exports/templates.TemplateUse), pour la présentation
     template: Any = None
+    # Module Coûts (costs.report_block avec le détail par tâche) ; None : module coupé ou montants non visibles
+    costs: dict[str, Any] | None = None
 
     def t(self, key: str, **kw: Any) -> str:
         return tr(self.lang, key, **kw)

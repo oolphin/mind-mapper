@@ -1203,20 +1203,50 @@ def render_pv(w, data: dict[str, Any], T, e, lang: str, heading: bool = True) ->
         w("</div>")
 
 
-def _only_data_urls(url: str, timeout: int = 10, ssl_context=None):
-    """Seules les images intégrées (data:) sont chargées ; aucun accès réseau ni fichier."""
+def _refuse_non_data(url: str) -> None:
     if not url.startswith("data:"):
         raise ValueError("ressource extérieure refusée")
-    from weasyprint.urls import default_url_fetcher
 
-    return default_url_fetcher(url, timeout=timeout, ssl_context=ssl_context)
+
+def _only_data_urls(url: str, timeout: int = 10, ssl_context=None):
+    """Seules les images intégrées (data:) sont chargées ; aucun accès réseau ni fichier."""
+    _refuse_non_data(url)
+    fetcher = _data_url_fetcher()
+    if fetcher is _only_data_urls:  # WeasyPrint < 68 : l'ancienne fonction suffit
+        from weasyprint.urls import default_url_fetcher
+
+        return default_url_fetcher(url, timeout=timeout, ssl_context=ssl_context)
+    return fetcher.fetch(url)
+
+
+def _data_url_fetcher():
+    """Le chargeur à donner à WeasyPrint, qui n'accepte que les URL data:.
+
+    Depuis la version 68, WeasyPrint attend un objet URLFetcher (la 70 lit son
+    attribut _fail_on_errors et n'a plus default_url_fetcher). Avant, une simple
+    fonction suffisait. Les deux cas sont couverts, avec le même filtre.
+    """
+    try:
+        from weasyprint.urls import URLFetcher
+    except ImportError:
+        return _only_data_urls
+
+    class DataOnlyFetcher(URLFetcher):
+        def fetch(self, url, headers=None):
+            _refuse_non_data(url)
+            return super().fetch(url, headers)
+
+    # Double verrou : notre filtre, plus la liste de protocoles de WeasyPrint.
+    # Pas de redirection, et une ressource refusée ne bloque pas le rendu.
+    return DataOnlyFetcher(allowed_protocols={"data"}, allow_redirects=False, fail_on_errors=False)
 
 
 def render_pdf(page: str) -> bytes:
     """Transforme la page HTML en PDF. Appel bloquant : à lancer hors de la boucle asyncio."""
     from weasyprint import HTML
 
-    return HTML(string=page, url_fetcher=_only_data_urls).write_pdf()
+    # Un chargeur neuf par rendu : l'objet garde un petit état entre deux appels.
+    return HTML(string=page, url_fetcher=_data_url_fetcher()).write_pdf()
 
 
 async def settings_for_pdf(db: AsyncSession, lang: str, export_theme: Any = None) -> dict[str, Any]:

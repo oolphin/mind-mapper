@@ -703,6 +703,49 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'journaux') {
+    // Onglet Journaux et verrouillage des comptes. Quelques échecs de connexion d'abord (moins de
+    // 20 : au-delà, c'est l'adresse 127.0.0.1 elle-même qui serait bloquée), puis on les lève à la fin.
+    const a = await session(b, 'admin@demo.fr');
+    const api = 'http://localhost:5173/api';
+    for (const [email, n] of [['ancien.prestataire@demo.fr', 6], ['thomas.lefevre@demo.fr', 5]]) {
+      for (let i = 0; i < n; i++) await a.ctx.request.post(api + '/auth/login', { data: { email, password: 'Essai-' + i }, failOnStatusCode: false });
+    }
+    await a.p.click('nav.tabs >> text=Journaux'); await a.p.waitForTimeout(1200);
+    await a.p.click('.logtabs >> text=Connexions'); await a.p.waitForTimeout(1200);
+    await a.p.screenshot({ path: OUT + 'journaux-connexions.png' });
+    await a.p.click('.logtabs >> text=Sécurité'); await a.p.waitForTimeout(1000);
+    await a.p.locator('.logtable tbody tr.clickable td.logmsg').first().click(); await a.p.waitForTimeout(400);
+    await a.p.screenshot({ path: OUT + 'journaux-securite.png' });
+    await a.p.click('summary:has-text("Conservation et envoi syslog")'); await a.p.waitForTimeout(300);
+    await a.p.selectOption('.logs details select >> nth=0', 'tls');
+    await a.p.fill('input[placeholder="siem.exemple.local"]', 'siem.demo.fr');
+    {
+      const card = a.p.locator('.logs details.card');
+      await card.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(300);
+      await card.screenshot({ path: OUT + 'journaux-syslog.png' });
+    }
+    // Règles de verrouillage et comptes verrouillés (onglet Serveur, carte Sécurité)
+    await a.p.click('nav.tabs >> text=Serveur'); await a.p.waitForTimeout(1200);
+    {
+      const card = a.p.locator('.card:has(h2:text-is("Sécurité"))').first();
+      const h = card.locator('h3:has-text("Comptes et identifiants verrouillés")');
+      const end = card.locator('button:has-text("Enregistrer le verrouillage")');
+      await h.scrollIntoViewIfNeeded(); await a.p.waitForTimeout(400);
+      const hb = await h.boundingBox(); const eb = await end.boundingBox(); const cb = await card.boundingBox();
+      await a.p.setViewportSize({ width: 1600, height: Math.ceil(Math.max(1000, eb.y + eb.height + 40)) });
+      await a.p.waitForTimeout(300);
+      const hb2 = await h.boundingBox(); const eb2 = await end.boundingBox();
+      await a.p.screenshot({ path: OUT + 'verrouillage.png', clip: { x: cb.x, y: hb2.y - 12, width: cb.width, height: eb2.y + eb2.height - hb2.y + 28 } });
+      void hb; void eb;
+    }
+    const { csrf_token: csrf } = await (await a.ctx.request.get(api + '/auth/me')).json();
+    for (const value of ['ancien.prestataire@demo.fr', 'thomas.lefevre@demo.fr']) {
+      await a.ctx.request.post(api + '/admin/security/unblock', { data: { kind: 'email', value }, headers: { 'X-CSRF-Token': csrf } });
+    }
+    await a.ctx.close();
+  }
+
   if (!only || only === 'gif') {
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', {
       viewport: { width: 1440, height: 810 },

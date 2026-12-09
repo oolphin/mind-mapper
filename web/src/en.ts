@@ -3074,4 +3074,6 @@ export const EN: Record<string, string> = {
   "Journaux exportés": "Logs exported",
   "Test d'envoi syslog": "Syslog test message",
   "Ce compte est verrouillé après trop d'échecs de connexion. Un administrateur doit le déverrouiller.": "This account is locked after too many failed sign-ins. An administrator has to unlock it.",
+  "{n} lignes affichées": "{n} lines shown",
+  "il y en a d'autres plus anciennes": "older lines available",
 };

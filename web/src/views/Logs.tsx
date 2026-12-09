@@ -34,6 +34,7 @@ const PERIODS: { id: string; label: string; hours: number | null }[] = [
   { id: "tout", label: "Tout", hours: null },
   { id: "perso", label: "Période choisie", hours: null },
 ];
+const STAMP: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" };
 const LEVELS: Record<string, string> = { error: "Erreur", warning: "Attention", info: "Info", debug: "Détail", critical: "Critique" };
 
 function eventLabel(source: LogSource, e: LogEntry): string {
@@ -235,16 +236,16 @@ export function Logs({ mfaActive = false }: { mfaActive?: boolean }) {
         </div>
         {s24 && (
           <div className="kpis">
-            <button className="kpi linkish" onClick={() => { switchSource("logins"); setEvent("failed"); setPeriod("24h"); }}>
+            <button className="kpi" onClick={() => { switchSource("logins"); setEvent("failed"); setPeriod("24h"); }}>
               <b>{s24.failed}</b><span>{t("échecs de connexion en 24 h")}</span>
             </button>
-            <button className="kpi linkish" onClick={() => { switchSource("logins"); setEvent("blocked"); setPeriod("24h"); }}>
+            <button className="kpi" onClick={() => { switchSource("logins"); setEvent("blocked"); setPeriod("24h"); }}>
               <b>{s24.blocked}</b><span>{t("connexions refusées (bloqué)")}</span>
             </button>
-            <button className="kpi linkish" onClick={() => { switchSource("security"); setLevel("error"); setPeriod("24h"); }}>
+            <button className="kpi" onClick={() => { switchSource("security"); setLevel("error"); setPeriod("24h"); }}>
               <b className={s24.locks ? "err" : undefined}>{s24.locks}</b><span>{t("verrouillages")}</span>
             </button>
-            <button className="kpi linkish" onClick={() => { switchSource("errors"); setLevel("error"); setPeriod("24h"); }}>
+            <button className="kpi" onClick={() => { switchSource("errors"); setLevel("error"); setPeriod("24h"); }}>
               <b className={s24.errors ? "err" : undefined}>{s24.errors}</b><span>{t("erreurs du serveur")}</span>
             </button>
           </div>
@@ -303,10 +304,16 @@ export function Logs({ mfaActive = false }: { mfaActive?: boolean }) {
             </>
           )}
           <button className="btn ghost sm" onClick={reset}>{t("Effacer les filtres")}</button>
-          <span className="grow" />
-          <button className="btn ghost sm" onClick={() => page.refetch()} disabled={page.isFetching}>{t("Actualiser")}</button>
-          <button className="btn ghost sm" onClick={() => exporter.mutate("csv")} disabled={exporter.isPending}>{t("Exporter CSV")}</button>
-          <button className="btn ghost sm" onClick={() => exporter.mutate("json")} disabled={exporter.isPending}>{t("Exporter JSON")}</button>
+        </div>
+        <div className="row between">
+          <span className="note">
+            {page.data ? t("{n} lignes affichées", { n: entries.length }) + (page.hasNextPage ? " · " + t("il y en a d'autres plus anciennes") : "") : ""}
+          </span>
+          <div className="row">
+            <button className="btn ghost sm" onClick={() => page.refetch()} disabled={page.isFetching}>{t("Actualiser")}</button>
+            <button className="btn ghost sm" onClick={() => exporter.mutate("csv")} disabled={exporter.isPending}>{t("Exporter CSV")}</button>
+            <button className="btn ghost sm" onClick={() => exporter.mutate("json")} disabled={exporter.isPending}>{t("Exporter JSON")}</button>
+          </div>
         </div>
         {exportErr && <p className="err" role="alert">{exportErr}</p>}
         {page.isPending && <p>{t("Chargement…")}</p>}
@@ -333,7 +340,7 @@ export function Logs({ mfaActive = false }: { mfaActive?: boolean }) {
                     <Fragment key={key}>
                       <tr className={`lv-${e.level}${hasDetail ? " clickable" : ""}`} onClick={() => hasDetail && setOpen(open === key ? null : key)}
                         aria-expanded={hasDetail ? open === key : undefined}>
-                        <td className="nowrap mono">{fmtDateTime(e.at, { second: "2-digit" })}</td>
+                        <td className="nowrap mono">{fmtDateTime(e.at, STAMP)}</td>
                         <td><span className={`lvl lvl-${e.level}`}>{t(LEVELS[e.level] ?? e.level)}</span></td>
                         <td>{eventLabel(source, e)}</td>
                         {source !== "system" && source !== "errors" && (

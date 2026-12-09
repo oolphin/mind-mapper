@@ -14,7 +14,9 @@ Les ressaisies de mot de passe comptent comme des tentatives de connexion : chan
 
 Derrière nginx, une deuxième barrière limite la page de connexion à 10 requêtes par minute et par adresse. Caddy n'a pas de limiteur intégré, l'API suffit dans ce cas.
 
-**Où voir et lever un blocage.** Onglet Serveur, carte Sécurité : identifiants et adresses bloqués avec le temps restant, bouton Débloquer, et les 200 derniers événements de sécurité (échecs, blocages, changements de mot de passe, TOTP, certificats). Dans l'onglet Comptes, le bouton Déverrouiller fait la même chose pour un compte.
+**Où voir et lever un blocage.** Onglet Serveur, carte Sécurité : comptes et identifiants verrouillés avec le temps restant, le nombre d'échecs et la dernière adresse, adresses bloquées, bouton Déverrouiller, et les 200 derniers événements de sécurité. Dans l'onglet Comptes, le bouton Déverrouiller fait la même chose pour un compte. L'historique complet, avec filtres et export, est dans l'onglet Journaux.
+
+**Les seuils se règlent dans l'interface** (nombre d'échecs, durée, progression, verrouillage jusqu'à déblocage par un administrateur, alerte aux administrateurs). Les valeurs ci-dessus sont celles d'origine. Tout est décrit dans [Journaux et verrouillage](Journaux-et-verrouillage).
 
 ## Mots de passe
 

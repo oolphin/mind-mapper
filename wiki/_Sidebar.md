@@ -34,6 +34,7 @@
 **Administrer**
 - [Comptes et personnalisation](Comptes-et-personnalisation)
 - [Sécurité](Sécurité)
+- [Journaux et verrouillage](Journaux-et-verrouillage)
 - [RADIUS](RADIUS)
 - [SSO](SSO)
 - [Accès de secours](Accès-de-secours)

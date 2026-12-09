@@ -2122,7 +2122,8 @@ i.avtag.rest{background:repeating-linear-gradient(45deg,var(--sunken) 0 3px,var(
 .logtabs button:hover{color:var(--ink)}
 .logtabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
 .logfilters select,.logfilters input[type=datetime-local]{height:32px;font-size:13px}
-.logfilters .grow{flex:1}
+.logfilters .fsearch{width:150px}
+.logfilters select{max-width:14em}
 .logscroll{max-height:62vh;overflow:auto}
 .logtable{font-size:13px;width:100%}
 .logtable th{position:sticky;top:0;background:var(--surface);z-index:1}

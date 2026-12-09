@@ -132,6 +132,24 @@ def _like(text: str) -> str:
     return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _summary(a: AuditLog) -> str:
+    """Ligne lisible : les valeurs simples de « après » (adresse visée, durée, fournisseur…)."""
+    parts = [f"{k} : {v}" for k, v in (a.after or {}).items() if isinstance(v, str | int | float | bool)]
+    text = ", ".join(parts)[:300]
+    return text or a.object_type
+
+
+def _audit_detail(a: AuditLog) -> dict:
+    d: dict = {"objet": a.object_type}
+    if a.object_id:
+        d["identifiant"] = a.object_id
+    if a.after:
+        d["après"] = a.after
+    if a.before:
+        d["avant"] = a.before
+    return d
+
+
 def audit_entry(a: AuditLog, email: str | None) -> dict:
     return {
         "id": a.id,
@@ -141,8 +159,8 @@ def audit_entry(a: AuditLog, email: str | None) -> dict:
         "who": email,
         "ip": a.ip,
         "agent": None,
-        "message": f"{a.object_type}{' ' + a.object_id if a.object_id else ''}",
-        "detail": {"après": a.after, "avant": a.before} if a.before else (a.after or None),
+        "message": _summary(a),
+        "detail": _audit_detail(a),
     }
 
 

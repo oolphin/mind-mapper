@@ -18,9 +18,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import acceptance, custom
+from . import acceptance, custom, timesheet
 from .models import (
     Assignment,
+    Baseline,
     ChecklistItem,
     Incident,
     NodeAssignee,
@@ -33,6 +34,7 @@ from .models import (
     PlanNode,
     Project,
     Team,
+    TimeEntry,
     User,
 )
 
@@ -59,7 +61,6 @@ NODE_COLUMNS = (
     "color",
     "cost_planned",
     "cost_actual",
-    "spent_min",
     "checklist_columns",
     "version",
     "created_at",
@@ -134,6 +135,7 @@ async def snapshot(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]
         )
     ).scalars()
     incidents = (await db.execute(select(Incident.id, Incident.node_id).where(Incident.node_id.in_(ids)))).all()
+    times = (await db.execute(select(TimeEntry.id, TimeEntry.node_id).where(TimeEntry.node_id.in_(ids)))).all()
     out_nodes, items, assignees, assignments, node_teams = [], [], [], [], []
     for nid in ids:
         n = nodes[nid]
@@ -158,6 +160,8 @@ async def snapshot(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]
         "teams": node_teams,
         "dependencies": [{"node_id": str(d.node_id), "depends_on_id": str(d.depends_on_id)} for d in deps],
         "incidents": [{"id": str(i), "node_id": str(n)} for i, n in incidents],
+        # Le temps passé reste sur l'intervention pendant que la tâche est à la corbeille.
+        "time": [{"id": str(i), "node_id": str(n)} for i, n in times],
         "acceptances": await acceptance.snapshot(db, ids),
     }
 
@@ -174,6 +178,7 @@ async def remove_nodes(db: AsyncSession, ids: list[uuid.UUID]) -> None:
         await db.execute(delete(NodeTeam).where(NodeTeam.node_id == nid))
         await db.execute(delete(ChecklistItem).where(ChecklistItem.node_id == nid))
         await db.execute(update(Incident).where(Incident.node_id == nid).values(node_id=None))
+        await db.execute(update(TimeEntry).where(TimeEntry.node_id == nid).values(node_id=None))
         await db.execute(delete(PlanNode).where(PlanNode.id == nid))
 
 
@@ -195,6 +200,34 @@ def _creates_loop(edges: set[tuple], node: uuid.UUID, before: uuid.UUID) -> bool
             seen.add(cur)
             todo.extend(waits.get(cur, []))
     return False
+
+
+async def _legacy_spent(db: AsyncSession, project_id: uuid.UUID, payload: dict, people: set) -> None:
+    """Tâche mise à la corbeille quand le temps passé était un simple champ (module Coûts, avant la
+    feuille de temps) : ce temps revient en saisies, une par personne affectée, comme à la migration."""
+    for n in payload["nodes"]:
+        spent = n.get("spent_min")
+        if not spent or spent <= 0:
+            continue
+        nid = uuid.UUID(n["id"])
+        who = [
+            uuid.UUID(a["user_id"])
+            for a in sorted(payload["assignees"], key=lambda a: not a["is_lead"])
+            if a["node_id"] == n["id"] and uuid.UUID(a["user_id"]) in people
+        ]
+        last = (_date(n.get("due_at")) or _date(n.get("start_at")) or datetime.now(UTC)).date()
+        for uid in who:
+            for day, minutes in timesheet.split_minutes(int(spent), last):
+                db.add(
+                    TimeEntry(
+                        project_id=project_id,
+                        node_id=nid,
+                        node_title=n["title"][:200],
+                        user_id=uid,
+                        day=day,
+                        minutes=minutes,
+                    )
+                )
 
 
 async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) -> tuple[int, list[str]]:
@@ -265,7 +298,6 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 color=n.get("color"),
                 cost_planned=n.get("cost_planned"),
                 cost_actual=n.get("cost_actual"),
-                spent_min=n.get("spent_min"),
                 checklist_columns=n.get("checklist_columns"),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
@@ -340,6 +372,14 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
             .where(Incident.id == uuid.UUID(inc["id"]), Incident.project_id == project_id, Incident.node_id.is_(None))
             .values(node_id=uuid.UUID(inc["node_id"]))
         )
+    # .get : les tâches mises à la corbeille avant le temps passé n'ont pas cette liste.
+    for te in payload.get("time", []):
+        await db.execute(
+            update(TimeEntry)
+            .where(TimeEntry.id == uuid.UUID(te["id"]), TimeEntry.project_id == project_id, TimeEntry.node_id.is_(None))
+            .values(node_id=uuid.UUID(te["node_id"]))
+        )
+    await _legacy_spent(db, project_id, payload, people)
     # .get : les tâches mises à la corbeille avant la recette n'ont pas cette liste.
     await acceptance.restore(db, project_id, payload.get("acceptances", []), people)
     return len(nodes), notes
@@ -375,4 +415,6 @@ async def purge_project(db: AsyncSession, project_id: uuid.UUID) -> None:
         await remove_nodes(db, subtree(rows, r))
     await db.execute(delete(NodeTrash).where(NodeTrash.project_id == project_id))
     await acceptance.remove_project(db, project_id)
+    await db.execute(delete(TimeEntry).where(TimeEntry.project_id == project_id))
+    await db.execute(delete(Baseline).where(Baseline.project_id == project_id))
     await db.execute(delete(Project).where(Project.id == project_id))

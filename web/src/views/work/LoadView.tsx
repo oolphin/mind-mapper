@@ -24,6 +24,8 @@ import { Grip, MoveButtons, type MoveFn, useTreeMove } from "./treeMove";
 import { AcceptanceBadge } from "../../components/Acceptance";
 import { TintDot, tintProps } from "../../components/ColorPicker";
 import { tints } from "../../colors";
+import { absentMinutes, periodDuring, personCapacity } from "../../availability";
+import { AVAIL_LABEL } from "../../components/Availability";
 
 interface Settings { unit: "h" | "j"; hoursPerDay: number; weekends: boolean | "auto"; warn: number; onlyPeriod: boolean }
 const DEFAULTS: Settings = { unit: "h", hoursPerDay: 7, weekends: "auto", warn: 80, onlyPeriod: true };
@@ -48,6 +50,8 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
   onMove?: MoveFn;
 }) {
   const sched = useQuery({ queryKey: ["schedule", projectId, false], queryFn: () => api.schedule(projectId) });
+  // Disponibilités : temps partiel et absences de chacun, déduits de sa capacité.
+  const avail = useQuery({ queryKey: ["project-availability", projectId], queryFn: () => api.projectAvailability(projectId) });
   const [opts, setOpts] = useStored<Settings>("mm.charge.reglages", DEFAULTS, isSettings);
   const [preset, setPreset] = useStored<LoadPreset>(`mm.charge.periode.${projectId}`, "intervention", isPreset);
   const [folded, setFolded] = useStored<string[]>(`mm.charge.replies.${projectId}`, [], isIds);
@@ -79,7 +83,15 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
     for (const n of nodes) for (const a of n.assignees) ids.add(a.user_id);
     return [...ids].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   }, [nodes, nameOf]);
-  const load = useMemo(() => (range ? computeLoad(items, people, { ...opts, from: range.from, to: range.to }) : null), [items, people, opts, range]);
+  const periods = avail.data?.periods;
+  const patterns = useMemo(() => new Map((avail.data?.people ?? []).map((p) => [p.id, p.pattern])), [avail.data]);
+  const load = useMemo(() => {
+    if (!range) return null;
+    const capacityOf = periods ? (who: string, wk: boolean | Set<string>) =>
+      personCapacity(range.from, range.to, opts.hoursPerDay, wk, patterns.get(who), periods.filter((p) => p.user_id === who)) : undefined;
+    return computeLoad(items, people, { ...opts, from: range.from, to: range.to, capacityOf });
+  }, [items, people, opts, range, periods, patterns]);
+  const when = useMemo(() => new Map((s?.items ?? []).map((i) => [i.id, i])), [s]);
   // Export : les lignes de la charge (tâches de la chronologie, limitées à la période si demandé).
   const exportIds = useMemo(() => {
     const inPlan = new Set(items.map((i) => i.id));
@@ -110,6 +122,11 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
   const move = (dir: -1 | 1) => { setCustom(shiftRange(range, dir)); setPreset("libre"); };
   const capTxt = load.capacity > 0 ? fmt(load.capacity) : "0";
   const persons = load.people.filter((p) => p.id !== NOBODY_KEY);
+  const fmtDay = (iso: string) => fmtDateTime(iso, { dateStyle: "short", timeStyle: "short" });
+  // Absences de chacun qui tombent dans la période affichée (en-tête de colonne).
+  const offIn = (who: string) => (periods ?? []).filter((p) => p.user_id === who);
+  const offMinutes = (who: string) => absentMinutes(offIn(who), range.from.getTime(), range.to.getTime());
+  const special = persons.some((p) => patterns.get(p.id) || offMinutes(p.id) > 0);
 
   return (
     <div className="card workview loadview">
@@ -155,6 +172,7 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
           a: fmtDateTime(range.from, { dateStyle: "short", timeStyle: "short" }), b: fmtDateTime(range.to, { dateStyle: "short", timeStyle: "short" }), cap: capTxt,
         })}
         {load.capacity === 0 && <> {t("La période tombe sur un week-end non travaillé : changez le réglage « Week-end » si l'équipe intervient.")}</>}
+        {special && <> {t("Les temps partiels et les absences sont déduits personne par personne (ligne « Capacité »).")}</>}
       </p>
 
       <div className="ld-body">
@@ -163,7 +181,16 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
             <thead>
               <tr>
                 <th scope="col" className="c-title">{t("Tâche")}</th>
-                {cols.map((p) => <th key={p} scope="col" className="ld-p" title={who(p)}>{p === NOBODY_KEY ? <em>{who(p)}</em> : who(p)}</th>)}
+                {cols.map((p) => {
+                  const off = p !== NOBODY_KEY && offMinutes(p) > 0;
+                  return (
+                    <th key={p} scope="col" className={`ld-p${off ? " off" : ""}`}
+                      title={off ? t("{name} est absent(e) une partie de la période", { name: who(p) }) : who(p)}>
+                      {p === NOBODY_KEY ? <em>{who(p)}</em> : who(p)}
+                      {off && <span className="offdot" aria-label={t("Absence sur la période")} />}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -195,11 +222,18 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
                     {cols.map((p) => {
                       const m = row?.get(p);
                       const clash = !isParent ? load.clashes.get(`${n.id}|${p}`) : undefined;
+                      const it = when.get(n.id);
+                      const off = !isParent && m && it && periods ? periodDuring(periods, p, it.start, it.end) : null;
+                      const tips = [
+                        clash ? t("{name} est prévu(e) au même moment sur : {list}", { name: who(p), list: clash.join(", ") }) : "",
+                        off ? t("{name} : {kind} du {a} au {b}", { name: who(p), kind: t(AVAIL_LABEL[off.kind]), a: fmtDay(off.start_at), b: fmtDay(off.end_at) }) : "",
+                      ].filter(Boolean);
                       return (
-                        <td key={p} className={`num ld-c${m ? " on" : ""}${clash ? " clash" : ""}`}
-                          title={clash ? t("{name} est prévu(e) au même moment sur : {list}", { name: who(p), list: clash.join(", ") }) : undefined}>
+                        <td key={p} className={`num ld-c${m ? " on" : ""}${clash ? " clash" : ""}${off ? " off" : ""}`}
+                          title={tips.length ? tips.join("\n") : undefined}>
                           {m ? fmt(m) : ""}
                           {clash && <span className="sr-only">{t("Conflit")}</span>}
+                          {off && <span className="sr-only">{t("Absent(e)")}</span>}
                         </td>
                       );
                     })}
@@ -213,6 +247,10 @@ export function LoadView({ projectId, data, nameOf, selected, onSelect, onMove, 
               <tr>
                 <th scope="row">{opts.unit === "h" ? t("Temps alloué") : t("Jours alloués")}</th>
                 {cols.map((p) => <td key={p} className="num">{fmt(perById.get(p)?.minutes ?? 0)}</td>)}
+              </tr>
+              <tr>
+                <th scope="row" title={t("Ce que chacun peut travailler sur la période, temps partiel et absences déduits")}>{t("Capacité")}</th>
+                {cols.map((p) => <td key={p} className="num">{p === NOBODY_KEY ? "—" : fmt(perById.get(p)?.capacity ?? load.capacity)}</td>)}
               </tr>
               <tr>
                 <th scope="row">{t("Tâches allouées")}</th>

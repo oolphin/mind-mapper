@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import acceptance, custom
+from . import acceptance, custom, timesheet
 from .models import (
     Assignment,
     Baseline,
@@ -60,7 +60,6 @@ NODE_COLUMNS = (
     "color",
     "cost_planned",
     "cost_actual",
-    "spent_min",
     "checklist_columns",
     "version",
     "created_at",
@@ -202,6 +201,34 @@ def _creates_loop(edges: set[tuple], node: uuid.UUID, before: uuid.UUID) -> bool
     return False
 
 
+async def _legacy_spent(db: AsyncSession, project_id: uuid.UUID, payload: dict, people: set) -> None:
+    """Tâche mise à la corbeille quand le temps passé était un simple champ (module Coûts, avant la
+    feuille de temps) : ce temps revient en saisies, une par personne affectée, comme à la migration."""
+    for n in payload["nodes"]:
+        spent = n.get("spent_min")
+        if not spent or spent <= 0:
+            continue
+        nid = uuid.UUID(n["id"])
+        who = [
+            uuid.UUID(a["user_id"])
+            for a in sorted(payload["assignees"], key=lambda a: not a["is_lead"])
+            if a["node_id"] == n["id"] and uuid.UUID(a["user_id"]) in people
+        ]
+        last = (_date(n.get("due_at")) or _date(n.get("start_at")) or datetime.now(UTC)).date()
+        for uid in who:
+            for day, minutes in timesheet.split_minutes(int(spent), last):
+                db.add(
+                    TimeEntry(
+                        project_id=project_id,
+                        node_id=nid,
+                        node_title=n["title"][:200],
+                        user_id=uid,
+                        day=day,
+                        minutes=minutes,
+                    )
+                )
+
+
 async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) -> tuple[int, list[str]]:
     """Remet les tâches photographiées. Renvoie le nombre de tâches et les remarques éventuelles.
 
@@ -270,7 +297,6 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
                 color=n.get("color"),
                 cost_planned=n.get("cost_planned"),
                 cost_actual=n.get("cost_actual"),
-                spent_min=n.get("spent_min"),
                 checklist_columns=n.get("checklist_columns"),
                 version=n["version"] + 1,
                 created_at=_date(n["created_at"]),
@@ -352,6 +378,7 @@ async def restore_nodes(db: AsyncSession, project_id: uuid.UUID, payload: dict) 
             .where(TimeEntry.id == uuid.UUID(te["id"]), TimeEntry.project_id == project_id, TimeEntry.node_id.is_(None))
             .values(node_id=uuid.UUID(te["node_id"]))
         )
+    await _legacy_spent(db, project_id, payload, people)
     # .get : les tâches mises à la corbeille avant la recette n'ont pas cette liste.
     await acceptance.restore(db, project_id, payload.get("acceptances", []), people)
     return len(nodes), notes

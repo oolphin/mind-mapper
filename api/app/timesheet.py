@@ -24,7 +24,7 @@ from collections import defaultdict
 from datetime import date
 
 import xlsxwriter
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import teams
@@ -33,6 +33,34 @@ from .models import NodeAssignee, PlanNode, ProjectRole, TimeEntry, User
 from .security import Action, is_allowed
 
 MAX_DAY = 1440
+
+
+async def spent_by_node(db: AsyncSession, project_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[uuid.UUID, int]]:
+    """Minutes saisies par tâche puis par personne (seule source du temps passé, lue aussi par les coûts).
+    Le temps d'une tâche partie à la corbeille n'est rattaché à rien et n'apparaît pas ici."""
+    out: dict[uuid.UUID, dict[uuid.UUID, int]] = defaultdict(dict)
+    if not project_ids:
+        return out
+    q = (
+        select(TimeEntry.node_id, TimeEntry.user_id, func.sum(TimeEntry.minutes))
+        .where(TimeEntry.project_id.in_(project_ids), TimeEntry.node_id.is_not(None))
+        .group_by(TimeEntry.node_id, TimeEntry.user_id)
+    )
+    for nid, uid, total in (await db.execute(q)).all():
+        out[nid][uid] = int(total or 0)
+    return out
+
+
+def split_minutes(total: int, last: date) -> list[tuple[date, int]]:
+    """Découpe un temps global en journées de 24 h au plus, en remontant depuis le dernier jour."""
+    out: list[tuple[date, int]] = []
+    day = last
+    while total > 0:
+        chunk = min(total, MAX_DAY)
+        out.append((day, chunk))
+        total -= chunk
+        day = date.fromordinal(day.toordinal() - 1)
+    return out
 
 
 async def can_log(db: AsyncSession, viewer: User, project_id: uuid.UUID, person_id: uuid.UUID) -> bool:

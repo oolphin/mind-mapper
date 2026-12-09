@@ -504,8 +504,7 @@ async function zoomOn(p, t, steps) {
       const n = node(title);
       if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: planned || null, cost_actual: actual });
     }
-    const pre = node('Préconfig. switchs cœur');
-    if (pre) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${pre.id}/costs`, { spent_min: 480 });
+    // Le temps passé vient de la feuille de temps du jeu de démo : rien à saisir ici.
     const budgets = { 'LYO-SEG': 22000, 'BDX-WIFI': 9500, 'ORB-INT': 15000 };
     for (const [code, v] of Object.entries(budgets)) if (byCode[code]) await chef.call('PUT', `/api/projects/${byCode[code].id}/budget`, { budget: v }).catch(() => {});
 
@@ -533,7 +532,7 @@ async function zoomOn(p, t, steps) {
     // Remise d'origine
     for (const [title] of spend) {
       const n = node(title);
-      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: null, cost_actual: null, spent_min: null });
+      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: null, cost_actual: null });
     }
     for (const x of projects) await chef.call('PUT', `/api/projects/${x.id}/budget`, { budget: null }).catch(() => {});
     for (const pr of people) if (rates[pr.name]) await admin.call('PUT', `/api/admin/rates/${pr.id}`, { rate: null });

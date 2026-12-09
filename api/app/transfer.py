@@ -12,7 +12,7 @@ on ajoute une étape dans UPGRADES pour qu'un ancien fichier reste importable.
 import ipaddress
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -43,11 +43,13 @@ from .models import (
     Report,
     Severity,
     SubnetPlan,
+    TimeEntry,
     User,
 )
 from .routers.registers import CATEGORIES, STATES
 from .routers.registers import Kind as EntryKind
 from .routers.views import BoardSettings
+from .timesheet import split_minutes
 
 FORMAT = "mind-mapper-projet"
 VERSION = 1
@@ -57,6 +59,7 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_NODES = 5000
 MAX_ITEMS = 50000
 MAX_ROWS = 20000
+MAX_TIME = 200000
 
 Ref = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 Text = Annotated[str, Field(max_length=20000)]
@@ -102,7 +105,7 @@ class AssigneeX(_In):
 ColorX = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
-COST_FIELDS = ("cost_planned", "cost_actual", "spent_min")
+COST_FIELDS = ("cost_planned", "cost_actual")
 
 
 def _num(v):
@@ -131,6 +134,7 @@ class NodeX(_In):
     # Module Coûts ; absents des fichiers d'avant le module ou quand rien n'est saisi.
     cost_planned: float | None = Field(default=None, ge=0, le=1e9)
     cost_actual: float | None = Field(default=None, ge=0, le=1e9)
+    # Temps passé global des fichiers du module Coûts d'avant la feuille de temps : repris en saisies.
     spent_min: int | None = Field(default=None, ge=0, le=60 * 24 * 60)
     x: float | None = Field(default=None, ge=-1e6, le=1e6)
     y: float | None = Field(default=None, ge=-1e6, le=1e6)
@@ -243,6 +247,16 @@ class ProjectX(_In):
     budget: float | None = Field(default=None, ge=0, le=1e9)
 
 
+class TimeX(_In):
+    """Une ligne de la feuille de temps : une personne, une tâche, un jour."""
+
+    node: Ref
+    person: Ref
+    day: date
+    minutes: int = Field(ge=1, le=1440)
+    note: Text | None = None
+
+
 class ExportFile(_In):
     format: str
     version: int
@@ -259,6 +273,8 @@ class ExportFile(_In):
     report: ReportX | None = None
     # Registres de pilotage ; absents des fichiers d'avant les registres.
     entries: list[EntryX] = Field(default_factory=list, max_length=MAX_ROWS)
+    # Feuille de temps ; absente des fichiers d'avant le temps passé.
+    time: list[TimeX] = Field(default_factory=list, max_length=MAX_TIME)
 
     @model_validator(mode="after")
     def _links(self) -> "ExportFile":
@@ -308,6 +324,13 @@ class ExportFile(_In):
         for i in self.incidents:
             if i.node is not None and i.node not in nodes:
                 problems.append("incident rattaché à une tâche inconnue")
+        days: set[tuple[str, str, date]] = set()
+        for te in self.time:
+            if te.node not in nodes or te.person not in people:
+                problems.append(f"temps passé du {te.day} : tâche ou personne inconnue")
+            elif (te.node, te.person, te.day) in days:
+                problems.append(f"temps passé du {te.day} présent deux fois pour la même personne et la même tâche")
+            days.add((te.node, te.person, te.day))
         unique("ligne de registre", [e.ref for e in self.entries])
         apps = {e.ref for e in self.entries if e.kind == "application"}
         for e in self.entries:
@@ -393,8 +416,13 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
         q_deps = select(NodeDependency).where(NodeDependency.node_id.in_(list(node_ref)))
         deps = [d for d in (await db.execute(q_deps)).scalars() if d.depends_on_id in node_ref]
 
-    # Les personnes utiles : membres, personnes affectées, responsables de livrables.
-    wanted = set(members) | {a.user_id for n in nodes for a in n.assignees}
+    times = []
+    if node_ref:
+        q_time = select(TimeEntry).where(TimeEntry.project_id == pid, TimeEntry.node_id.is_not(None))
+        times = [t for t in (await db.execute(q_time.order_by(TimeEntry.day))).scalars() if t.node_id in node_ref]
+
+    # Les personnes utiles : membres, personnes affectées, responsables de livrables, temps saisi.
+    wanted = set(members) | {a.user_id for n in nodes for a in n.assignees} | {t.user_id for t in times}
     wanted |= {d.owner_id for d in deliverables if d.owner_id}
     users = (await db.execute(select(User).where(User.id.in_(wanted)))).scalars().all() if wanted else []
     users = sorted((u for u in users if u.deleted_at is None), key=lambda u: u.display_name.lower())
@@ -563,6 +591,17 @@ async def build(db: AsyncSession, project: Project) -> dict[str, Any]:
             }
             for e in entries
         ],
+        "time": [
+            {
+                "node": node_ref[t.node_id],
+                "person": person_ref[t.user_id],
+                "day": t.day.isoformat(),
+                "minutes": t.minutes,
+                **({"note": t.note} if t.note else {}),
+            }
+            for t in times
+            if t.user_id in person_ref
+        ],
     }
 
 
@@ -674,7 +713,6 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 color=n.color.lower() if n.color else None,
                 cost_planned=n.cost_planned,
                 cost_actual=n.cost_actual,
-                spent_min=n.spent_min,
                 checklist_columns=n.checklist_columns,
                 x=n.x,
                 y=n.y,
@@ -812,6 +850,41 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
                 links=[str(entry_ids[x]) for x in dict.fromkeys(e.links)],
             )
         )
+    # Temps passé : les lignes de la feuille de temps, puis l'ancien champ global des coûts
+    # (fichiers d'avant la feuille de temps), réparti comme à la migration.
+    by_ref = {n.ref: n for n in data.nodes}
+    for te in data.time:
+        db.add(
+            TimeEntry(
+                project_id=project.id,
+                node_id=ids[te.node],
+                node_title=by_ref[te.node].title,
+                user_id=users[te.person],
+                day=te.day,
+                minutes=te.minutes,
+                note=te.note,
+                created_by=importer.id,
+            )
+        )
+    logged = {te.node for te in data.time}
+    for n in data.nodes:
+        if not n.spent_min or n.ref in logged:
+            continue
+        who = list(dict.fromkeys(users[a.person] for a in sorted(n.assignees, key=lambda a: not a.is_lead)))
+        last = (n.due_at or n.start_at or datetime.now(UTC)).date()
+        for uid in who or [importer.id]:
+            for day, minutes in split_minutes(n.spent_min, last):
+                db.add(
+                    TimeEntry(
+                        project_id=project.id,
+                        node_id=ids[n.ref],
+                        node_title=n.title,
+                        user_id=uid,
+                        day=day,
+                        minutes=minutes,
+                        created_by=importer.id,
+                    )
+                )
     await db.flush()
     summary = {
         "code": final_code,
@@ -826,6 +899,7 @@ async def restore(db: AsyncSession, data: ExportFile, importer: User, code: str 
         "deliverables": len(data.deliverables),
         "incidents": len(data.incidents),
         "entries": len(data.entries),
+        "time": len(data.time),
         "notes": notes,
     }
     return project, summary

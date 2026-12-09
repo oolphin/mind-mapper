@@ -346,11 +346,10 @@ class PlanNode(Timestamped, Base):
     # Couleur de repérage choisie par l'équipe (#rrggbb) ; vide = pas de couleur, la tâche prend
     # alors à l'écran celle de son parent le plus proche qui en a une.
     color: Mapped[str | None] = mapped_column(String(7))
-    # Module Coûts : dépenses hors main-d'œuvre (matériel, licences, sous-traitance), prévues et réelles,
-    # et temps réellement passé sur la tâche (minutes). La main-d'œuvre se calcule avec les taux.
+    # Module Coûts : dépenses hors main-d'œuvre (matériel, licences, sous-traitance), prévues et réelles.
+    # La main-d'œuvre se calcule avec les taux ; le temps passé vient de time_entry (feuille de temps).
     cost_planned: Mapped[float | None] = mapped_column(Money)
     cost_actual: Mapped[float | None] = mapped_column(Money)
-    spent_min: Mapped[int | None] = mapped_column(Integer)
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )

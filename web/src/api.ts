@@ -783,7 +783,7 @@ export const api = {
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
   costs: (pid: string) => call<ProjectCosts>("GET", `/projects/${pid}/costs`),
   setBudget: (pid: string, budget: number | null) => call<CostTotals>("PUT", `/projects/${pid}/budget`, { budget }),
-  setNodeCosts: (pid: string, nid: string, body: Partial<Pick<CostNode, "cost_planned" | "cost_actual" | "spent_min">>) =>
+  setNodeCosts: (pid: string, nid: string, body: Partial<Pick<CostNode, "cost_planned" | "cost_actual">>) =>
     call<CostNode>("PUT", `/projects/${pid}/nodes/${nid}/costs`, body),
   rates: () => call<PersonRate[]>("GET", "/admin/rates"),
   setRate: (id: string, rate: number | null) => call<PersonRate>("PUT", `/admin/rates/${id}`, { rate }),

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, costs, custom, teams
+from .. import audit, costs, custom, teams, timesheet
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, project_role, require, require_admin
 from ..exports.data import progress, to_pct
@@ -33,7 +33,6 @@ from ..models import (
     Team,
     User,
 )
-from ..schemas import Minutes
 from ..security import Action, is_allowed
 
 router = APIRouter(tags=["gestion de projet"])
@@ -76,9 +75,11 @@ async def rates_of(db: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, flo
 
 async def summary_for(db: AsyncSession, project: Project, cfg: custom.CostModule) -> tuple[costs.Summary, list]:
     nodes = list((await db.execute(select(PlanNode).where(PlanNode.project_id == project.id))).scalars().all())
-    rates = await rates_of(db, {a.user_id for n in nodes for a in n.assignees})
+    spent = await timesheet.spent_by_node(db, [project.id])
+    who = {a.user_id for n in nodes for a in n.assignees} | {u for per in spent.values() for u in per}
+    rates = await rates_of(db, who)
     budget = None if project.budget is None else float(project.budget)
-    return costs.compute(nodes, rates, cfg, budget), nodes
+    return costs.compute(nodes, rates, cfg, budget, spent), nodes
 
 
 async def block_for(db: AsyncSession, project: Project, user: User, with_nodes: bool = False) -> dict[str, Any] | None:
@@ -97,6 +98,13 @@ async def block_for(db: AsyncSession, project: Project, user: User, with_nodes: 
     return costs.report_block(nodes, s, cfg, names, with_nodes)
 
 
+def spent_of(c: costs.NodeCost) -> int | None:
+    """Minutes réellement saisies (le temps « supposé » d'une tâche terminée n'en est pas)."""
+    if c.hours_assumed or not c.hours_actual:
+        return None
+    return round(c.hours_actual * 60)
+
+
 # --- Coûts d'une intervention --------------------------------------------------------------
 
 
@@ -104,6 +112,7 @@ class CostNode(BaseModel):
     id: uuid.UUID
     cost_planned: float | None
     cost_actual: float | None
+    # Temps saisi dans la feuille de temps (toutes personnes), en lecture seule ici
     spent_min: int | None
     fixed_planned: float
     fixed_actual: float
@@ -196,7 +205,7 @@ async def project_costs(
                 id=n.id,
                 cost_planned=None if n.cost_planned is None else float(n.cost_planned),
                 cost_actual=None if n.cost_actual is None else float(n.cost_actual),
-                spent_min=n.spent_min,
+                spent_min=spent_of(s.nodes[n.id]),
                 **costs.node_dict(s.nodes[n.id]),
             )
             for n in nodes
@@ -244,7 +253,6 @@ class NodeCostIn(BaseModel):
 
     cost_planned: float | None = Amount
     cost_actual: float | None = Amount
-    spent_min: Minutes | None = None
 
 
 @router.put("/projects/{project_id}/nodes/{node_id}/costs", response_model=CostNode)
@@ -260,7 +268,7 @@ async def set_node_costs(
     node = await db.get(PlanNode, node_id)
     if node is None or node.project_id != project_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Nœud introuvable")
-    fields = body.model_fields_set & {"cost_planned", "cost_actual", "spent_min"}
+    fields = body.model_fields_set & {"cost_planned", "cost_actual"}
     before = {f: getattr(node, f) for f in fields}
     for f in fields:
         v = getattr(body, f)
@@ -284,7 +292,7 @@ async def set_node_costs(
         id=node.id,
         cost_planned=node.cost_planned,
         cost_actual=node.cost_actual,
-        spent_min=node.spent_min,
+        spent_min=spent_of(s.nodes[node.id]),
         **costs.node_dict(s.nodes[node.id]),
     )
 
@@ -471,8 +479,11 @@ async def portfolio(user: User = Depends(current_user), db: AsyncSession = Depen
 
     cost_cfg = modules.costs
     rates: dict[uuid.UUID, float | None] = {}
+    spent: dict[uuid.UUID, dict[uuid.UUID, int]] = {}
     if cost_cfg.enabled:
-        rates = await rates_of(db, {a.user_id for ns in nodes_by.values() for n in ns for a in n.assignees})
+        spent = await timesheet.spent_by_node(db, list(pids))
+        who = {a.user_id for ns in nodes_by.values() for n in ns for a in n.assignees}
+        rates = await rates_of(db, who | {u for per in spent.values() for u in per})
 
     now = datetime.now(UTC)
     items = []
@@ -495,7 +506,7 @@ async def portfolio(user: User = Depends(current_user), db: AsyncSession = Depen
             state = "bloque"
         pc = None
         if cost_cfg.enabled and sees_costs(roles.get(p.id), user, cost_cfg):
-            cs = costs.compute(nodes, rates, cost_cfg, None if p.budget is None else float(p.budget))
+            cs = costs.compute(nodes, rates, cost_cfg, None if p.budget is None else float(p.budget), spent)
             pc = PortfolioCosts(
                 budget=cs.budget,
                 planned=costs.money(cs.planned),

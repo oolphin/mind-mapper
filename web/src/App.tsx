@@ -26,6 +26,7 @@ import { Members } from "./views/Members";
 import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
 import { Mfa } from "./views/Mfa";
+import { MySessions } from "./views/MySessions";
 import { Server } from "./views/Server";
 import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
@@ -296,13 +297,14 @@ export function App() {
         {tab === "corbeille" && <Trash onRestored={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {tab === "comptes" && me.data.is_admin && <Accounts meId={me.data.id} />}
         {tab === "perso" && me.data.is_admin && <Customize />}
-        {tab === "serveur" && me.data.is_admin && <Server />}
+        {tab === "serveur" && me.data.is_admin && <Server mfaActive={me.data.mfa_enabled} />}
         {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
         {tab === "radius" && me.data.is_admin && <RadiusAdmin />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
             {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
+            {!me.data.must_change_password && <MySessions />}
             <NotifySettings />
           </div>
         )}

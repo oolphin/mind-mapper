@@ -356,7 +356,7 @@ def test_vrai_mail_et_vrai_webhook():
         notify._send_mail(cfg, "chef@exemple.fr", "Chef", msg)
         assert "Subject: [Mind Mapper] " in received["mail"] and "Karim signale un blocage." in received["mail"]
         assert "chef@exemple.fr" in received["mail"]
-        notify._post_json(f"http://127.0.0.1:{http.server_address[1]}/h", notify.webhook_payload(msg))
+        notify._post_json(f"http://127.0.0.1:{http.server_address[1]}/h", notify.webhook_payload(msg), "127.0.0.1")
         assert received["hook"]["event"] == "blocked" and received["hook"]["source"] == "mind-mapper"
     finally:
         smtp.shutdown()

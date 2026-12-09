@@ -75,6 +75,14 @@ Les deux écrans ont des boutons **Excel** et **CSV** :
 
 Le CSV est séparé par des points-virgules et s'ouvre directement dans Excel. Les en-têtes suivent la langue de l'interface. Chaque export est noté dans le journal d'audit.
 
+L'export complet d'une intervention (fichier JSON, menu de l'intervention) emporte aussi la feuille de temps : en l'important ailleurs, on retrouve chaque saisie sur la bonne tâche et la bonne personne.
+
+### Et le module Coûts ?
+
+Le temps passé n'existe qu'à un endroit, ici. Quand le [module Coûts](Coûts-et-portefeuille) est activé, il relit ces saisies pour calculer la main-d'œuvre réelle : chaque saisie compte au taux horaire de la personne qui l'a faite. Il n'y a donc plus de champ « temps passé » à remplir dans l'onglet Coûts, et rien à tenir à jour deux fois.
+
+Si vous aviez déjà tapé du temps passé dans l'onglet Coûts avant cette version, il n'est pas perdu : la mise à jour le transforme en saisies, une par personne affectée à la tâche, datées du jour de son échéance (ou de son début). Une tâche sans personne affectée passe au nom du chef de projet. Vous pouvez ensuite corriger ces lignes dans la feuille de temps comme les autres ; leur commentaire indique d'où elles viennent.
+
 ## Pour aller plus loin
 
 - les références de planning (figer le planning et voir ce qui glisse) sont décrites dans [Chronologie et retour arrière](Chronologie-et-retour-arrière#plannings-de-référence) ;

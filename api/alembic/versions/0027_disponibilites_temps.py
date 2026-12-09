@@ -7,8 +7,8 @@ affectée reçoit ce temps (c'était la règle du calcul des coûts), daté du j
 début de la tâche, découpé en journées de 24 h au plus. Une tâche sans personne affectée est mise
 au nom du premier chef de projet de l'intervention.
 
-Revision ID: 0026_disponibilites_temps
-Revises: 0025_couts
+Revision ID: 0027_disponibilites_temps
+Revises: 0026_securite_comptes
 Create Date: 2026-12-08
 """
 
@@ -20,8 +20,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "0026_disponibilites_temps"
-down_revision = "0025_couts"
+revision = "0027_disponibilites_temps"
+down_revision = "0026_securite_comptes"
 branch_labels = None
 depends_on = None
 

@@ -33,7 +33,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Chronologie et retour arrière](Chronologie-et-retour-arrière) | Gantt, critical path, point of no return |
 | [Les vues](Les-vues) | tree, list, board, calendar, workload, home page, my tasks, reordering |
 | [Équipes](Équipes) | teams, managers, field workers, shared tasks, member profile |
-| [Disponibilités et temps passé](Disponibilités-et-temps-passé) | leave, on-call duty and part-time in the workload view, timesheet, planned vs actual, exports |
+| [Disponibilités et temps passé](Disponibilités-et-temps-passé) | leave, on-call duty and part-time in the workload view, timesheet (the only source of time spent, also read by the cost module), planned vs actual, exports |
 | [Diagrammes](Diagrammes) | the 38 diagram types and governance registers |
 | [Plan d'adressage](Plan-d'adressage) | addressing plan and checks |
 | [Jour J](Jour-J) | D-Day screen |
@@ -45,6 +45,6 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Thèmes des exports](Thèmes-des-exports) | themes for exported files: solid, gradient, band or diagonal backgrounds in your own colours, readable text guaranteed |
 | [Modèles PowerPoint](Modèles-PowerPoint) | import your company's own PowerPoint template (.potx or .pptx, macros rejected); exported presentations are built on its masters, logo and fonts |
 | [Comptes et personnalisation](Comptes-et-personnalisation) | accounts, language, theme, labels |
-| [Sécurité](Sécurité) | brute force, two-factor, sessions, HTTPS certificates |
+| [Sécurité](Sécurité) | brute force, passwords, two-factor, sessions and alerts, CVE scans, HTTPS certificates |
 | [RADIUS](RADIUS) | domain accounts over RADIUS |
 | [Architecture](Architecture) | how it is built, data model, roadmap |

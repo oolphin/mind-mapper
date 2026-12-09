@@ -53,8 +53,11 @@ async def _context(db: AsyncSession, project_id: uuid.UUID, user: User, count: i
         rows = await db.execute(
             select(SubnetPlan.old_cidr, SubnetPlan.new_cidr).where(SubnetPlan.project_id == project_id)
         )
-        for old, new in rows:
-            nets += [str(c) for c in (old, new) if c]
+        project_nets = checks.networks([str(c) for row in rows for c in row if c])
+        # Un chef de projet écrit son plan d'adressage : un réseau trop large (0.0.0.0/1, 10.0.0.0/4…)
+        # y ouvrirait tout le réseau, voire Internet. Ces réseaux-là ne comptent pas pour les vérifications ;
+        # l'administrateur peut toujours les ajouter lui-même dans les réglages.
+        return cfg, checks.networks(nets) + [n for n in project_nets if checks.narrow_enough(n)]
     return cfg, checks.networks(nets)
 
 

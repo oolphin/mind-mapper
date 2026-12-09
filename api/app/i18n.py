@@ -24,6 +24,31 @@ LANGS: tuple[Lang, ...] = ("fr", "en")
 MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
 
 MESSAGES: dict[str, str] = {
+    # Dessin sur la carte
+    "Un dessin doit avoir au moins un trait": "A drawing needs at least one stroke",
+    "Dessin trop détaillé": "Drawing too detailed",
+    "Une bulle doit avoir un texte": "A bubble needs some text",
+    "Cette annotation existe déjà": "This annotation already exists",
+    "Trop d'annotations sur cette carte (300 au maximum)": "Too many annotations on this map (300 at most)",
+    "Annotation introuvable": "Annotation not found",
+    "Annotation modifiée entre-temps : rechargez la carte": "Annotation changed meanwhile: reload the map",
+    "Rien à appliquer": "Nothing to apply",
+    "Deux éléments du dessin portent le même repère": "Two drawing elements share the same reference",
+    "Élément du dessin introuvable : {ref}": "Drawing element not found: {ref}",
+    "Le dessin forme une boucle de rattachements": "The drawing makes a parent loop",
+    "Clé de chiffrement absente : impossible d'enregistrer une clé d'API": (
+        "No encryption key: an API key cannot be stored"
+    ),
+    "Adresse et modèle sont obligatoires": "Address and model are required",
+    "Le moteur renforcé n'est pas activé": "The enhanced engine is not enabled",
+    "Image attendue au format PNG": "PNG image expected",
+    "Image illisible": "Unreadable image",
+    "Moteur renforcé injoignable": "Enhanced engine unreachable",
+    "Le moteur renforcé a répondu {code}": "The enhanced engine answered {code}",
+    "Réponse du moteur renforcé illisible": "Unreadable answer from the enhanced engine",
+    "Modèle absent du serveur": "Model not found on the server",
+    "Serveur joignable, modèle disponible": "Server reachable, model available",
+    "Lecture réussie": "Reading succeeded",
     # Rapports planifiés
     "Rapport planifié introuvable": "Scheduled report not found",
     "L'envoi à des adresses sans compte n'est pas permis par l'administrateur": (

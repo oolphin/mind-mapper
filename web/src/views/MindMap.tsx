@@ -41,6 +41,8 @@ import { ListView } from "./work/ListView";
 import { LoadView } from "./work/LoadView";
 import { TreeView } from "./work/TreeView";
 import { FilterBar, useStored, ViewSwitch } from "./work/shared";
+import { DrawLayer } from "./draw/DrawLayer";
+import { MapAnnotations, useAnnotations } from "./draw/MapAnnotations";
 
 const W = 220, WIDE = 300, H = 62;
 const PERSON = "application/x-mind-mapper-person";
@@ -490,6 +492,10 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
   const history = useHistory(projectId);
   const [notice, setNotice] = useState<{ message: string; step: Step } | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [drawPanel, setDrawPanel] = useState<HTMLElement | null>(null);
+  const annotations = useAnnotations(projectId, LIVE_MS);
+  const annoList = annotations.data ?? [];
   useEffect(() => history.onNotice(setNotice), [history]);
   const closeNotice = useCallback(() => setNotice(null), []);
   const run = useCallback(async (how: "undo" | "redo") => {
@@ -930,6 +936,13 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         </select>
       )}
       </>}
+      {view === "carte" && canEdit && (
+        <button className={`btn ghost small tb${drawing ? " on" : ""}`} aria-pressed={drawing} aria-label={t("Dessiner")}
+          title={t("Dessiner à main levée (souris, stylet ou doigt) : l'application reconnaît formes, flèches, tableaux et écriture, puis met au propre")}
+          onClick={() => { setDrawing((v) => !v); setPop(null); setTodoOpen(false); setTrashOpen(false); }}>
+          <Icon name="pen" /><span className="lbl key">{t("Dessiner")}</span>
+        </button>
+      )}
       <ExportMenu projectId={projectId} scope={view === "carte" || view === "recette" ? { view: "carte", filtered: false } : exportScope} onError={setMessage} />
       {canEdit && (
         <button className={`btn ghost small tb${trashOpen ? " on" : ""}`} aria-expanded={trashOpen} aria-label={t("Corbeille")}
@@ -949,6 +962,7 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
               {canEdit && <li>{t("Glissez une tuile sur une autre pour l'y rattacher, tirez d'une poignée à l'autre pour relier, cliquez un lien pour le retirer.")}</li>}
               {canEdit && <li>{t("Glissez une ou plusieurs personnes sur une tâche pour les affecter.")}</li>}
               <li>{t("Double-clic sur une tuile pour l'agrandir ou la replier.")}</li>
+              {canEdit && <li>{t("Dessiner : tracez cadres, bulles, flèches, grilles et écrivez ; l'aperçu propose les tâches à créer, Ctrl+Z annule.")}</li>}
               {canEdit && <li>{t("Alt pendant un glisser : inverse le mode de déplacement.")}</li>}
               <li>{tip(t("Annuler"), "Ctrl+Z")} · {tip(t("Rétablir"), "Ctrl+Y")} · {tip(t("Palette de commandes"), "Ctrl+K")}</li>
             </ul>
@@ -1014,10 +1028,13 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
       <div className="card map">
         <p className={`cheer${cheer ? " on" : ""}`} role="status" aria-live="polite">{cheer}</p>
         {message && <p className="err maperr" role="alert">{message} <button className="link" onClick={() => setMessage("")}>{t("OK")}</button></p>}
-        {data.length === 0 ? (
+        {data.length === 0 && !drawing && !annoList.length ? (
           <div className="empty">
             <p>{t("La carte est vide. Commencez par une première phase.")}</p>
-            {canEdit && <button className="btn" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}
+            {canEdit && <div className="row wrap center">
+              <button className="btn" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>
+              <button className="btn ghost" onClick={() => setDrawing(true)}><Icon name="pen" /> {t("Dessiner le plan à main levée")}</button>
+            </div>}
           </div>
         ) : (
           <ReactFlow<Card>
@@ -1029,7 +1046,12 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
             proOptions={{ hideAttribution: true }}>
             <Background gap={22} size={1.2} />
             <Controls showInteractive={false} />
+            <MapAnnotations list={annoList} canEdit={canEdit && !drawing} actions={actions} onError={fail} hidden={false} />
           </ReactFlow>
+        )}
+        {drawing && canEdit && (
+          <DrawLayer projectId={projectId} nodes={data} actions={actions} onClose={() => setDrawing(false)} panelEl={drawPanel}
+            onMessage={setMessage} onDone={(m) => { setMessage(""); setCheer(m); window.setTimeout(() => setCheer(""), 6000); }} />
         )}
         {todoOpen && (
           <PeopleTodo work={work} nameOf={nameOf} focus={focus} onFocus={setFocus} onPick={pick} onClose={() => setTodoOpen(false)} />
@@ -1051,7 +1073,8 @@ function Map_({ projectId, canEdit, canCheck = false, onChrono }: { projectId: s
         )}
       </div>
     )} panel={
-      current ? <NodePanel projectId={projectId} node={current} all={data} progress={prog.get(current.id)} onSelect={setSelected} canEdit={canEdit} canCheck={canCheck} onError={fail} />
+      drawing && view === "carte" ? <aside className="card panel drawside" ref={setDrawPanel} aria-label={t("Mise au propre")} />
+      : current ? <NodePanel projectId={projectId} node={current} all={data} progress={prog.get(current.id)} onSelect={setSelected} canEdit={canEdit} canCheck={canCheck} onError={fail} />
         : <aside className="card panel"><p>{t("Sélectionnez un nœud pour voir son détail et sa check-list.")}</p>
           {canEdit && data.length > 0 && <button className="btn ghost" onClick={() => addPhase.mutate()}>{t("Ajouter une phase")}</button>}</aside>
     } />

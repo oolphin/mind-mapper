@@ -153,6 +153,8 @@ class User(Timestamped, Base):
     drag_mode: Mapped[str | None] = mapped_column(String(8))
     # Module Coûts : taux horaire de la personne (devise de l'installation) ; vide = taux par défaut
     cost_rate: Mapped[float | None] = mapped_column(Money)
+    # Caractères appris par « Apprendre mon écriture » (dessin sur la carte) : [{"ch", "strokes"}]
+    ink_samples: Mapped[list | None] = mapped_column(Json)
 
     @property
     def mfa_enabled(self) -> bool:
@@ -1137,3 +1139,24 @@ class CalendarFeed(Base):
     options: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MapAnnotation(Timestamped, Base):
+    """Annotation posée sur la carte d'une intervention.
+
+    - ink : dessin à main levée gardé tel quel ; data = {"strokes": [{"p": [x0, y0, x1, y1…],
+      "c": couleur, "w": épaisseur}]}, points relatifs au coin (x, y) ;
+    - note : bulle de texte (idée, pensée) ; data = {"text": …, "shape": "bubble" | "rect"}.
+    Position et taille en coordonnées de la carte, comme les tuiles.
+    """
+
+    __tablename__ = "map_annotation"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    x: Mapped[float] = mapped_column(Float)
+    y: Mapped[float] = mapped_column(Float)
+    w: Mapped[float] = mapped_column(Float)
+    h: Mapped[float] = mapped_column(Float)
+    data: Mapped[dict] = mapped_column(Json)
+    color: Mapped[str | None] = mapped_column(String(9))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))

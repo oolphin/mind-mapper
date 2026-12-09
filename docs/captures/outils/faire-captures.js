@@ -666,6 +666,43 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'dessin') {
+    // Un plan dessiné à main levée sur une intervention vide, puis sa mise au propre.
+    // Les traits viennent de dessin-exemple.json (écriture régulière, comme au stylet).
+    const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', colorScheme: MODE === 'sombre' ? 'dark' : 'light', deviceScaleFactor: 2 });
+    const p = await ctx.newPage();
+    const api = 'http://localhost:5173/api';
+    const login = await ctx.request.post(api + '/auth/login', { data: { email: 'camille.durand@demo.fr', password: PASS } });
+    const csrf = (await login.json()).csrf_token;
+    // Le code d'une intervention supprimée reste pris : chaque passage en prend un neuf.
+    const code = 'DESSIN-' + Date.now().toString(36).slice(-4).toUpperCase();
+    const made = await ctx.request.post(api + '/projects', { data: { code, title: 'Bascule de la messagerie', kind: 'mixte', with_template: false }, headers: { 'X-CSRF-Token': csrf } });
+    const pid = (await made.json()).id;
+    await p.goto('http://localhost:5173'); await p.waitForTimeout(1500);
+    await p.selectOption('select[aria-label=Intervention]', { label: code + ' · Bascule de la messagerie' });
+    await p.waitForTimeout(800);
+    await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(1500);
+    await p.click('text=Dessiner le plan à main levée'); await p.waitForTimeout(800);
+    const zone = await p.locator('.drawlayer').boundingBox();
+    const traits = JSON.parse(require('fs').readFileSync(path.join(__dirname, 'dessin-exemple.json'), 'utf8'));
+    for (const t of traits) {
+      await p.mouse.move(zone.x + 20 + t[0][0], zone.y + 70 + t[0][1]);
+      await p.mouse.down();
+      for (const [x, y] of t.slice(1)) await p.mouse.move(zone.x + 20 + x, zone.y + 70 + y);
+      await p.mouse.up();
+    }
+    await p.waitForTimeout(3000);
+    await p.screenshot({ path: OUT + 'dessin-a-main-levee.png' });
+    await p.click('text=Appliquer à la carte'); await p.waitForTimeout(2500);
+    // On referme le calque de dessin pour montrer la carte telle qu'elle reste.
+    await p.click('[aria-label="Fermer le dessin"]').catch(() => p.keyboard.press('Escape')); await p.waitForTimeout(600);
+    await p.click('.react-flow__controls-fitview'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'dessin-mis-au-propre.png' });
+    // L'intervention de démonstration ne sert qu'à la capture : elle part à la corbeille.
+    await ctx.request.delete(api + '/projects/' + pid, { headers: { 'X-CSRF-Token': csrf } });
+    await ctx.close();
+  }
+
   if (!only || only === 'gif') {
     const { ctx, p } = await session(b, 'camille.durand@demo.fr', {
       viewport: { width: 1440, height: 810 },

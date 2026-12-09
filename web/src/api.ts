@@ -774,7 +774,49 @@ export interface BaselineComparison {
   baseline: Baseline; end_delta_min: number | null; moved: number; later: number; earlier: number; new: number; removed: number; items: Slip[];
 }
 
+/** Trait gardé tel quel : points à plat (x0, y0, x1, y1…) relatifs au coin de l'annotation. */
+export interface InkStrokeData { p: number[]; c?: string; w?: number }
+export interface Annotation {
+  id: string; kind: "ink" | "note"; x: number; y: number; w: number; h: number; color: string | null; version: number;
+  data: { strokes?: InkStrokeData[]; text?: string; shape?: "bubble" | "rect" };
+}
+export interface AnnotationInput {
+  id?: string; kind: "ink" | "note"; x: number; y: number; w: number; h: number;
+  strokes?: InkStrokeData[]; text?: string; shape?: "bubble" | "rect"; color?: string | null;
+}
+export interface SketchNodeInput {
+  ref: string; parent: string | null; kind: Kind; title: string; description?: string | null;
+  x?: number | null; y?: number | null; is_key_point?: boolean;
+  checklist?: { label: string; cells?: string[] }[]; columns?: string[] | null;
+}
+export interface SketchInput {
+  nodes: SketchNodeInput[]; dependencies: { before: string; after: string }[]; annotations: AnnotationInput[];
+}
+export interface SketchResult { nodes: Record<string, string>; dependencies: Dependency[]; annotations: string[] }
+/** Caractère appris : traits entre la ligne de tête (y = 0) et la ligne de base (y = 1). */
+export interface InkSampleData { ch: string; strokes: number[][] }
+export interface InkEngineConfig {
+  enabled: boolean; kind: "ollama" | "openai"; url: string; model: string; timeout: number; has_key: boolean; can_store_key: boolean;
+}
+export interface InkEngineInput {
+  enabled: boolean; kind: "ollama" | "openai"; url: string; model: string; timeout: number; api_key?: string | null;
+}
+
 export const api = {
+  annotations: (pid: string) => call<Annotation[]>("GET", `/projects/${pid}/annotations`),
+  addAnnotation: (pid: string, body: AnnotationInput) => call<Annotation>("POST", `/projects/${pid}/annotations`, body),
+  patchAnnotation: (pid: string, id: string, body: { version: number; x?: number; y?: number; w?: number; h?: number; text?: string }) =>
+    call<Annotation>("PATCH", `/projects/${pid}/annotations/${id}`, body),
+  deleteAnnotation: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/annotations/${id}`),
+  applySketch: (pid: string, body: SketchInput) => call<SketchResult>("POST", `/projects/${pid}/sketch/apply`, body),
+  readInk: (pid: string, image: string) => call<{ lines: string[] }>("POST", `/projects/${pid}/sketch/read`, { image }),
+  inkEngineState: () => call<{ enabled: boolean }>("GET", "/me/ink-engine"),
+  inkSamples: () => call<{ samples: InkSampleData[] }>("GET", "/me/ink-samples"),
+  saveInkSamples: (samples: InkSampleData[]) => call<{ samples: InkSampleData[] }>("PUT", "/me/ink-samples", { samples }),
+  inkEngine: () => call<InkEngineConfig>("GET", "/admin/ink-engine"),
+  saveInkEngine: (body: InkEngineInput) => call<InkEngineConfig>("PUT", "/admin/ink-engine", body),
+  testInkEngine: (body: InkEngineInput & { image?: string | null }) =>
+    call<{ ok: boolean; message: string; lines: string[]; at: string }>("POST", "/admin/ink-engine/test", body),
   availability: (start?: string, end?: string) => {
     const q = new URLSearchParams();
     if (start) q.set("start", start);

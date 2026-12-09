@@ -93,8 +93,8 @@ class QueueHandler(logging.Handler):
                     "trace": trace,
                 }
             )
-        except Exception:  # noqa: BLE001, S110 - un journal ne doit jamais casser l'application
-            pass
+        except Exception:  # noqa: BLE001 - un journal ne doit jamais casser l'application
+            self.handleError(record)
 
 
 _handler: QueueHandler | None = None

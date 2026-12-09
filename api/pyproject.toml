@@ -23,6 +23,8 @@ dependencies = [
   "weasyprint>=66",
   "XlsxWriter>=3.2",
   "python-pptx>=1.0",
+  "PyJWT[crypto]>=2.10",
+  "signxml>=4.0",
 ]
 
 [project.optional-dependencies]

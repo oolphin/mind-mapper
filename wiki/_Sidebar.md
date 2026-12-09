@@ -18,6 +18,7 @@
 - [Notifications](Notifications)
 - [Rapport et modèles](Rapport-et-modèles)
 - [Recette](Recette)
+- [Portail client](Portail-client)
 - [Exports de pilotage](Exports-de-pilotage)
 - [Thèmes des exports](Thèmes-des-exports)
 - [Modèles PowerPoint](Modèles-PowerPoint)
@@ -27,6 +28,7 @@
 - [Comptes et personnalisation](Comptes-et-personnalisation)
 - [Sécurité](Sécurité)
 - [RADIUS](RADIUS)
+- [SSO](SSO)
 - [Accès de secours](Accès-de-secours)
 
 **Développer**

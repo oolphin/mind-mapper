@@ -28,6 +28,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Rapport et modèles](Rapport-et-modèles)** : rapport PDF et bibliothèque de modèles.
 - **[Couleurs](Couleurs)** : une couleur par phase, tâche ou intervention, reprise dans toutes les vues et les exports.
 - **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
+- **[Portail client](Portail-client)** : une page en lecture seule pour le client, avec l'avancement, les jalons, les documents publiés et la signature de la recette.
 - **[Exports de pilotage](Exports-de-pilotage)** : classeur Excel avec tableaux croisés, dossier PDF et présentation PowerPoint pour un comité.
 - **[Thèmes des exports](Thèmes-des-exports)** : fond uni, dégradé, bandeau ou diagonale, aux couleurs de son choix, pour la présentation, le PDF, le classeur et le rapport.
 - **[Modèles PowerPoint](Modèles-PowerPoint)** : le modèle .potx ou .pptx de la société importé tel quel, et les présentations construites dessus (masques, logo, polices).
@@ -37,11 +38,12 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Comptes et personnalisation](Comptes-et-personnalisation)** : comptes, langue, thème, couleurs et libellés.
 - **[Sécurité](Sécurité)** : force brute, double authentification, sessions, certificats HTTPS.
 - **[RADIUS](RADIUS)** : connexion des comptes du domaine (AD, NPS, FreeRADIUS, privacyIDEA).
+- **[SSO](SSO)** : connexion unique par OpenID Connect ou SAML 2.0 (Entra ID, Keycloak, ADFS…), groupes vers rôles et équipes.
 - **[Accès de secours](Accès-de-secours)** : mot de passe ou TOTP de l'administrateur perdu, uniquement sur le serveur, en root ou avec sudo.
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, vues arbre, liste, tableau, calendrier et charge, accueil à widgets, équipes autonomes avec fiche de chaque membre, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, exports de pilotage (Excel, PDF, PowerPoint, CSV), bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, connexion RADIUS, accès de secours en ligne de commande, journal d'audit, installation native avec mise à jour et retour arrière automatique.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, vues arbre, liste, tableau, calendrier et charge, accueil à widgets, équipes autonomes avec fiche de chaque membre, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, exports de pilotage (Excel, PDF, PowerPoint, CSV), bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, connexion RADIUS, connexion unique OIDC et SAML, portail client en lecture seule, accès de secours en ligne de commande, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
 Ce qui arrive : supervision, livrables, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de l'[Architecture](Architecture), et la [maquette](https://github.com/oolphin/mind-mapper/blob/main/prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

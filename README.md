@@ -50,9 +50,9 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 - 🕒 **La nuit de bascule sous contrôle.** Chemin critique, point de non-retour, plan de retour arrière et un écran jour J pour suivre l'heure et l'avancement.
 - 🧭 **Trente-huit diagrammes.** PERT, Gantt prévu / réel, burndown, courbe en S, Ishikawa, matrice des risques, SWOT… tous recalculés depuis la carte.
 - 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.
-- 🧾 **Le rapport, la recette et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, une recette par tâche, phase ou intervention (réserves comprises) avec son procès-verbal à signer, et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage, construit si besoin sur le modèle PowerPoint de votre société.
+- 🧾 **Le rapport, la recette et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, une recette par tâche, phase ou intervention (réserves comprises) avec son procès-verbal à signer (le client peut le faire depuis son portail en lecture seule), et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage, construit si besoin sur le modèle PowerPoint de votre société.
 - 💶 **Des projets aussi, si vous voulez.** Coûts (budget, prévu, réel, main-d'œuvre au taux horaire, prévision) et portefeuille de projets avec leur santé, en modules à activer : coupés, ils ne laissent aucune trace.
-- 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
+- 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, connexion unique OIDC et SAML, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
 - 📦 **Installé en quelques minutes.** Un seul fichier, trois questions, sans Docker, en français ou en anglais, clair ou sombre.
 
 La liste complète est dans le wiki : **[Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités)**.
@@ -236,9 +236,9 @@ Tout le détail est dans le **[wiki](https://github.com/oolphin/mind-mapper/wiki
 | Démarrer | Utiliser | Administrer |
 |---|---|---|
 | [Installation](https://github.com/oolphin/mind-mapper/wiki/Installation) | [La carte](https://github.com/oolphin/mind-mapper/wiki/La-carte) · [Check-lists](https://github.com/oolphin/mind-mapper/wiki/Check-lists) | [Sécurité](https://github.com/oolphin/mind-mapper/wiki/Sécurité) |
-| [Premiers pas](https://github.com/oolphin/mind-mapper/wiki/Premiers-pas) | [Les vues](https://github.com/oolphin/mind-mapper/wiki/Les-vues) · [Diagrammes](https://github.com/oolphin/mind-mapper/wiki/Diagrammes) | [RADIUS](https://github.com/oolphin/mind-mapper/wiki/RADIUS) |
+| [Premiers pas](https://github.com/oolphin/mind-mapper/wiki/Premiers-pas) | [Les vues](https://github.com/oolphin/mind-mapper/wiki/Les-vues) · [Diagrammes](https://github.com/oolphin/mind-mapper/wiki/Diagrammes) | [RADIUS](https://github.com/oolphin/mind-mapper/wiki/RADIUS) · [SSO](https://github.com/oolphin/mind-mapper/wiki/SSO) |
 | [Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités) | [Chronologie](https://github.com/oolphin/mind-mapper/wiki/Chronologie-et-retour-arrière) · [Jour J](https://github.com/oolphin/mind-mapper/wiki/Jour-J) | [Accès de secours](https://github.com/oolphin/mind-mapper/wiki/Accès-de-secours) |
-| [Architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) | [Rapport et modèles](https://github.com/oolphin/mind-mapper/wiki/Rapport-et-modèles) · [Recette](https://github.com/oolphin/mind-mapper/wiki/Recette) · [Exports](https://github.com/oolphin/mind-mapper/wiki/Exports-de-pilotage) | [Comptes](https://github.com/oolphin/mind-mapper/wiki/Comptes-et-personnalisation) |
+| [Architecture](https://github.com/oolphin/mind-mapper/wiki/Architecture) | [Rapport et modèles](https://github.com/oolphin/mind-mapper/wiki/Rapport-et-modèles) · [Recette](https://github.com/oolphin/mind-mapper/wiki/Recette) · [Portail client](https://github.com/oolphin/mind-mapper/wiki/Portail-client) · [Exports](https://github.com/oolphin/mind-mapper/wiki/Exports-de-pilotage) | [Comptes](https://github.com/oolphin/mind-mapper/wiki/Comptes-et-personnalisation) |
 
 ## Participer
 

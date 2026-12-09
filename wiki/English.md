@@ -40,10 +40,12 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Rapport et modèles](Rapport-et-modèles) | PDF report and template library |
 | [Couleurs](Couleurs) | colour coding of phases, tasks and interventions, shown in every view and export |
 | [Recette](Recette) | acceptance sign-off for a task, a phase or the whole intervention, reserves to lift, PDF acceptance record |
+| [Portail client](Portail-client) | client portal: read-only page per guest with progress, milestones, published documents, and acceptance sign-off |
 | [Exports de pilotage](Exports-de-pilotage) | steering exports: Excel workbook with pivot table and charts, PDF pack, PowerPoint slides, CSV |
 | [Thèmes des exports](Thèmes-des-exports) | themes for exported files: solid, gradient, band or diagonal backgrounds in your own colours, readable text guaranteed |
 | [Modèles PowerPoint](Modèles-PowerPoint) | import your company's own PowerPoint template (.potx or .pptx, macros rejected); exported presentations are built on its masters, logo and fonts |
 | [Comptes et personnalisation](Comptes-et-personnalisation) | accounts, language, theme, labels |
 | [Sécurité](Sécurité) | brute force, two-factor, sessions, HTTPS certificates |
 | [RADIUS](RADIUS) | domain accounts over RADIUS |
+| [SSO](SSO) | single sign-on with OpenID Connect (Entra ID, Keycloak, Google…) or SAML 2.0 (ADFS…), groups mapped to roles and teams, test from the admin screen |
 | [Architecture](Architecture) | how it is built, data model, roadmap |

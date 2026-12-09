@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
-import { api, ApiError, BRAND, RADIUS } from "../api";
+import { api, ApiError, BRAND, RADIUS, SSO } from "../api";
+import { ssoApi, startSso } from "../sso";
 import { BrandMark, LangSwitch, ModeSwitch } from "../components/ModeSwitch";
 import { t } from "../i18n";
 
@@ -38,10 +39,52 @@ function challengeOf(err: unknown): { token: string; prompt: string } | null {
   return d && typeof d.radius_challenge === "string" ? { token: d.radius_challenge, prompt: d.prompt ?? "" } : null;
 }
 
+/** Retour du fournisseur SSO : ?sso_error=<raison> ou ?sso=mfa, lus une fois puis retirés de l'adresse. */
+const SSO_ERRORS: Record<string, string> = {
+  group: "Votre compte n'appartient à aucun groupe autorisé à utiliser l'application.",
+  local_conflict: "Un compte local existe déjà avec cette adresse : connectez-vous avec son mot de passe.",
+  unknown: "Aucun compte ne correspond et la création automatique est désactivée. Demandez un accès à l'administrateur.",
+  inactive: "Ce compte est désactivé.",
+  no_email: "Le fournisseur d'identité ne transmet pas d'adresse e-mail vérifiée.",
+  denied: "Connexion annulée ou refusée par le fournisseur d'identité.",
+  expired: "La connexion SSO a expiré ou a déjà servi. Recommencez.",
+  invalid: "La réponse du fournisseur d'identité a été refusée. L'administrateur trouvera le détail dans le journal de sécurité.",
+  unavailable: "Le fournisseur d'identité ne répond pas. Les comptes locaux restent utilisables.",
+};
+
+function ssoReturn(): { error: string; mfa: boolean } {
+  const q = new URLSearchParams(location.search);
+  const code = q.get("sso_error");
+  const mfa = q.get("sso") === "mfa";
+  if (code || mfa) history.replaceState(null, "", location.pathname);
+  return { error: code ? t(SSO_ERRORS[code] ?? SSO_ERRORS.invalid) : "", mfa };
+}
+
 export function Login({ onDone }: { onDone: () => void }) {
-  const [error, setError] = useState("");
+  const [back] = useState(ssoReturn);
+  const [error, setError] = useState(back.error);
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [ssoMfa, setSsoMfa] = useState(back.mfa);
+  // Boutons SSO en premier : le formulaire mot de passe reste à un clic (comptes locaux, secours)
+  const [showLocal, setShowLocal] = useState(!SSO.first || !SSO.providers.length);
+
+  async function answerSsoMfa(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const otp = String(new FormData(e.currentTarget).get("otp") ?? "");
+    setBusy(true);
+    setError("");
+    try {
+      await ssoApi.mfa(otp);
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) setError(t("Trop de tentatives. Réessayez dans quelques minutes."));
+      else if (err instanceof ApiError && err.status === 400) setError(t("Code incorrect"));
+      else { setSsoMfa(false); setError(t(SSO_ERRORS.expired)); }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -94,7 +137,18 @@ export function Login({ onDone }: { onDone: () => void }) {
         <PlanSketch />
       </section>
       <section className="login-side">
-        {challenge ? (
+        {ssoMfa ? (
+          <form className="login" onSubmit={answerSsoMfa}>
+            <h2>{t("Double authentification")}</h2>
+            <p className="lead">{t("Connexion SSO réussie. Saisissez le code à six chiffres de votre application d'authentification.")}</p>
+            <label>{t("Code")}
+              <input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required autoFocus />
+            </label>
+            {error && <p className="err" role="alert">{error}</p>}
+            <button className="btn" disabled={busy}>{busy ? t("Vérification…") : t("Valider")}</button>
+            <button type="button" className="btn ghost" onClick={() => { setSsoMfa(false); setError(""); }}>{t("Recommencer")}</button>
+          </form>
+        ) : challenge ? (
           <form className="login" onSubmit={answer}>
             <h2>{t("Vérification demandée par votre domaine")}</h2>
             <p className="lead">{challenge.prompt || t("Saisissez le code que le serveur d'authentification vous demande.")}</p>
@@ -110,7 +164,22 @@ export function Login({ onDone }: { onDone: () => void }) {
           {BRAND.logo && <img className="logo big" src={BRAND.logo} alt="" />}
           <h2>{t("Connexion")}</h2>
           <p className="lead">{t("Accédez aux interventions dont vous êtes membre.")}</p>
-          <label>{t("Adresse e-mail")}<input name="email" type="email" autoComplete="username" required autoFocus /></label>
+          {SSO.providers.length > 0 && (
+            <div className="sso-buttons stackv">
+              {SSO.providers.map((p) => (
+                <button key={p.id} type="button" className={SSO.first ? "btn" : "btn ghost"} onClick={() => startSso(p.id)}>
+                  {t("Se connecter avec {name}", { name: p.label })}
+                  {p.domains.length > 0 && <small className="sso-domains">{p.domains.map((d) => `@${d}`).join(", ")}</small>}
+                </button>
+              ))}
+              {showLocal
+                ? <p className="sso-or"><span>{t("ou avec un mot de passe")}</span></p>
+                : <button type="button" className="btn ghost sm" onClick={() => setShowLocal(true)}>{t("Utiliser un compte local")}</button>}
+            </div>
+          )}
+          {!showLocal && error && <p className="err" role="alert">{error}</p>}
+          {showLocal && <>
+          <label>{t("Adresse e-mail")}<input name="email" type="email" autoComplete="username" required autoFocus={!SSO.providers.length} /></label>
           {domains && (
             <p className="note small">
               {domains.length
@@ -124,6 +193,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           </label>
           {error && <p className="err" role="alert">{error}</p>}
           <button className="btn" disabled={busy}>{busy ? t("Connexion…") : t("Se connecter")}</button>
+          </>}
           <div className="login-foot">
             <span>© 2026 Guy SOW / LAB-INF0</span>
             <span className="row">

@@ -56,7 +56,8 @@ async def create_user(
     email = body.email.lower()
     if (await db.execute(select(User.id).where(User.email == email))).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Un compte existe déjà avec cette adresse")
-    radius = body.auth_source == "radius"
+    # Compte du domaine (RADIUS) ou SSO : pas de mot de passe dans l'application
+    radius = body.auth_source in ("radius", "sso")
     temp = "" if radius else temporary_password()
     user = User(
         email=email,
@@ -128,6 +129,10 @@ async def reset_password(
     if user.auth_source == "radius":
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Le mot de passe d'un compte du domaine se change dans l'annuaire, pas ici"
+        )
+    if user.auth_source == "sso":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Un compte SSO n'a pas de mot de passe ici : il se connecte par son fournisseur"
         )
     temp = temporary_password()
     user.password_hash = hash_password(temp)

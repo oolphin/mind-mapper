@@ -33,7 +33,8 @@ class LoginIn(BaseModel):
 class Reauth(BaseModel):
     """Ressaisie du mot de passe (et du code TOTP s'il est activé) avant une action sensible."""
 
-    password: str = Field(min_length=1, max_length=256)
+    # Vide pour un compte SSO, vérifié par une connexion récente plutôt que par un mot de passe
+    password: str = Field(default="", max_length=256)
     otp: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
@@ -357,7 +358,7 @@ class UserCreate(BaseModel):
     display_name: str = Field(min_length=2, max_length=120)
     is_admin: bool = False
     # radius : compte du domaine créé à l'avance (pas de mot de passe local)
-    auth_source: Literal["local", "radius"] = "local"
+    auth_source: Literal["local", "radius", "sso"] = "local"
 
 
 class UserPatch(BaseModel):

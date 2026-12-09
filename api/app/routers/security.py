@@ -42,6 +42,16 @@ EVENTS = (
     "radius_challenge",
     "radius_unreachable",
     "radius_role",
+    "sso_config",
+    "sso_test",
+    "sso_refused",
+    "sso_failed",
+    "sso_link",
+    "sso_role",
+    "sso_teams",
+    "portal_access",
+    "portal_revoke",
+    "portal_login_failed",
 )
 
 

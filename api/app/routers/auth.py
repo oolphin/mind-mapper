@@ -285,6 +285,18 @@ async def _radius_reauth(db: AsyncSession, request: Request, user: User, passwor
     return result.ok and rsettings.allowed(cfg, rsettings.groups(cfg, result))
 
 
+SSO_REAUTH_MINUTES = 10
+
+
+def sso_recent(user: User) -> bool:
+    """Compte SSO connecté depuis moins de dix minutes."""
+    last = user.last_login_at
+    if last is None:
+        return False
+    last = last if last.tzinfo else last.replace(tzinfo=UTC)
+    return datetime.now(UTC) - last < timedelta(minutes=SSO_REAUTH_MINUTES)
+
+
 async def reauthenticate(db: AsyncSession, request: Request, user: User, password: str, otp: str | None) -> None:
     """Vérifie de nouveau l'identité avant une action sensible (changement de mot de passe,
     TOTP, export de clé privée). Les échecs comptent comme des échecs de connexion : trop
@@ -296,6 +308,11 @@ async def reauthenticate(db: AsyncSession, request: Request, user: User, passwor
         raise too_many(wait)
     if user.auth_source == "radius":
         ok = await _radius_reauth(db, request, user, password)
+    elif user.auth_source == "sso":
+        # Pas de mot de passe ici : une connexion SSO récente tient lieu de vérification.
+        if not sso_recent(user):
+            raise HTTPException(status.HTTP_409_CONFLICT, "sso_reauth_required")
+        ok = True
     else:
         ok = verify_password(password, user.password_hash)
     step = None
@@ -325,6 +342,10 @@ async def change_password(
     if user.auth_source == "radius":
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Le mot de passe d'un compte du domaine se change dans l'annuaire, pas ici"
+        )
+    if user.auth_source == "sso":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Un compte SSO n'a pas de mot de passe ici : il se connecte par son fournisseur"
         )
     email = bruteforce.normalize(user.email or "")
     wait = await bruteforce.wait(db, email, client_ip(request))

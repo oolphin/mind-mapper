@@ -21,8 +21,14 @@ from .transfer import MAX_BYTES as DOCUMENT_MAX
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 # Routes qui reçoivent un fichier : leur limite est vérifiée par la route elle-même.
 LARGE = re.compile(
-    r"^/api/(projects/(analyse|import|[0-9a-f-]{36}/addressing/import)|admin/export-templates(/[0-9a-f-]{36}/file)?)$"
+    r"^/api/(projects/(analyse|import|[0-9a-f-]{36}/(addressing/import|portal/documents))|admin/export-templates(/[0-9a-f-]{36}/file)?)$"
 )
+
+
+# Retour SAML : le fournisseur d'identité fait poster la réponse par le navigateur, depuis son
+# propre site. L'origine y est donc toujours étrangère ; la route vérifie elle-même la réponse
+# signée et le flux en cours de ce navigateur.
+CROSS_SITE_POST = re.compile(r"^/api/auth/sso/[a-z0-9][a-z0-9-]{1,39}/acs$")
 
 
 async def _send_json(send, status: int, detail: str, headers: list[tuple[bytes, bytes]] | None = None) -> None:
@@ -100,7 +106,11 @@ class Protections:
 
         if method in UNSAFE:
             origin = headers.get("origin")
-            if origin and not _same_origin(origin, headers.get("host", ""), cfg.allowed_origins):
+            if (
+                origin
+                and not CROSS_SITE_POST.match(scope["path"])
+                and not _same_origin(origin, headers.get("host", ""), cfg.allowed_origins)
+            ):
                 return await _send_json(send, 403, "Origine refusée")
 
         limit = DOCUMENT_MAX + 64 * 1024 if LARGE.match(scope["path"]) else cfg.max_body_bytes

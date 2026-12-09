@@ -10,6 +10,7 @@ from ..deps import client_ip, require_admin
 from ..i18n import request_lang
 from ..models import User
 from ..radius import settings as rsettings
+from ..sso import settings as sso_settings
 
 public = APIRouter(prefix="/settings", tags=["settings"])
 router = APIRouter(prefix="/admin/settings", tags=["admin"])
@@ -37,6 +38,13 @@ class PublicModules(BaseModel):
     costs_visible_to: str = "chefs"
 
 
+class SsoButton(BaseModel):
+    id: str
+    label: str
+    kind: str
+    domains: list[str] = []
+
+
 class PublicSettings(BaseModel):
     branding: custom.Branding
     statuses: custom.Statuses
@@ -51,6 +59,9 @@ class PublicSettings(BaseModel):
     # Comptes du domaine (RADIUS) actifs : l'écran de connexion l'indique, avec les domaines
     radius_domains: list[str] | None = None
     modules: PublicModules = PublicModules()
+    # Fournisseurs SSO actifs : un bouton chacun sur l'écran de connexion
+    sso: list[SsoButton] = []
+    sso_first: bool = False
 
 
 class AllSettings(BaseModel):
@@ -90,6 +101,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
     """
     lang = request_lang(request)
     radius = await rsettings.load(db)
+    sso_cfg = await sso_settings.load(db)
     kinds = await custom.load(db, "kinds")
     statuses = await custom.load(db, "statuses")
     modules = await custom.load(db, "modules")
@@ -117,6 +129,8 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
             currency=modules.costs.currency,
             costs_visible_to=modules.costs.visible_to,
         ),
+        sso=[SsoButton(id=p.id, label=p.label, kind=p.kind, domains=p.domains) for p in sso_cfg.providers if p.enabled],
+        sso_first=sso_cfg.sso_first and any(p.enabled for p in sso_cfg.providers),
     )
 
 

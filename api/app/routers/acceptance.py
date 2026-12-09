@@ -113,6 +113,8 @@ class AcceptanceOut(BaseModel):
     # Valideurs effectifs quand personne n'est désigné (chefs de projet)
     default_validators: list[Person] = []
     decided_by: Person | None = None
+    # Signée par le client depuis le portail : le nom qu'il a saisi
+    signed_by_client: str | None = None
     decided_at: datetime | None = None
     decision_comment: str | None = None
     reserves: list[ReserveOut] = []
@@ -216,6 +218,7 @@ async def _out(db: AsyncSession, acc: Acceptance, user: User, can_progress: bool
         validators=[p for p in (person(u) for u in chosen) if p],
         default_validators=sorted((p for p in (person(u) for u in defaults) if p), key=lambda p: p.name.lower()),
         decided_by=person(acc.decided_by),
+        signed_by_client=acc.signed_name if acc.decided_by_portal or (acc.signed_name and not acc.decided_by) else None,
         decided_at=acc.decided_at,
         decision_comment=acc.decision_comment,
         reserves=[
@@ -236,7 +239,7 @@ async def _out(db: AsyncSession, acc: Acceptance, user: User, can_progress: bool
         history=[
             HistoryOut(
                 at=h["at"],
-                by=names.get(uuid.UUID(h["by"])) if h.get("by") else None,
+                by=names.get(uuid.UUID(h["by"])) if h.get("by") else h.get("by_name"),
                 action=h["action"],
                 state=h.get("state"),
                 round=h.get("round", 1),

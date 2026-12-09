@@ -22,6 +22,7 @@
 - [Agenda](Agenda)
 - [Rapport et modèles](Rapport-et-modèles)
 - [Recette](Recette)
+- [Portail client](Portail-client)
 - [Demandes de changement](Demandes-de-changement)
 - [Livrables](Livrables)
 - [Exports de pilotage](Exports-de-pilotage)
@@ -33,6 +34,7 @@
 - [Comptes et personnalisation](Comptes-et-personnalisation)
 - [Sécurité](Sécurité)
 - [RADIUS](RADIUS)
+- [SSO](SSO)
 - [Accès de secours](Accès-de-secours)
 
 **Développer**

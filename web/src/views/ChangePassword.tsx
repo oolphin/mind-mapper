@@ -24,6 +24,14 @@ export function ChangePassword({ me, onDone }: { me: Me; onDone: () => void }) {
     }
   }
 
+  if (me.auth_source === "sso") {
+    return (
+      <section className="login card">
+        <h1>{t("Compte SSO")}</h1>
+        <p className="note">{t("Vous vous connectez par le fournisseur d'identité de votre organisation ({email}). Il n'y a pas de mot de passe à gérer dans Mind Mapper.", { email: me.email })}</p>
+      </section>
+    );
+  }
   if (me.auth_source === "radius") {
     return (
       <section className="login card">

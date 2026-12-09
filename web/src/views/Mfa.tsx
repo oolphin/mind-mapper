@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { api, type Me } from "../api";
+import { api, ApiError, type Me } from "../api";
 import { t } from "../i18n";
 
 /** Double authentification (TOTP) du compte connecté : activation par QR code, désactivation. */
@@ -8,15 +8,22 @@ export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () =
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Compte SSO : pas de mot de passe ici, une connexion par le fournisseur de moins de dix minutes suffit.
+  const sso = me.auth_source === "sso";
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : t("Échec")); } finally { setBusy(false); }
+    try { await fn(); } catch (e) {
+      if (e instanceof ApiError && e.detail === "sso_reauth_required") {
+        setError(t("Pour confirmer, déconnectez-vous puis reconnectez-vous par votre fournisseur d'identité, et recommencez dans les dix minutes."));
+      } else setError(e instanceof Error ? e.message : t("Échec"));
+    } finally { setBusy(false); }
   }
+  const ssoNote = <p className="note small">{t("Compte SSO : votre connexion récente par le fournisseur d'identité tient lieu de mot de passe.")}</p>;
 
   function start(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const password = String(new FormData(e.currentTarget).get("password"));
+    const password = String(new FormData(e.currentTarget).get("password") ?? "");
     run(async () => {
       const r = await api.mfaSetup(password);
       // Le QR code arrive en SVG : affiché comme image, jamais injecté dans la page.
@@ -34,7 +41,7 @@ export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () =
   function disable(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    run(async () => { await api.mfaDisable(String(f.get("password")), String(f.get("otp"))); onChange(); });
+    run(async () => { await api.mfaDisable(String(f.get("password") ?? ""), String(f.get("otp"))); onChange(); });
   }
 
   if (me.mfa_enabled) {
@@ -43,7 +50,7 @@ export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () =
         <h2>{t("Double authentification")}</h2>
         <p className="ok">{t("Active. Un code de votre application est demandé à chaque connexion.")}</p>
         <p className="note">{t("Pour la retirer, confirmez avec votre mot de passe et un code.")}</p>
-        <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
+        {sso ? ssoNote : <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>}
         <label>{t("Code")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required /></label>
         {error && <p className="err" role="alert">{error}</p>}
         <button className="btn ghost" disabled={busy}>{t("Désactiver la double authentification")}</button>
@@ -83,7 +90,7 @@ export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () =
         <p className="note">
           {t("Installez si besoin FreeOTP, Aegis, Google Authenticator ou KeePassXC, puis confirmez votre nouveau mot de passe pour afficher le QR code.")}
         </p>
-        <label>{t("Nouveau mot de passe")}<input name="password" type="password" autoComplete="current-password" required autoFocus /></label>
+        {sso ? ssoNote : <label>{t("Nouveau mot de passe")}<input name="password" type="password" autoComplete="current-password" required autoFocus /></label>}
         {error && <p className="err" role="alert">{error}</p>}
         <button className="btn" disabled={busy}>{t("Afficher le QR code")}</button>
       </form>
@@ -98,7 +105,7 @@ export function Mfa({ me, onChange, required = false }: { me: Me; onChange: () =
           ? t("Votre compte administrateur n'est protégé que par un mot de passe. Activez la double authentification.")
           : t("Ajoutez un code à usage unique à votre mot de passe : un mot de passe volé ne suffira plus.")}
       </p>
-      <label>{t("Mot de passe actuel")}<input name="password" type="password" autoComplete="current-password" required /></label>
+      {sso ? ssoNote : <label>{t("Mot de passe actuel")}<input name="password" type="password" autoComplete="current-password" required /></label>}
       {error && <p className="err" role="alert">{error}</p>}
       <button className="btn" disabled={busy}>{t("Configurer")}</button>
     </form>

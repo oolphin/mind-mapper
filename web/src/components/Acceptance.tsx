@@ -277,7 +277,9 @@ export function AcceptanceCard({ projectId, nodeId, kind, status, title }: {
           )}
           {acc.decided_at && (
             <p className="note">
-              {t("Tranchée par {who} le {date}", { who: acc.decided_by?.name ?? "?", date: when(acc.decided_at) })}
+              {acc.signed_by_client
+                ? t("Signée sur le portail client par {who} le {date}", { who: acc.signed_by_client, date: when(acc.decided_at) })
+                : t("Tranchée par {who} le {date}", { who: acc.decided_by?.name ?? "?", date: when(acc.decided_at) })}
             </p>
           )}
           {acc.decision_comment && <blockquote className="accnote">{acc.decision_comment}</blockquote>}

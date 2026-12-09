@@ -15,6 +15,8 @@ import { Deliverables } from "./views/Deliverables";
 import { DayJ } from "./views/DayJ";
 import { NotifyAdmin } from "./views/NotifyAdmin";
 import { RadiusAdmin } from "./views/RadiusAdmin";
+import { SsoAdmin } from "./views/SsoAdmin";
+import { PortalAdmin } from "./views/PortalAdmin";
 import { NotifySettings } from "./views/NotifySettings";
 import { CalendarFeeds } from "./views/CalendarFeeds";
 import { FromDocument } from "./views/FromDocument";
@@ -41,7 +43,7 @@ import { Teams } from "./views/Teams";
 import { Costs } from "./views/Costs";
 import { Portfolio } from "./views/Portfolio";
 
-type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "sso" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -65,7 +67,10 @@ export function App() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, enabled: ready });
   const [current, setCurrent] = useState<Project | null>(linkedProject);
   // Un lien vers une intervention l'ouvre directement ; sinon on arrive sur l'accueil.
-  const [tab, setTab] = useState<Tab>(() => (current ? "carte" : "accueil"));
+  // Retour d'un essai SSO lancé depuis l'onglet SSO : on y revient pour voir le résultat.
+  const [tab, setTab] = useState<Tab>(() => (
+    new URLSearchParams(location.search).get("sso_test") === "1" ? "sso" : current ? "carte" : "accueil"
+  ));
   // Fiche d'un membre ouverte dans l'onglet Équipes (depuis l'accueil ou une équipe)
   const [person, setPerson] = useState<string | null>(null);
   const [dayj, setDayj] = useState(false);
@@ -133,7 +138,7 @@ export function App() {
       ["changements", "Changements", true], ["livrables", "Livrables", true], ["membres", "Membres", true],
       ["nouveau", "Projet / Intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
-      ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
+      ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["sso", "SSO", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
     ];
     const out: Command[] = tabs.filter(([, , ok]) => ok).map(([id, label]) => ({
       id: `tab:${id}`, label: t(label), group: go, run: () => setTab(id),
@@ -257,6 +262,7 @@ export function App() {
           {me.data.is_admin && tabBtn("serveur", "Serveur")}
           {me.data.is_admin && tabBtn("notifs", "Notifications")}
           {me.data.is_admin && tabBtn("radius", "RADIUS")}
+          {me.data.is_admin && tabBtn("sso", "SSO")}
         </nav>
       </header>
       <main key={tab} className={tab === "carte" || tab === "chrono" ? "tight" : undefined}>
@@ -291,7 +297,10 @@ export function App() {
           <Portfolio onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />
         )}
         {project && tab === "membres" && (
-          <Members project={project} onDeleted={() => projectDeleted(project)} />
+          <div className="stackv">
+            <Members project={project} onDeleted={() => projectDeleted(project)} />
+            {project.can_edit && <PortalAdmin project={project} />}
+          </div>
         )}
         {tab === "nouveau" && (
           <div className="stackv">
@@ -308,6 +317,7 @@ export function App() {
         {tab === "serveur" && me.data.is_admin && <Server mfaActive={me.data.mfa_enabled} />}
         {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
         {tab === "radius" && me.data.is_admin && <RadiusAdmin />}
+        {tab === "sso" && me.data.is_admin && <SsoAdmin />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />

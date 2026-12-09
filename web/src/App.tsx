@@ -9,7 +9,9 @@ import { Icon } from "./components/Icon";
 import { UndoToast } from "./components/UndoToast";
 import { LANGS, setLang, t, useLang } from "./i18n";
 import { MODE_LABEL, type ModePref, setModePref } from "./theme";
+import { Changes } from "./views/Changes";
 import { Customize } from "./views/Customize";
+import { Deliverables } from "./views/Deliverables";
 import { DayJ } from "./views/DayJ";
 import { NotifyAdmin } from "./views/NotifyAdmin";
 import { RadiusAdmin } from "./views/RadiusAdmin";
@@ -41,7 +43,7 @@ import { Teams } from "./views/Teams";
 import { Costs } from "./views/Costs";
 import { Portfolio } from "./views/Portfolio";
 
-type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "sso" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "sso" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -132,7 +134,8 @@ export function App() {
     const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
     const tabs: [Tab, string, boolean][] = [
       ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["temps", "Temps", true], ["equipes", "Équipes", true], ["portefeuille", "Portefeuille", MODULES.portfolio],
-      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["couts", "Coûts", showCosts], ["membres", "Membres", true],
+      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["couts", "Coûts", showCosts],
+      ["changements", "Changements", true], ["livrables", "Livrables", true], ["membres", "Membres", true],
       ["nouveau", "Projet / Intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
       ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["sso", "SSO", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
@@ -174,7 +177,7 @@ export function App() {
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (id === "equipes") setPerson(null); }}>{t(label)}</button>
   );
-  const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "rapport" || tab === "membres" || tab === "couts";
+  const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "livrables" || tab === "rapport" || tab === "membres" || tab === "couts";
 
   return (
     <div className="app">
@@ -246,6 +249,8 @@ export function App() {
           {tabBtn("carte", "Mind map")}
           {tabBtn("chrono", "Chronologie")}
           {tabBtn("reip", "Plan d'adressage")}
+          {tabBtn("changements", "Changements")}
+          {tabBtn("livrables", "Livrables")}
           {tabBtn("rapport", "Rapport")}
           {showCosts && tabBtn("couts", "Coûts")}
           {tabBtn("membres", "Membres")}
@@ -284,6 +289,8 @@ export function App() {
         {tab === "mestaches" && <MyTasks onOpen={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
+        {tab === "changements" && <Changes project={project} isAdmin={isAdmin} />}
+        {project && tab === "livrables" && <Deliverables projectId={project.id} isAdmin={isAdmin} />}
         {project && tab === "rapport" && <Report projectId={project.id} />}
         {project && tab === "couts" && showCosts && <Costs projectId={project.id} />}
         {tab === "portefeuille" && MODULES.portfolio && (

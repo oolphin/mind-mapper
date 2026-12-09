@@ -1,7 +1,7 @@
 """Connexion SSO (OIDC, SAML) et portail client.
 
-Revision ID: 0029_sso_portail
-Revises: 0028_disponibilites_temps
+Revision ID: 0030_sso_portail
+Revises: 0029_changements_livrables
 Create Date: 2026-12-08
 """
 
@@ -10,8 +10,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
-revision = "0029_sso_portail"
-down_revision = "0028_disponibilites_temps"
+revision = "0030_sso_portail"
+down_revision = "0029_changements_livrables"
 branch_labels = None
 depends_on = None
 

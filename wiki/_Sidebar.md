@@ -23,6 +23,8 @@
 - [Rapport et modèles](Rapport-et-modèles)
 - [Recette](Recette)
 - [Portail client](Portail-client)
+- [Demandes de changement](Demandes-de-changement)
+- [Livrables](Livrables)
 - [Exports de pilotage](Exports-de-pilotage)
 - [Thèmes des exports](Thèmes-des-exports)
 - [Modèles PowerPoint](Modèles-PowerPoint)

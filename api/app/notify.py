@@ -51,8 +51,8 @@ from .models import AppSetting, Notification, NotifyPref, ProjectMember, Project
 
 log = logging.getLogger("mind_mapper.notify")
 
-EVENTS = ("assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security")
-Event = Literal["assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security"]
+EVENTS = ("assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security", "change")
+Event = Literal["assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security", "change"]
 SETTING_KEY = "notifications"
 TIMEOUT = 10
 

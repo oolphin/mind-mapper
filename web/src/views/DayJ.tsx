@@ -34,6 +34,23 @@ function useServerClock(serverNow: string | undefined): number {
   return Date.now() + offset.current;
 }
 
+/** Où en est la demande de changement : le jour J ne devrait pas commencer sans accord. */
+function ChangeBanner({ b }: { b: LiveBoard }) {
+  const list = b.changes ?? [];
+  const ready = list.some((c) => c.state === "approuve" || c.state === "en_cours");
+  if (!list.length && !b.change_gate) return null;
+  const label: Record<string, string> = {
+    brouillon: "brouillon", soumis: "en attente d'avis", approuve: "approuvé", refuse: "refusé", en_cours: "en cours", termine: "terminé",
+  };
+  return (
+    <section className={`dj-change${ready ? " ok" : " wait"}`} role="status">
+      <strong>{ready ? t("Changement approuvé") : b.change_gate ? t("Démarrage bloqué : aucun changement approuvé") : t("Changement pas encore approuvé")}</strong>
+      {list.map((c) => <span key={c.id}> · {c.ref} {c.title} ({t(label[c.state] ?? c.state)})</span>)}
+      {!list.length && <span> · {t("Créez la demande dans l'onglet Changements.")}</span>}
+    </section>
+  );
+}
+
 function Clocks({ b, now }: { b: LiveBoard; now: number }) {
   const p = b.project;
   const at = (d: string | null) => (d ? new Date(d).getTime() : null);
@@ -259,6 +276,7 @@ export function DayJ({ projectId, onClose }: { projectId: string; onClose: () =>
           <Clocks b={b} now={now} />
           <Progress b={b} />
           {error && <p className="dj-error" role="alert">{error}</p>}
+          <ChangeBanner b={b} />
 
           {b.blocked.length > 0 && (
             <section className="dj-blocked" aria-live="assertive">

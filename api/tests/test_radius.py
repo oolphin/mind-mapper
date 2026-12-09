@@ -74,10 +74,13 @@ def test_vecteurs_rfc_2433_mschap_et_md4():
 
 
 def test_pap_masque_et_retrouve():
-    auth = os.urandom(16)
+    # Authentificateur fixe : avec des octets tirés au hasard, un mot de passe d'une lettre finit
+    # parfois par apparaître tel quel dans le résultat masqué, et le test échouerait une fois sur seize.
+    auth = bytes.fromhex("8f3a61c2d47e09b5a1f06c3e7d2b4859")
     for pw in (b"a", b"x" * 16, b"y" * 17, "accentué-€".encode()):
         hidden = crypto.pap_hide(pw, b"s3cret", auth)
-        assert len(hidden) % 16 == 0 and pw not in hidden
+        padded = pw + b"\0" * (-len(pw) % 16)
+        assert len(hidden) == len(padded) and hidden != padded and pw not in hidden
         assert crypto.pap_reveal(hidden, b"s3cret", auth) == pw
 
 

@@ -36,7 +36,7 @@ type Engine = "local" | "browser" | "server";
 let strokeSeq = 0;
 const newId = () => `k${Date.now().toString(36)}${(++strokeSeq).toString(36)}`;
 
-const KIND_COLOR: Record<string, string> = { phase: "#7c3aed", tache: "#2563eb", jalon: "#d97706", note: "#059669", tableau: "#0891b2" };
+const KIND_COLOR: Record<string, string> = { phase: "#7c3aed", tache: "#2563eb", jalon: "#d97706", note: "#059669", tableau: "#0891b2", dessin: "#64748b" };
 
 function pathOf(pts: readonly Pt[]): string {
   if (!pts.length) return "";
@@ -370,7 +370,10 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
 
   // --- Affichage ---------------------------------------------------------------------------------
   const z = vp.zoom;
-  const nodeItems = draft?.items.filter((i) => i.include && i.kind !== "note") ?? [];
+  const nodeItems = draft?.items.filter((i) => i.include && i.kind !== "note" && i.kind !== "dessin") ?? [];
+  // Les traits qui touchent un dessin gardé tel quel ne relient rien : inutile de les lister.
+  const drawn = new Set(draft?.items.filter((i) => i.kind === "dessin").map((i) => i.id) ?? []);
+  const visibleLinks = draft?.links.filter((l) => l.kind !== "parent" && !drawn.has(l.from) && !drawn.has(l.to)) ?? [];
   const itemBox = (ref: string): Box | null => {
     if (ref.startsWith("tile:")) return tiles().find((x) => x.id === ref.slice(5))?.box ?? null;
     return draft?.items.find((i) => i.id === ref)?.box ?? null;
@@ -402,7 +405,7 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                 <rect x={i.box.x - 6 / z} y={i.box.y - 6 / z} width={i.box.w + 12 / z} height={i.box.h + 12 / z}
                   rx={i.kind === "note" ? 16 / z : 6 / z} stroke={KIND_COLOR[i.kind]} strokeWidth={1.5 / z} strokeDasharray={`${6 / z} ${4 / z}`} fill="none" />
                 <text x={i.box.x - 6 / z} y={i.box.y - 10 / z} fontSize={12 / z} fill={KIND_COLOR[i.kind]}>
-                  {kindLabel(i.kind)}{i.title ? ` · ${i.title}` : ""}
+                  {i.kind === "dessin" && i.source.figure === "pyramide" ? t("Pyramide") : kindLabel(i.kind)}{i.title ? ` · ${i.title}` : ""}
                 </text>
               </g>
             ))}
@@ -467,9 +470,13 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                   <option value="tache">{t("Tâche")}</option>
                   <option value="jalon">{t("Jalon")}</option>
                   <option value="note">{t("Bulle (idée, note)")}</option>
+                  <option value="dessin">{t("Dessin gardé tel quel")}</option>
                 </select>
                 {it.confidence < 0.5 && <span className="inkwarn" title={t("Écriture peu sûre : vérifiez le texte")}>{t("à vérifier")}</span>}
               </div>
+              {it.kind === "dessin" ? (
+                <p className="note small">{figureText(it)}</p>
+              ) : <>
               <input className="drawtitle" value={it.title} placeholder={it.kind === "tableau" ? t("Titre du tableau") : t("Titre")}
                 aria-label={t("Titre")} onChange={(e) => edit(it.key, { title: e.target.value })}
                 onBlur={(e) => { if (e.target.value !== it.source.title) learnFromTitle(it, e.target.value); }} />
@@ -499,12 +506,13 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                   </select>
                 </label>
               )}
+              </>}
             </div>
           ))}
-          {draft && draft.links.filter((l) => l.kind !== "parent").length > 0 && (
+          {draft && visibleLinks.length > 0 && (
             <div className="stackv small">
               <strong>{t("Liens")}</strong>
-              {draft.links.filter((l) => l.kind !== "parent").map((l) => (
+              {visibleLinks.map((l) => (
                 <label key={l.key} className="row">
                   <span className="grow">{t("« {a} » avant « {b} »", { a: titleOf(l.from), b: titleOf(l.to) })}</span>
                   <select value={l.include ? l.kind : "none"} onChange={(e) => {
@@ -561,8 +569,15 @@ function side(panelEl: HTMLElement | null | undefined, content: ReactNode, busy:
   return panelEl ? createPortal(box, panelEl) : box;
 }
 
+/** Ce qu'on a reconnu dans un croquis gardé tel quel. */
+function figureText(it: DraftItem): string {
+  const f = it.source.figure;
+  const what = f === "pyramide" ? t("Pyramide de {n} étages", { n: it.source.levels ?? 2 }) : f === "triangle" ? t("Triangle") : t("Croquis");
+  return t("{what} : gardé tel quel sur la carte. Choisissez un autre type pour en faire une tâche.", { what });
+}
+
 function kindLabel(k: string): string {
-  return ({ phase: t("Phase"), tache: t("Tâche"), jalon: t("Jalon"), note: t("Bulle"), tableau: t("Tableau") } as Record<string, string>)[k] ?? k;
+  return ({ phase: t("Phase"), tache: t("Tâche"), jalon: t("Jalon"), note: t("Bulle"), tableau: t("Tableau"), dessin: t("Dessin") } as Record<string, string>)[k] ?? k;
 }
 
 /** Tableau reconnu, modifiable case par case. */

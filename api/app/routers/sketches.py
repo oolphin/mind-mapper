@@ -5,8 +5,9 @@
 - Application d'un dessin reconnu : tâches, check-lists, tableaux, rattachements, dépendances
   et annotations créés d'un coup, dans une seule transaction (un seul Ctrl+Z côté navigateur).
 - Écriture apprise : les caractères tracés par l'utilisateur dans « Apprendre mon écriture ».
-- Moteur renforcé facultatif (voir ink_engine.py) : lecture d'une image d'écriture, et
-  réglage par l'administrateur avec un essai de connexion.
+- Aide extérieure facultative (voir ink_engine.py) : lecture d'une image d'écriture ou de tout
+  le dessin, par le moteur de l'installation (réglé par l'administrateur) ou par le service
+  personnel de l'utilisateur, chacun avec un essai depuis l'interface.
 
 La reconnaissance elle-même se fait dans le navigateur : le serveur ne reçoit que le résultat
 relu et validé dans l'aperçu.
@@ -436,35 +437,69 @@ def _loops(edges: set[tuple], node: uuid.UUID, before: uuid.UUID) -> bool:
 
 class ReadIn(BaseModel):
     image: str = Field(max_length=4_200_000)
+    # server : moteur de l'installation ; personal : service personnel de l'utilisateur.
+    engine: Literal["server", "personal"] = "server"
+    mode: ink_engine.Mode = "text"
 
 
 class ReadOut(BaseModel):
-    lines: list[str]
+    lines: list[str] = []
+    drawing: ink_engine.Drawing | None = None
+
+
+async def _engine_for(user: User, which: str, db: AsyncSession) -> tuple[ink_engine.EngineSettings, str]:
+    """Réglages du moteur choisi et usage de sa clé ; 409 s'il n'est pas utilisable."""
+    site = await ink_engine.load(db)
+    if which == "server":
+        if not ink_engine.ready(site):
+            raise HTTPException(409, "Le moteur renforcé n'est pas activé")
+        return site, ink_engine.PURPOSE
+    mine = ink_engine.load_personal(user.ink_engine)
+    if not site.allow_personal:
+        raise HTTPException(409, "Les services personnels ne sont pas autorisés sur cette installation")
+    if not ink_engine.ready(mine):
+        raise HTTPException(409, "Votre service de reconnaissance n'est pas activé")
+    if mine.kind in ("ollama", "openai") and mine.url and not site.allow_personal_url:
+        raise HTTPException(409, "Adresse personnalisée non autorisée par l'administrateur")
+    return mine, ink_engine.PERSONAL_PURPOSE
 
 
 @router.post("/{project_id}/sketch/read", response_model=ReadOut)
 async def read_ink(
     project_id: uuid.UUID,
     body: ReadIn,
-    _: User = Depends(require(Action.edit_structure)),
+    user: User = Depends(require(Action.edit_structure)),
     db: AsyncSession = Depends(get_db),
 ):
-    s = await ink_engine.load(db)
+    s, purpose = await _engine_for(user, body.engine, db)
     try:
         png = ink_engine.decode_png(body.image)
-        return ReadOut(lines=await ink_engine.read(s, png))
+        if body.mode == "drawing":
+            return ReadOut(drawing=await ink_engine.read_drawing(s, png, purpose=purpose))
+        return ReadOut(lines=await ink_engine.read(s, png, purpose=purpose))
     except ink_engine.EngineError as e:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY if ink_engine.ready(s) else 409, str(e)) from e
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
 
 
 class EngineState(BaseModel):
     enabled: bool
+    personal: bool = False
+    personal_allowed: bool = False
+    personal_url_allowed: bool = False
 
 
 @me.get("/ink-engine", response_model=EngineState)
-async def engine_state(_: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """L'interface propose « Relire avec le moteur renforcé » seulement s'il est prêt."""
-    return EngineState(enabled=ink_engine.ready(await ink_engine.load(db)))
+async def engine_state(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """L'aperçu ne propose que les aides prêtes à servir."""
+    site = await ink_engine.load(db)
+    mine = ink_engine.load_personal(user.ink_engine)
+    custom = mine.kind in ("ollama", "openai") and bool(mine.url)
+    return EngineState(
+        enabled=ink_engine.ready(site),
+        personal=site.allow_personal and ink_engine.ready(mine) and (not custom or site.allow_personal_url),
+        personal_allowed=site.allow_personal,
+        personal_url_allowed=site.allow_personal_url,
+    )
 
 
 # --- Écriture apprise -------------------------------------------------------------------------
@@ -502,6 +537,13 @@ async def put_samples(body: Samples, user: User = Depends(current_user), db: Asy
 # --- Réglage du moteur renforcé (administrateur) ---------------------------------------------
 
 
+def _model_name(v: str) -> str:
+    # Le nom du modèle entre dans l'adresse chez Gemini : pas de remontée de chemin.
+    if ".." in v or v.startswith("/"):
+        raise ValueError("nom de modèle invalide")
+    return v
+
+
 class EngineOut(BaseModel):
     enabled: bool
     kind: str
@@ -510,16 +552,25 @@ class EngineOut(BaseModel):
     timeout: int
     has_key: bool
     can_store_key: bool
+    allow_personal: bool = True
+    allow_personal_url: bool = False
 
 
 class EngineIn(BaseModel):
     enabled: bool = False
-    kind: Literal["ollama", "openai"] = "ollama"
+    kind: ink_engine.Kind = "ollama"
     url: str = Field(default="", max_length=300, pattern=r"^(https?://[^\s]+)?$")
     model: str = Field(default="", max_length=120, pattern=r"^[A-Za-z0-9._:/@+\-]*$")
     timeout: int = Field(default=30, ge=3, le=180)
     # Absent : clé inchangée ; chaîne vide : clé retirée.
     api_key: str | None = Field(default=None, max_length=400)
+    allow_personal: bool = True
+    allow_personal_url: bool = False
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        return _model_name(v)
 
 
 def _engine_out(s: ink_engine.EngineSettings) -> EngineOut:
@@ -531,6 +582,8 @@ def _engine_out(s: ink_engine.EngineSettings) -> EngineOut:
         timeout=s.timeout,
         has_key=bool(s.key_enc),
         can_store_key=secretbox.available(),
+        allow_personal=s.allow_personal,
+        allow_personal_url=s.allow_personal_url,
     )
 
 
@@ -539,20 +592,31 @@ async def get_engine(_: User = Depends(require_admin), db: AsyncSession = Depend
     return _engine_out(await ink_engine.load(db))
 
 
-def _merge(cur: ink_engine.EngineSettings, body: EngineIn) -> ink_engine.EngineSettings:
-    key_enc = cur.key_enc
+def _merge(
+    cur: ink_engine.EngineSettings, body: EngineIn, purpose: str = ink_engine.PURPOSE
+) -> ink_engine.EngineSettings:
+    key_enc = cur.key_enc if cur.kind == body.kind else None
     if body.api_key is not None:
         if body.api_key == "":
             key_enc = None
         elif not secretbox.available():
             raise HTTPException(409, "Clé de chiffrement absente : impossible d'enregistrer une clé d'API")
         else:
-            key_enc = secretbox.encrypt(body.api_key, ink_engine.PURPOSE)
-    if body.enabled and (not body.url or not body.model):
-        raise HTTPException(422, "Adresse et modèle sont obligatoires")
-    return ink_engine.EngineSettings(
-        enabled=body.enabled, kind=body.kind, url=body.url, model=body.model, timeout=body.timeout, key_enc=key_enc
+            key_enc = secretbox.encrypt(body.api_key, purpose)
+    url = "" if body.kind in ink_engine.FIXED_URL else body.url
+    s = ink_engine.EngineSettings(
+        enabled=body.enabled,
+        kind=body.kind,
+        url=url,
+        model=body.model,
+        timeout=body.timeout,
+        key_enc=key_enc,
+        allow_personal=body.allow_personal,
+        allow_personal_url=body.allow_personal_url,
     )
+    if body.enabled and (not ink_engine.base_url(s) or not body.model):
+        raise HTTPException(422, "Adresse et modèle sont obligatoires")
+    return s
 
 
 @admin.put("", response_model=EngineOut)
@@ -568,35 +632,173 @@ async def put_engine(
         action="ink_engine",
         object_type="app_setting",
         object_id=None,
-        after={"enabled": s.enabled, "kind": s.kind, "url": s.url, "model": s.model, "key": bool(s.key_enc)},
+        after={
+            "enabled": s.enabled,
+            "kind": s.kind,
+            "url": s.url,
+            "model": s.model,
+            "key": bool(s.key_enc),
+            "personal": s.allow_personal,
+            "personal_url": s.allow_personal_url,
+        },
     )
     await db.commit()
     return _engine_out(s)
 
 
 class EngineTest(EngineIn):
-    # Écriture tracée par l'administrateur dans l'onglet, pour un essai complet (facultatif).
+    # Écriture ou dessin tracé dans l'onglet, pour un essai complet (facultatif).
     image: str | None = Field(default=None, max_length=4_200_000)
+    mode: ink_engine.Mode = "text"
 
 
 class EngineTestOut(BaseModel):
     ok: bool
     message: str
     lines: list[str] = []
+    drawing: ink_engine.Drawing | None = None
     at: datetime
+
+
+async def _try(s: ink_engine.EngineSettings, body: EngineTest, purpose: str) -> EngineTestOut:
+    now = datetime.now(UTC)
+    try:
+        message = await ink_engine.check(s, purpose=purpose)
+        if not body.image:
+            return EngineTestOut(ok=True, message=message, at=now)
+        png = ink_engine.decode_png(body.image)
+        if body.mode == "drawing":
+            d = await ink_engine.read_drawing(s, png, purpose=purpose)
+            return EngineTestOut(ok=True, message="Lecture réussie", drawing=d, at=now)
+        lines = await ink_engine.read(s, png, purpose=purpose)
+        return EngineTestOut(ok=True, message="Lecture réussie", lines=lines, at=now)
+    except ink_engine.EngineError as e:
+        return EngineTestOut(ok=False, message=str(e), at=now)
 
 
 @admin.post("/test", response_model=EngineTestOut)
 async def test_engine(body: EngineTest, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     """Essaie les réglages saisis (pas encore enregistrés) : connexion, modèle, puis lecture."""
     s = _merge(await ink_engine.load(db), body).model_copy(update={"enabled": True})
-    now = datetime.now(UTC)
-    try:
-        message = await ink_engine.check(s)
-        lines: list[str] = []
-        if body.image:
-            lines = await ink_engine.read(s, ink_engine.decode_png(body.image))
-            message = "Lecture réussie"
-        return EngineTestOut(ok=True, message=message, lines=lines, at=now)
-    except ink_engine.EngineError as e:
-        return EngineTestOut(ok=False, message=str(e), at=now)
+    return await _try(s, body, ink_engine.PURPOSE)
+
+
+# --- Service personnel (chaque utilisateur, avec son propre compte) ---------------------------
+
+
+class PersonalIn(BaseModel):
+    enabled: bool = False
+    kind: ink_engine.Kind = "openai"
+    url: str = Field(default="", max_length=300, pattern=r"^(https?://[^\s]+)?$")
+    model: str = Field(default="", max_length=120, pattern=r"^[A-Za-z0-9._:/@+\-]*$")
+    timeout: int = Field(default=45, ge=3, le=180)
+    api_key: str | None = Field(default=None, max_length=400)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        return _model_name(v)
+
+
+class PersonalOut(BaseModel):
+    enabled: bool
+    kind: str
+    url: str
+    model: str
+    timeout: int
+    has_key: bool
+    can_store_key: bool
+    allowed: bool
+    url_allowed: bool
+
+
+class PersonalTest(PersonalIn):
+    image: str | None = Field(default=None, max_length=4_200_000)
+    mode: ink_engine.Mode = "text"
+
+
+def _personal_out(s: ink_engine.EngineSettings, site: ink_engine.EngineSettings) -> PersonalOut:
+    return PersonalOut(
+        enabled=s.enabled,
+        kind=s.kind,
+        url=s.url,
+        model=s.model,
+        timeout=s.timeout,
+        has_key=bool(s.key_enc),
+        can_store_key=secretbox.available(),
+        allowed=site.allow_personal,
+        url_allowed=site.allow_personal_url,
+    )
+
+
+async def _personal_merge(user: User, body: PersonalIn, db: AsyncSession) -> ink_engine.EngineSettings:
+    site = await ink_engine.load(db)
+    if not site.allow_personal:
+        raise HTTPException(403, "Les services personnels ne sont pas autorisés sur cette installation")
+    if body.kind in ("ollama", "openai") and body.url and not site.allow_personal_url:
+        raise HTTPException(403, "Adresse personnalisée non autorisée par l'administrateur")
+    if body.kind == "ollama" and not site.allow_personal_url:
+        raise HTTPException(403, "Adresse personnalisée non autorisée par l'administrateur")
+    cur = ink_engine.load_personal(user.ink_engine)
+    merged = _merge(
+        cur,
+        EngineIn(
+            enabled=body.enabled,
+            kind=body.kind,
+            url=body.url,
+            model=body.model,
+            timeout=body.timeout,
+            api_key=body.api_key,
+            allow_personal=False,
+            allow_personal_url=False,
+        ),
+        ink_engine.PERSONAL_PURPOSE,
+    )
+    return merged
+
+
+@me.get("/ink-engine/personal", response_model=PersonalOut)
+async def get_personal(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return _personal_out(ink_engine.load_personal(user.ink_engine), await ink_engine.load(db))
+
+
+@me.put("/ink-engine/personal", response_model=PersonalOut)
+async def put_personal(
+    body: PersonalIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    s = await _personal_merge(user, body, db)
+    user.ink_engine = s.model_dump(mode="json")
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="ink_engine_personal",
+        object_type="user",
+        object_id=user.id,
+        after={"enabled": s.enabled, "kind": s.kind, "url": s.url, "model": s.model, "key": bool(s.key_enc)},
+    )
+    await db.commit()
+    return _personal_out(s, await ink_engine.load(db))
+
+
+@me.delete("/ink-engine/personal", status_code=204)
+async def delete_personal(request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Oublie le service et sa clé."""
+    user.ink_engine = None
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="ink_engine_personal",
+        object_type="user",
+        object_id=user.id,
+        after={"enabled": False, "removed": True},
+    )
+    await db.commit()
+
+
+@me.post("/ink-engine/personal/test", response_model=EngineTestOut)
+async def test_personal(body: PersonalTest, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Essaie les réglages saisis (pas encore enregistrés) avec la clé donnée ou celle déjà gardée."""
+    s = (await _personal_merge(user, body, db)).model_copy(update={"enabled": True})
+    return await _try(s, EngineTest(image=body.image, mode=body.mode), ink_engine.PERSONAL_PURPOSE)

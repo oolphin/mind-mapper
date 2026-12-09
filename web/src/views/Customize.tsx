@@ -488,7 +488,7 @@ export function Customize() {
         <p className="note">{t("Réglage par défaut pour tout le monde. Chacun peut choisir autrement pour lui-même depuis la carte, et la touche Alt inverse le choix le temps d'un glisser.")}</p>
         <MapMoveForm value={s.map ?? { drag: "bloc", animation: true }} busy={save.isPending} save={(map) => save.mutate({ map })} />
       </Section>
-      <Section title={t("Dessin sur la carte : moteur renforcé d'écriture")} custom={false} onReset={() => undefined}>
+      <Section title={t("Dessin sur la carte : aide extérieure à la reconnaissance")} custom={false} onReset={() => undefined}>
         <InkEngineAdmin />
       </Section>
       <Section title={t("Types d'intervention et cartes de départ")} custom={custom("kinds")} onReset={() => reset.mutate("kinds")}>

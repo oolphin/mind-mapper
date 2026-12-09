@@ -163,7 +163,7 @@ async def test_moteur_renforce_reglage(ctx):
     cfg = (await admin.get("/api/admin/ink-engine")).json()
     assert cfg["enabled"] is False and cfg["has_key"] is False
     chef, csrf_c = await login("chef")
-    assert (await chef.get("/api/me/ink-engine")).json() == {"enabled": False}
+    assert (await chef.get("/api/me/ink-engine")).json()["enabled"] is False
     assert (await chef.get("/api/admin/ink-engine")).status_code == 403
     # Désactivé : la lecture est refusée proprement
     r = await chef.post(f"/api/projects/{pid}/sketch/read", json={"image": PNG}, headers={"X-CSRF-Token": csrf_c})
@@ -183,7 +183,7 @@ async def test_moteur_renforce_reglage(ctx):
         headers=h,
     )
     assert r.status_code == 200 and r.json()["has_key"] is True
-    assert (await chef.get("/api/me/ink-engine")).json() == {"enabled": True}
+    assert (await chef.get("/api/me/ink-engine")).json()["enabled"] is True
     # Essai vers un serveur absent : message lisible, pas d'erreur 500
     r = await admin.post(
         "/api/admin/ink-engine/test", json={"kind": "ollama", "url": "http://127.0.0.1:9", "model": "m"}, headers=h
@@ -216,5 +216,132 @@ async def test_moteur_renforce_formats():
     try:
         ink_engine.decode_png("data:image/jpeg;base64,AAAA")
         raise AssertionError("JPEG accepté")
+    except ink_engine.EngineError:
+        pass
+
+
+async def test_service_personnel(ctx):
+    pid = ctx["project"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    cur = (await chef.get("/api/me/ink-engine/personal")).json()
+    assert cur["enabled"] is False and cur["allowed"] is True and cur["url_allowed"] is False
+    # Service en ligne à adresse fixe : l'adresse saisie est ignorée, la clé est chiffrée
+    r = await chef.put(
+        "/api/me/ink-engine/personal",
+        json={
+            "enabled": True,
+            "kind": "anthropic",
+            "url": "http://10.0.0.1",
+            "model": "claude-sonnet-5-5",
+            "api_key": "sk-x",
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["has_key"] is True and out["url"] == "" and "sk-x" not in r.text
+    state = (await chef.get("/api/me/ink-engine")).json()
+    assert state["personal"] is True and state["enabled"] is False
+    # La clé n'est pas relue, et elle est bien chiffrée en base
+    assert "sk-x" not in (await chef.get("/api/me/ink-engine/personal")).text
+    # Adresse libre : refusée tant que l'administrateur ne l'ouvre pas (le serveur appellerait le réseau interne)
+    r = await chef.put(
+        "/api/me/ink-engine/personal",
+        json={"enabled": True, "kind": "ollama", "url": "http://127.0.0.1:11434", "model": "m"},
+        headers=h,
+    )
+    assert r.status_code == 403
+    r = await chef.post(
+        "/api/me/ink-engine/personal/test",
+        json={"kind": "ollama", "url": "http://127.0.0.1:9", "model": "m"},
+        headers=h,
+    )
+    assert r.status_code == 403
+    # Nom de modèle qui remonterait dans l'adresse : refusé
+    r = await chef.put("/api/me/ink-engine/personal", json={"kind": "gemini", "model": "../../x"}, headers=h)
+    assert r.status_code == 422
+    # L'administrateur ferme les services personnels : plus proposés, lecture refusée
+    admin, csrf_a = await login("admin")
+    r = await admin.put("/api/admin/ink-engine", json={"allow_personal": False}, headers={"X-CSRF-Token": csrf_a})
+    assert r.status_code == 200 and r.json()["allow_personal"] is False
+    assert (await chef.get("/api/me/ink-engine")).json()["personal"] is False
+    r = await chef.post(
+        f"/api/projects/{pid}/sketch/read", json={"image": PNG, "engine": "personal", "mode": "drawing"}, headers=h
+    )
+    assert r.status_code == 409
+    # Il les rouvre avec les adresses libres : un Ollama personnel devient possible
+    await admin.put(
+        "/api/admin/ink-engine",
+        json={"allow_personal": True, "allow_personal_url": True},
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    r = await chef.put(
+        "/api/me/ink-engine/personal",
+        json={"enabled": True, "kind": "ollama", "url": "http://127.0.0.1:11434", "model": "m"},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.json()["has_key"] is False
+    # Oublier le service
+    assert (await chef.delete("/api/me/ink-engine/personal", headers=h)).status_code == 204
+    assert (await chef.get("/api/me/ink-engine/personal")).json()["enabled"] is False
+
+
+async def test_services_en_ligne_formats():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        seen.append((request.url.host, request.url.path, body, dict(request.headers)))
+        if request.url.path == "/v1/messages":
+            return httpx.Response(200, json={"content": [{"type": "text", "text": "Plan de retour"}]})
+        if request.url.path.endswith(":generateContent"):
+            dessin = {
+                "elements": [
+                    {"id": "a", "type": "phase", "title": "Messagerie", "box": [10, 10, 100, 40]},
+                    {"id": "b", "type": "dessin", "title": "", "box": [200, 50, 5000, 80]},
+                    {"id": "c", "type": "inconnu", "box": [0, 0, 1, 1]},
+                ],
+                "links": [{"from": "a", "to": "b", "type": "dep"}, {"from": "a", "to": "z", "type": "dep"}],
+            }
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(dessin)}]}}]})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "claude-sonnet-5-5"}]})
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(401, json={})
+        return httpx.Response(404)
+
+    t = httpx.MockTransport(handler)
+    png = ink_engine.decode_png(PNG)
+    a = ink_engine.EngineSettings(enabled=True, kind="anthropic", model="claude-sonnet-5-5")
+    assert await ink_engine.read(a, png, transport=t) == ["Plan de retour"]
+    host, path, body, headers = seen[-1]
+    assert host == "api.anthropic.com" and body["messages"][0]["content"][0]["type"] == "image"
+    assert "anthropic-version" in headers
+    assert await ink_engine.check(a, transport=t) == "Serveur joignable, modèle disponible"
+    g = ink_engine.EngineSettings(enabled=True, kind="gemini", model="gemini-2.5-flash")
+    d = await ink_engine.read_drawing(g, png, transport=t)
+    assert seen[-1][0] == "generativelanguage.googleapis.com"
+    assert seen[-1][2]["generationConfig"]["responseMimeType"] == "application/json"
+    # Élément de type inconnu écarté, boîte ramenée dans l'image, lien vers un absent écarté
+    assert [e.id for e in d.elements] == ["a", "b"]
+    assert [(x.from_, x.to) for x in d.links] == [("a", "b")]
+    m = ink_engine.EngineSettings(enabled=True, kind="mistral", model="pixtral-large-latest")
+    try:
+        await ink_engine.read(m, png, transport=t)
+        raise AssertionError("clé refusée non signalée")
+    except ink_engine.EngineError as e:
+        assert "Clé d'API refusée" in str(e)
+    assert seen[-1][0] == "api.mistral.ai"
+
+
+def test_dessin_reponse_bruitee():
+    element = '{"id": "x", "type": "tache", "title": " Bascule ", "box": [-5, 2, 30, 10]}'
+    texte = 'Voici :\n```json\n{"elements": [' + element + "]}\n```"
+    d = ink_engine.parse_drawing(texte, 100, 100)
+    assert d.elements[0].title == "Bascule" and d.elements[0].box[0] == 0
+    try:
+        ink_engine.parse_drawing("pas de JSON", 10, 10)
+        raise AssertionError("réponse sans JSON acceptée")
     except ink_engine.EngineError:
         pass

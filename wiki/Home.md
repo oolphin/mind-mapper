@@ -26,6 +26,9 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Plan d'adressage](Plan-d'adressage)** : anciens et nouveaux réseaux, contrôle des adresses.
 - **[Jour J](Jour-J)** : l'écran de la nuit d'intervention.
 - **[Notifications](Notifications)** : cloche, mail, Teams et webhooks.
+- **[Commentaires](Commentaires)** : le fil de chaque tâche, mentions avec @ et pièces jointes contrôlées.
+- **[Rapports planifiés](Rapports-planifiés)** : le point hebdo ou mensuel envoyé tout seul, avec les fichiers de pilotage.
+- **[Agenda](Agenda)** : abonner Outlook ou Google Agenda à ses tâches ou à une intervention.
 - **[Rapport et modèles](Rapport-et-modèles)** : rapport PDF et bibliothèque de modèles.
 - **[Couleurs](Couleurs)** : une couleur par phase, tâche ou intervention, reprise dans toutes les vues et les exports.
 - **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
@@ -42,7 +45,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 
 ## Où on en est
 
-Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, vues arbre, liste, tableau, calendrier et charge, accueil à widgets, équipes autonomes avec fiche de chaque membre, mode jour J, notifications (application, mail, Teams, webhook), chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, exports de pilotage (Excel, PDF, PowerPoint, CSV), bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, connexion RADIUS, accès de secours en ligne de commande, journal d'audit, installation native avec mise à jour et retour arrière automatique.
+Version 0.1. Ce qui marche aujourd'hui : comptes et droits, mind map dynamique, vues arbre, liste, tableau, calendrier et charge, accueil à widgets, équipes autonomes avec fiche de chaque membre, mode jour J, notifications (application, mail, Teams, webhook), commentaires avec mentions et pièces jointes, rapports planifiés, abonnement d'agenda, chronologie avec chemin critique et plan de retour arrière, check-lists et modèles, vérifications automatiques, palette de commandes, plusieurs personnes par tâche, plan d'adressage contrôlé, création depuis un document, rapport PDF, exports de pilotage (Excel, PDF, PowerPoint, CSV), bibliothèque de modèles, export et import, personnalisation, interface en français et en anglais, connexion RADIUS, accès de secours en ligne de commande, journal d'audit, installation native avec mise à jour et retour arrière automatique.
 
 Ce qui arrive : supervision, livrables, connexion OIDC, lien avec NetBox. Le détail est dans la feuille de route de l'[Architecture](Architecture), et la [maquette](https://github.com/oolphin/mind-mapper/blob/main/prototype/index.html), qui s'ouvre dans un navigateur sans serveur, montre déjà ces écrans.
 

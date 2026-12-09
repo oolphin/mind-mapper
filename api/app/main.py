@@ -1,7 +1,13 @@
+import asyncio
+import contextlib
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import scheduled
 from .config import get_settings
+from .db import SessionLocal
 from .i18n import Translate
 from .middleware import Protections
 from .routers import (
@@ -11,7 +17,9 @@ from .routers import (
     auth,
     availability,
     baselines,
+    calendar,
     checks,
+    comments,
     costs,
     export_templates,
     exports,
@@ -24,6 +32,7 @@ from .routers import (
     registers,
     report,
     schedule,
+    scheduled_reports,
     security,
     server,
     settings,
@@ -35,7 +44,21 @@ from .routers import (
 )
 
 cfg = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Boucle des rapports planifiés, dans chaque processus (voir app/scheduled.py)."""
+    task = asyncio.create_task(scheduled.loop(SessionLocal)) if cfg.scheduler else None
+    yield
+    if task:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Mind Mapper API",
     version="0.1.0",
     docs_url="/api/docs" if cfg.env == "dev" else None,
@@ -99,6 +122,10 @@ ROUTERS = (
     baselines.router,
     availability.router,
     timesheet.router,
+    scheduled_reports.router,
+    comments.router,
+    calendar.me,
+    calendar.public,
     addressing.router,
     settings.public,
     settings.router,

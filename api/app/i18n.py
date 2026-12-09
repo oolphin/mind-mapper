@@ -24,6 +24,48 @@ LANGS: tuple[Lang, ...] = ("fr", "en")
 MESSAGE_KEYS = {"detail", "problems", "issues", "notes", "message", "msg"}
 
 MESSAGES: dict[str, str] = {
+    # Rapports planifiés
+    "Rapport planifié introuvable": "Scheduled report not found",
+    "L'envoi à des adresses sans compte n'est pas permis par l'administrateur": (
+        "Sending to addresses without an account is not allowed by the administrator"
+    ),
+    "Choisissez au moins un destinataire": "Choose at least one recipient",
+    "Trop de rapports planifiés sur cette intervention (20 au maximum)": (
+        "Too many scheduled reports on this intervention (20 at most)"
+    ),
+    "Ce rapport a été modifié entre-temps : rechargez la page": "This report was changed meanwhile: reload the page",
+    "Un destinataire doit avoir un rôle sur l'intervention": "A recipient needs a role on the intervention",
+    "fuseau horaire inconnu": "unknown time zone",
+    "adresse mail invalide : {value}": "invalid email address: {value}",
+    # Commentaires et pièces jointes
+    "Tâche introuvable": "Task not found",
+    "Commentaire introuvable": "Comment not found",
+    "On ne cite que des personnes qui ont un rôle sur l'intervention": (
+        "You can only mention people who have a role on the intervention"
+    ),
+    "Trop de commentaires sur cette tâche": "Too many comments on this task",
+    "Seul l'auteur modifie son commentaire": "Only the author can edit their comment",
+    "Seuls l'auteur et les chefs de projet suppriment un commentaire": (
+        "Only the author and project leads can delete a comment"
+    ),
+    "Fichier trop volumineux (10 Mo au maximum)": "File too large (10 MB at most)",
+    "Seul l'auteur joint des fichiers à son commentaire": "Only the author can attach files to their comment",
+    "5 fichiers au maximum par commentaire": "5 files at most per comment",
+    "Fichier introuvable": "File not found",
+    "Seuls l'auteur et les chefs de projet retirent un fichier": "Only the author and project leads can remove a file",
+    "Fichier refusé : {reason}": "File refused: {reason}",
+    "fichier trop volumineux (10 Mo au maximum)": "file too large (10 MB at most)",
+    "type de fichier refusé": "file type not allowed",
+    "le contenu ne correspond pas à l'extension": "the content does not match the extension",
+    "archive illisible": "unreadable archive",
+    "document trop gros une fois décompressé": "document too large once unpacked",
+    "chemin interdit dans l'archive": "forbidden path in the archive",
+    "document avec macros refusé": "documents with macros are not allowed",
+    # Agenda
+    "Abonnement introuvable": "Subscription not found",
+    "20 abonnements d'agenda au maximum par personne": "20 calendar subscriptions at most per person",
+    "Agenda introuvable": "Calendar not found",
+    "Choisissez une intervention dont vous êtes membre": "Choose an intervention you are a member of",
     # Modules Coûts et Portefeuille
     "Module des coûts désactivé": "Cost module disabled",
     "Module portefeuille désactivé": "Portfolio module disabled",
@@ -49,7 +91,6 @@ MESSAGES: dict[str, str] = {
     "La fin doit être après le début": "The end must be after the start",
     "Une période ne dépasse pas 400 jours": "A period cannot exceed 400 days",
     "Jours de 1 (lundi) à 7 (dimanche)": "Days from 1 (Monday) to 7 (Sunday)",
-    "Tâche introuvable": "Task not found",
     "Saisie introuvable": "Time entry not found",
     "Vous ne pouvez pas saisir de temps pour cette personne": "You cannot log time for this person",
     "Vous ne pouvez pas modifier cette saisie": "You cannot change this time entry",

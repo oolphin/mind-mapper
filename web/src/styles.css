@@ -1756,6 +1756,66 @@ tr:hover .colorbtn .swatch.nocolor,tr .colorbtn:focus-visible .swatch.nocolor,tr
 .ctfacts dt{color:var(--muted)}
 .ctfacts dd{margin:0;overflow-wrap:anywhere}
 
+/* --- Commentaires d'une tâche ------------------------------------------------------------ */
+.comments{display:grid;gap:var(--s2);border:1px solid var(--line);border-radius:var(--radius);padding:var(--s3);background:var(--surface)}
+.comments header{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+.comments header strong{display:inline-flex;align-items:center;gap:6px}
+.cthread{list-style:none;margin:0;padding:0;display:grid;gap:var(--s3)}
+.citem{display:flex;gap:var(--s2);align-items:flex-start}
+.avatar.sm{width:24px;height:24px;font-size:10px;flex:none}
+.chead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:var(--s2)}
+.chead .cwho{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--s2)}
+.chead .cacts{display:inline-flex;gap:2px}
+.iconbtn{background:none;border:1px solid transparent;border-radius:var(--radius-sm);padding:3px;color:var(--muted);cursor:pointer;display:inline-grid;place-items:center}
+.iconbtn:hover{border-color:var(--line);color:var(--ink);background:var(--raised)}
+.cbody{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:var(--ink)}
+mark.mention{background:var(--accent-soft);color:var(--accent-ink);border-radius:4px;padding:0 2px;font-weight:600}
+.cfiles{list-style:none;margin:var(--s2) 0 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--s2)}
+.cfiles li{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:4px 8px;background:var(--raised);font-size:13px;max-width:100%}
+.cfiles li a{display:inline-flex;align-items:center;gap:4px;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cfiles li a:hover span{text-decoration:underline}
+.cfiles li.img{flex-direction:column;align-items:flex-start;padding:4px}
+.cfiles li.img img{display:block;max-width:180px;max-height:120px;border-radius:4px;object-fit:cover}
+.composer{display:grid;gap:var(--s2)}
+.composer textarea{width:100%;resize:vertical;min-height:64px;font:inherit;font-size:14px;line-height:1.45;padding:8px 10px}
+.mentionwrap{position:relative}
+.mentionlist{position:absolute;left:8px;top:100%;z-index:30;list-style:none;margin:4px 0 0;padding:4px;min-width:220px;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-sm);box-shadow:var(--shadow-2,0 6px 24px rgba(0,0,0,.15))}
+.mentionlist button{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:6px 8px;border-radius:4px;cursor:pointer;color:var(--ink);font:inherit;text-align:left}
+.mentionlist li[aria-selected=true] button,.mentionlist button:hover{background:var(--accent-soft);color:var(--accent-ink)}
+.filechips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.filechips li{display:inline-flex;align-items:center;gap:6px;font-size:13px;border:1px dashed var(--line-strong);border-radius:999px;padding:2px 10px}
+.filebtn{position:relative;cursor:pointer}
+.filebtn input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.ccount{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
+
+/* --- Rapports planifiés et agenda -------------------------------------------------------- */
+.sched{display:grid;gap:var(--s3)}
+.sched-item p{margin:0}
+.sched-item{display:grid;gap:var(--s2);border:1px solid var(--line);border-radius:var(--radius);padding:var(--s3);background:var(--surface)}
+.sched-item.off{opacity:.75}
+.sched-item header{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.sched-item header strong{font-size:15px}
+.sched-state{font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid var(--line)}
+.sched-state.ok{color:var(--success);border-color:currentColor}
+.sched-state.partiel{color:#a15c00;border-color:currentColor}
+.sched-state.echec{color:var(--danger);border-color:currentColor}
+.sched-form{display:grid;gap:var(--s3)}
+.sched-form .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--s3)}
+.sched-form fieldset{border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--s3);display:grid;gap:var(--s2)}
+.sched-form fieldset legend{font-weight:600;font-size:13px;padding:0 4px}
+.checkgrid{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}
+.checkgrid label{display:inline-flex;align-items:center;gap:6px;font-weight:400;color:var(--ink)}
+.preview-mail{white-space:pre-wrap;font:13px/1.5 var(--font-mono,monospace);background:var(--raised);border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--s3);max-height:360px;overflow:auto;margin:0}
+.feedurl{display:flex;gap:var(--s2);align-items:center}
+.feedurl input{flex:1;font:12.5px var(--font-mono,monospace)}
+.feeds{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.feeds li{border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--s2) var(--s3);display:grid;gap:4px}
+.calcard{width:min(640px,100%)}
+h2.withicon{display:flex;align-items:center;gap:8px}
+.calcard fieldset{border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--s3)}
+.calcard fieldset legend{font-weight:600;font-size:13px;padding:0 4px}
+a.btn{text-decoration:none}
 /* ---------- Modules Coûts et Portefeuille ---------- */
 td.num,th.num{text-align:right;white-space:nowrap}
 .nowrap{white-space:nowrap}

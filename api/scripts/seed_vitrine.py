@@ -19,12 +19,15 @@ Comptes créés (même mot de passe pour tous) :
 """
 
 import asyncio
+import hashlib
+import struct
 import sys
+import zlib
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from app import transfer
+from app import notify, scheduled, transfer
 from app.db import Base, SessionLocal, engine
 from app.models import (
     Acceptance,
@@ -33,7 +36,9 @@ from app.models import (
     Availability,
     AvailabilityKind,
     Baseline,
+    CommentAttachment,
     NodeAssignee,
+    NodeComment,
     NodeLive,
     NodeStatus,
     NodeTeam,
@@ -41,6 +46,7 @@ from app.models import (
     Project,
     ProjectRole,
     ProjectTeam,
+    ScheduledReport,
     Team,
     TeamMember,
     TeamRole,
@@ -962,6 +968,162 @@ async def temps_et_dispos(db) -> None:
     )
 
 
+def schema_png() -> bytes:
+    """Petit schéma de câblage (deux cœurs, deux accès, le pare-feu) dessiné en PNG sans bibliothèque."""
+    w, h = 480, 270
+    px = bytearray(b"\xf4\xf7\xfa" * (w * h))
+
+    def dot(x, y, c):
+        if 0 <= x < w and 0 <= y < h:
+            px[(y * w + x) * 3 : (y * w + x) * 3 + 3] = c
+
+    def box(x0, y0, x1, y1, c, fill=None):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                edge = y in (y0, y0 + 1, y1, y1 - 1) or x in (x0, x0 + 1, x1, x1 - 1)
+                if edge:
+                    dot(x, y, c)
+                elif fill:
+                    dot(x, y, fill)
+
+    def line(x0, y0, x1, y1, c):
+        n = max(abs(x1 - x0), abs(y1 - y0))
+        for i in range(n + 1):
+            x, y = x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n
+            for d in (0, 1):
+                dot(x + d, y, c)
+
+    ink, pink, soft = b"\x0a\x5c\x7a", b"\xff\x2e\x7e", b"\xe2\xed\xf1"
+    for i, x in enumerate((30, 140, 290, 400)):
+        box(x, 40, x + 70, 80, ink if i < 2 else b"\x46\x63\x6f", soft)
+    for x in (65, 175):
+        for x2 in (325, 435):
+            line(x, 80, x2, 80, b"\xc9\xdd\xe4")
+    line(65, 80, 240, 190, pink)
+    line(175, 80, 240, 190, pink)
+    box(195, 190, 285, 230, pink, b"\xff\xea\xf2")
+    raw = b"".join(b"\x00" + bytes(px[y * w * 3 : (y + 1) * w * 3]) for y in range(h))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    head = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+async def collaboration(db) -> None:
+    """Commentaires avec mention et pièces jointes, deux rapports planifiés sur le datacenter."""
+    project = (await db.execute(select(Project).where(Project.code == "NTE-DC27"))).scalar_one()
+    q = select(PlanNode).where(PlanNode.project_id == project.id)
+    nodes = {n.title: n for n in (await db.execute(q)).scalars()}
+    people = {u.display_name: u for u in (await db.execute(select(User))).scalars().all()}
+    camille, thomas, karim = people["Camille Durand"], people["Thomas Lefèvre"], people["Karim Benali"]
+    node = nodes["Préconfig. switchs cœur"]
+
+    def at(days: int, hour: int, minute: int = 0) -> datetime:
+        return datetime.fromisoformat(day(days, hour)).replace(minute=minute)
+
+    def attach(c: NodeComment, name: str, mime: str, data: bytes, who: User) -> None:
+        c.attachments.append(
+            CommentAttachment(
+                filename=name,
+                mime=mime,
+                size=len(data),
+                sha256=hashlib.sha256(data).hexdigest(),
+                content=data,
+                created_by=who.id,
+                created_at=c.created_at,
+            )
+        )
+
+    first = NodeComment(
+        project_id=project.id,
+        node_id=node.id,
+        author_id=camille.id,
+        body="@Thomas Lefèvre les deux cœurs sont en baie, salle B. Peux-tu pousser la config de base avant "
+        "jeudi ? Je joins le schéma de câblage et le plan des ports.",
+        mentions=[str(thomas.id)],
+        created_at=at(-6, 9, 12),
+    )
+    attach(first, "cablage-salle-B.png", "image/png", schema_png(), camille)
+    attach(
+        first, "plan-ports-coeur.pdf", "application/pdf", b"%PDF-1.7\n% plan des ports (demo)\n" + b" " * 48000, camille
+    )
+    second = NodeComment(
+        project_id=project.id,
+        node_id=node.id,
+        author_id=thomas.id,
+        body="C'est poussé sur les deux cœurs. Configuration de référence jointe, VLAN 120 à 160 créés.",
+        created_at=at(-5, 17, 40),
+    )
+    cfg = b"hostname SW-CORE-01\n!\nvlan 120-160\n!\ninterface Port-channel1\n description vers SW-CORE-02\n"
+    attach(second, "SW-CORE-01-base.cfg", "text/plain", cfg, thomas)
+    third = NodeComment(
+        project_id=project.id,
+        node_id=node.id,
+        author_id=karim.id,
+        body="Vérifié en console, le port-channel entre les deux cœurs monte bien. @Camille Durand on peut cocher.",
+        mentions=[str(camille.id)],
+        created_at=at(-5, 18, 5),
+    )
+    db.add_all([first, second, third])
+
+    now = datetime.now(UTC)
+    weekly = ScheduledReport(
+        project_id=project.id,
+        name="Point hebdo du lundi",
+        frequency="weekly",
+        weekday=0,
+        hour=8,
+        minute=0,
+        timezone="Europe/Paris",
+        lang="fr",
+        content={"sections": ["kpi", "blocked", "late", "upcoming", "milestones", "done"], "formats": ["pdf", "xlsx"]},
+        recipients={
+            "users": [],
+            "roles": ["chef_projet"],
+            "emails": ["direction@aquilon-logistique.fr"],
+            "teams_url": None,
+            "webhook_url": None,
+        },
+        created_by=camille.id,
+    )
+    monthly = ScheduledReport(
+        project_id=project.id,
+        name="Bilan mensuel direction",
+        frequency="monthly",
+        monthday=1,
+        hour=9,
+        minute=0,
+        timezone="Europe/Paris",
+        lang="fr",
+        content={"sections": ["kpi", "milestones", "acceptance"], "formats": ["pptx"]},
+        recipients={
+            "users": [str(people["Sophie Martin"].id)],
+            "roles": [],
+            "emails": [],
+            "teams_url": None,
+            "webhook_url": None,
+        },
+        created_by=camille.id,
+    )
+    for r in (weekly, monthly):
+        r.next_run_at = scheduled.next_run(r, now)
+    db.add_all([weekly, monthly])
+    # Canaux ouverts pour que l'écran des rapports montre tout. Le serveur mail est fictif :
+    # un envoi depuis la démo échoue proprement et le dit.
+    await notify.save_config(
+        db,
+        notify.Config(
+            email=True,
+            teams=True,
+            report_external=True,
+            public_url="https://planning.demo.fr",
+            smtp=notify.Smtp(host="smtp.demo.invalid", sender="planning@demo.fr"),
+        ),
+    )
+
+
 async def main(password: str) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -980,6 +1142,7 @@ async def main(password: str) -> None:
         await equipes(db, users)
         await recettes(db)
         await temps_et_dispos(db)
+        await collaboration(db)
         await db.commit()
     print("Jeu de démonstration créé : 4 interventions, 6 comptes, 3 équipes.")
 

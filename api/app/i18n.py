@@ -66,6 +66,11 @@ MESSAGES: dict[str, str] = {
     "20 abonnements d'agenda au maximum par personne": "20 calendar subscriptions at most per person",
     "Agenda introuvable": "Calendar not found",
     "Choisissez une intervention dont vous êtes membre": "Choose an intervention you are a member of",
+    # Modules Coûts et Portefeuille
+    "Module des coûts désactivé": "Cost module disabled",
+    "Module portefeuille désactivé": "Portfolio module disabled",
+    "Les coûts de cette intervention sont réservés aux chefs de projet": "Costs of this intervention are for project leads only",
+    "devise non proposée": "currency not offered",
     # Recette
     "Recette introuvable": "Acceptance not found",
     "Réserve introuvable": "Reservation not found",

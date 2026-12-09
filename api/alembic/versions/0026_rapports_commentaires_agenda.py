@@ -1,7 +1,7 @@
 """Rapports planifiés, commentaires et pièces jointes des tâches, abonnements d'agenda.
 
-Revision ID: 0025_rapports_commentaires_agenda
-Revises: 0024_modeles_powerpoint
+Revision ID: 0026_rapports_commentaires_agenda
+Revises: 0025_couts
 Create Date: 2026-12-08
 """
 
@@ -9,8 +9,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0025_rapports_commentaires_agenda"
-down_revision = "0024_modeles_powerpoint"
+revision = "0026_rapports_commentaires_agenda"
+down_revision = "0025_couts"
 branch_labels = None
 depends_on = None
 

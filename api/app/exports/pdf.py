@@ -277,6 +277,9 @@ def render(ds: Dataset) -> str:
             w(f"<p class='note'>{esc(t('gantt_note'))}</p><div class='figure'>{gantt_svg(ds, frame, part)}</div>")
             w("</section>")
 
+    if ds.costs:
+        _costs(ds, w)
+
     # 5. Risques
     w(f"<section><h2>{esc(t('s_risks'))}</h2>")
     if not ds.risks:
@@ -441,6 +444,62 @@ def _cell(ds: Dataset, r: Any, c: str) -> str:
         return f"<td>{esc(clip(r.node.description or '', 300))}</td>"
     num = c in ("n", "duration", "elapsed", "slack", "weight", "blocking")
     return f"<td{' class=num' if num else ''}>{esc(cell_text(ds, r, c))}</td>"
+
+
+def _costs(ds: Dataset, w) -> None:
+    """Module Coûts : chiffres clés, par phase et par personne."""
+    from ..costs import fmt
+
+    t, c = ds.t, ds.costs
+    tot = c["totals"]
+
+    def m(v):
+        return esc(fmt(v, c["currency"], ds.lang))
+
+    w(f"<section><h2>{esc(t('s_costs'))}</h2><p class='note'>{esc(t('co_note', cur=c['currency']))}</p>")
+    facts = [
+        (t("co_budget"), m(tot["budget"]) if tot["budget"] is not None else esc(t("co_state_sans_budget"))),
+        (t("co_planned"), m(tot["planned"])),
+        (t("co_actual"), m(tot["actual"])),
+        (t("co_forecast"), m(tot["forecast"])),
+        (t("co_variance"), m(tot["variance"])),
+    ]
+    if tot["consumed_pct"] is not None:
+        facts.append((t("co_consumed"), f"{tot['consumed_pct']} %"))
+    facts.append((t("co_state"), esc(t("co_state_" + tot["state"]))))
+    w("<div class='grid'><div><table class='facts'>")
+    for label, value in facts:
+        hot = label == t("co_state") and tot["state"] == "depasse"
+        w(f"<tr><td>{esc(label)}</td><td class='{'late' if hot else ''}'>{value}</td></tr>")
+    w("</table></div><div>")
+    if c["phases"]:
+        w(
+            f'<table class="t"><thead><tr><th>{esc(t("co_phase"))}</th><th class="c">{esc(t("co_planned"))}</th>'
+            f'<th class="c">{esc(t("co_actual"))}</th><th class="c">{esc(t("co_variance"))}</th></tr></thead><tbody>'
+        )
+        for ph in c["phases"]:
+            hot = "late" if ph["variance"] > 0.005 else ""
+            w(
+                f"<tr><td>{esc(ph['title'])}</td><td class='c'>{m(ph['planned'])}</td>"
+                f"<td class='c'>{m(ph['actual'])}</td><td class='c {hot}'>{m(ph['variance'])}</td></tr>"
+            )
+        w("</tbody></table>")
+    if c["people"]:
+        w(
+            f'<h3>{esc(t("co_by_person"))}</h3><table class="t"><thead><tr><th>{esc(t("co_person"))}</th>'
+            f'<th class="c">{esc(t("co_hours_planned"))}</th><th class="c">{esc(t("co_hours_actual"))}</th>'
+            f'<th class="c">{esc(t("co_planned"))}</th><th class="c">{esc(t("co_actual"))}</th></tr></thead><tbody>'
+        )
+        for p in c["people"][:20]:
+            w(
+                f"<tr><td>{esc(p['name'])}</td><td class='c'>{p['hours_planned']:g}</td>"
+                f"<td class='c'>{p['hours_actual']:g}</td><td class='c'>{m(p['planned'])}</td>"
+                f"<td class='c'>{m(p['actual'])}</td></tr>"
+            )
+        w("</tbody></table>")
+    if c["missing_rates"]:
+        w(f"<p class='note'>{esc(t('co_missing', names=', '.join(c['missing_rates'])))}</p>")
+    w("</div></div></section>")
 
 
 def build(ds: Dataset) -> bytes:

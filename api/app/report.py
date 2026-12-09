@@ -58,6 +58,26 @@ TEXT: dict[str, dict[str, str]] = {
         "lead": "Chef(s) de projet",
         "progress": "Avancement",
         "tasks_done": "tâches terminées",
+        "costs": "Coûts",
+        "budget": "Budget",
+        "planned_cost": "Prévu",
+        "actual_cost": "Réel",
+        "forecast": "Prévision à terminaison",
+        "variance": "Écart réel - prévu",
+        "remaining": "Reste sur le budget",
+        "consumed": "du budget dépensé",
+        "no_budget": "aucun budget saisi",
+        "fixed_costs": "Dépenses (matériel, licences, sous-traitance)",
+        "labour": "Main-d'œuvre",
+        "by_person_cost": "Main-d'œuvre par personne",
+        "hours_planned": "Heures prévues",
+        "hours_actual": "Heures passées",
+        "person": "Personne",
+        "missing_rates": "Sans taux horaire : {names}",
+        "cost_state_ok": "Dans le budget",
+        "cost_state_attention": "À surveiller",
+        "cost_state_depasse": "Budget dépassé",
+        "cost_state_sans_budget": "Sans budget",
         "items_done": "points de check-list cochés",
         "by_phase": "Avancement par phase",
         "phase": "Phase",
@@ -172,6 +192,26 @@ TEXT: dict[str, dict[str, str]] = {
         "lead": "Project lead(s)",
         "progress": "Progress",
         "tasks_done": "tasks done",
+        "costs": "Costs",
+        "budget": "Budget",
+        "planned_cost": "Planned",
+        "actual_cost": "Actual",
+        "forecast": "Forecast at completion",
+        "variance": "Variance (actual - planned)",
+        "remaining": "Budget left",
+        "consumed": "of the budget spent",
+        "no_budget": "no budget set",
+        "fixed_costs": "Expenses (hardware, licences, subcontracting)",
+        "labour": "Labour",
+        "by_person_cost": "Labour by person",
+        "hours_planned": "Planned hours",
+        "hours_actual": "Hours spent",
+        "person": "Person",
+        "missing_rates": "No hourly rate: {names}",
+        "cost_state_ok": "Within budget",
+        "cost_state_attention": "Watch",
+        "cost_state_depasse": "Over budget",
+        "cost_state_sans_budget": "No budget",
         "items_done": "checklist items ticked",
         "by_phase": "Progress by phase",
         "phase": "Phase",
@@ -912,6 +952,9 @@ def _render(
             )
         w("</tbody></table>")
 
+    if data.get("costs"):
+        render_costs(w, data["costs"], T, e, lang)
+
     if rep["summary"]:
         w(f"<h2>{T('summary')}</h2>{text_block(rep['summary'])}")
 
@@ -1032,6 +1075,71 @@ def _render(
 
 
 ACC_COLORS = {"a_recetter": "#b45309", "valide": "#0b7a55", "reserves": "#a16207", "refuse": "#b91c1c"}
+
+
+def render_costs(w, c: dict[str, Any], T, e, lang: str) -> None:
+    """Partie « Coûts » (module facultatif), seulement si le lecteur a le droit de voir les montants."""
+    from .costs import fmt
+
+    cur = c["currency"]
+    t = c["totals"]
+
+    def m(v: float | None) -> str:
+        return e(fmt(v, cur, lang))
+
+    w(f"<h2>{T('costs')}</h2>")
+    w('<div class="kpis">')
+    if t["budget"] is not None:
+        pct = t["consumed_pct"] or 0
+        w(
+            f'<div class="kpi"><div class="big">{m(t["actual"])}</div><div class="small">{pct} % {T("consumed")}'
+            f" ({T('budget')} {m(t['budget'])})</div>"
+            f'<div class="bar"><i style="width:{min(pct, 100)}%"></i></div></div>'
+        )
+    else:
+        w(f'<div class="kpi"><div class="big">{m(t["actual"])}</div><div class="small">{T("no_budget")}</div></div>')
+    w(
+        f'<div class="kpi"><div class="big">{m(t["forecast"])}</div><div class="small">{T("forecast")} · '
+        f"{T('cost_state_' + t['state'])}</div></div>"
+    )
+    w("</div>")
+    w(f'<table><thead><tr><th></th><th class="num">{T("planned_cost")}</th><th class="num">{T("actual_cost")}</th>')
+    w("</tr></thead><tbody>")
+    w(f'<tr><td>{T("fixed_costs")}</td><td class="num">{m(t["fixed_planned"])}</td>')
+    w(f'<td class="num">{m(t["fixed_actual"])}</td></tr>')
+    w(f'<tr><td>{T("labour")}</td><td class="num">{m(t["labour_planned"])}</td>')
+    w(f'<td class="num">{m(t["labour_actual"])}</td></tr>')
+    w(
+        f"<tr><td><strong>{T('variance')}</strong></td><td></td>"
+        f'<td class="num"><strong>{m(t["variance"])}</strong></td></tr>'
+    )
+    if t["remaining"] is not None:
+        w(f'<tr><td>{T("remaining")}</td><td></td><td class="num">{m(t["remaining"])}</td></tr>')
+    w("</tbody></table>")
+    if c["phases"]:
+        w(f"<h3>{T('costs')} · {T('phase')}</h3><table><thead><tr><th>{T('phase')}</th>")
+        w(f'<th class="num">{T("planned_cost")}</th><th class="num">{T("actual_cost")}</th>')
+        w(f'<th class="num">{T("forecast")}</th><th class="num">{T("variance")}</th></tr></thead><tbody>')
+        for ph in c["phases"]:
+            w(
+                f"<tr><td>{e(ph['title'])}</td><td class='num'>{m(ph['planned'])}</td>"
+                f"<td class='num'>{m(ph['actual'])}</td><td class='num'>{m(ph['forecast'])}</td>"
+                f"<td class='num'>{m(ph['variance'])}</td></tr>"
+            )
+        w("</tbody></table>")
+    if c["people"]:
+        w(f"<h3>{T('by_person_cost')}</h3><table><thead><tr><th>{T('person')}</th>")
+        w(f'<th class="num">{T("hours_planned")}</th><th class="num">{T("hours_actual")}</th>')
+        w(f'<th class="num">{T("planned_cost")}</th><th class="num">{T("actual_cost")}</th></tr></thead><tbody>')
+        for p in c["people"]:
+            w(
+                f"<tr><td>{e(p['name'])}</td><td class='num'>{p['hours_planned']:g}</td>"
+                f"<td class='num'>{p['hours_actual']:g}</td><td class='num'>{m(p['planned'])}</td>"
+                f"<td class='num'>{m(p['actual'])}</td></tr>"
+            )
+        w("</tbody></table>")
+    if c["missing_rates"]:
+        w(f"<p class='warn'>{T('missing_rates', names=', '.join(c['missing_rates']))}</p>")
 
 
 def render_pv(w, data: dict[str, Any], T, e, lang: str, heading: bool = True) -> None:

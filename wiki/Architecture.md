@@ -174,6 +174,12 @@ Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `n
 | `calendar_feed` | user_id, token_hash (le jeton n'est jamais stocké en clair), scope (mine, project), project_id, name, options, last_used_at. Flux ICS public en `/api/calendar/{jeton}.ics`, droits revérifiés à chaque lecture (`app/calendar_ics.py`). |
 | `audit_log` | at, user_id, ip, action, object_type, object_id, before et after en JSONB. Table en ajout seul : pas d'UPDATE ni de DELETE accordés au rôle applicatif. |
 
+### Modules facultatifs : coûts et portefeuille
+
+Migration `0025_couts` : `project.budget`, `plan_node.cost_planned`, `plan_node.cost_actual`, `plan_node.spent_min`, `user_account.cost_rate` (montants en `NUMERIC(14,2)`, tous facultatifs). Les réglages sont dans la rubrique `modules` de `app_setting` (`app/custom.py`, classes `CostModule` et `PortfolioModule`), coupés d'origine.
+
+Le calcul est dans `app/costs.py`, sans accès à la base : dépenses saisies à tout niveau, main-d'œuvre seulement sur les tâches sans sous-tâches (durée prévue, une heure par défaut comme `schedule.DEFAULT_MIN`, ou temps passé, × taux de chaque personne affectée), cumuls par branche, prévision à terminaison. Les routes sont dans `app/routers/costs.py` : `GET /api/projects/{id}/costs`, `PUT /api/projects/{id}/budget`, `PUT /api/projects/{id}/nodes/{node_id}/costs`, `GET/PUT /api/admin/rates`, `GET /api/portfolio`. Module coupé : 404. Montants réservés aux chefs de projet par défaut (`visible_to`), écriture avec `edit_structure`, taux réservés à l'administrateur, tout au journal d'audit. Les montants ne sont jamais dans `NodeOut` : un technicien qui lit la carte ne les reçoit pas. `block_for()` ajoute la partie Coûts au rapport et aux exports seulement pour qui peut la voir. Côté interface : `web/src/costs.ts` (formats, saisie, filtres du portefeuille, testé par `tests/couts.test.ts`), `views/Costs.tsx`, `views/Portfolio.tsx`, `views/ModulesForm.tsx`, `components/CostFields.tsx`.
+
 ---
 
 ## 5. Sécurité

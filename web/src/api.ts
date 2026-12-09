@@ -2,6 +2,7 @@
 import { type Lang, lang, t } from "./i18n";
 import type { Source } from "./pasteList";
 import type { TaskPaletteKey } from "./colors";
+import type { CostState, PortfolioRow } from "./costs";
 import type { ExportTheme, ExportThemes } from "./exportThemes";
 import { DEFAULT_THEME, type ModePref, setSiteTheme, type Theme } from "./theme";
 let csrf = "";
@@ -470,6 +471,8 @@ export interface ReportTexts {
 }
 export interface ReportData {
   can_edit: boolean;
+  /** Module Coûts : présent seulement si le module est actif et que le lecteur peut voir les montants. */
+  costs?: { currency: string; totals: CostTotals; phases: { title: string; planned: number; actual: number; forecast: number; variance: number }[] } | null;
   project: { code: string; title: string; kind_label: string; status: Status; window_start: string | null; window_end: string | null; leads: string[] };
   report: ReportTexts;
   progress: {
@@ -785,6 +788,13 @@ export const api = {
   mfaDisable: (password: string, otp: string) => call<Me>("POST", "/auth/mfa/disable", { password, otp }),
   resetTls: () => call<TlsStatus>("DELETE", "/admin/tls"),
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
+  costs: (pid: string) => call<ProjectCosts>("GET", `/projects/${pid}/costs`),
+  setBudget: (pid: string, budget: number | null) => call<CostTotals>("PUT", `/projects/${pid}/budget`, { budget }),
+  setNodeCosts: (pid: string, nid: string, body: Partial<Pick<CostNode, "cost_planned" | "cost_actual" | "spent_min">>) =>
+    call<CostNode>("PUT", `/projects/${pid}/nodes/${nid}/costs`, body),
+  rates: () => call<PersonRate[]>("GET", "/admin/rates"),
+  setRate: (id: string, rate: number | null) => call<PersonRate>("PUT", `/admin/rates/${id}`, { rate }),
+  portfolio: () => call<PortfolioData>("GET", "/portfolio"),
   settings: () => call<AllSettings>("GET", "/admin/settings"),
   saveSettings: (body: Partial<Pick<AllSettings, Section>>) => call<AllSettings>("PUT", "/admin/settings", body),
   resetSettings: (section: Section) => call<AllSettings>("DELETE", `/admin/settings/${section}`),
@@ -895,7 +905,32 @@ export const api = {
 export interface StatusStyle { label: string; label_en?: string | null; color: string }
 export interface Branding { app_name: string; accent: string; logo: string | null }
 export type Statuses = Record<Status, StatusStyle>;
-export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks" | "colors" | "exports";
+export type Section = "branding" | "statuses" | "kinds" | "checklists" | "theme" | "trash" | "map" | "checks" | "colors" | "exports" | "modules";
+/** Modules facultatifs de gestion de projet, réglés par l'administrateur. */
+export interface CostModuleSettings {
+  enabled: boolean; currency: string; default_rate: number | null; done_counts_planned: boolean;
+  visible_to: "chefs" | "membres"; warn_pct: number;
+}
+export interface ModulesSettings { costs: CostModuleSettings; portfolio: { enabled: boolean; horizon_days: number } }
+export interface CostNode {
+  id: string; cost_planned: number | null; cost_actual: number | null; spent_min: number | null;
+  fixed_planned: number; fixed_actual: number; labour_planned: number; labour_actual: number;
+  hours_planned: number; hours_actual: number; hours_assumed: boolean; missing_rate: boolean;
+  planned: number; actual: number; planned_total: number; actual_total: number; forecast_total: number;
+}
+export interface CostTotals {
+  budget: number | null; planned: number; actual: number; forecast: number; variance: number; remaining: number | null;
+  consumed_pct: number | null; fixed_planned: number; fixed_actual: number; labour_planned: number; labour_actual: number;
+  state: CostState;
+}
+export interface ProjectCosts {
+  currency: string; can_edit: boolean; warn_pct: number; default_rate: number | null; done_counts_planned: boolean;
+  totals: CostTotals; nodes: CostNode[];
+  people: { id: string; name: string; rate: number | null; default_rate: boolean; hours_planned: number; hours_actual: number; planned: number; actual: number }[];
+  missing_rates: string[];
+}
+export interface PersonRate { id: string; name: string; email: string | null; has_login: boolean; rate: number | null }
+export interface PortfolioData { currency: string | null; items: PortfolioRow[]; teams: { id: string; name: string; color: string | null }[] }
 /** Couleurs proposées pour les tâches : jeu prédéfini, couleurs de l'organisation, saisie libre. */
 export interface OrgColors { palette: TaskPaletteKey; custom: { name: string; hex: string }[]; allow_free: boolean }
 export interface ChecksSettings {
@@ -910,6 +945,7 @@ export interface PublicSettings {
   radius_domains?: string[] | null;
   colors?: OrgColors;
   exports?: ExportThemes;
+  modules?: { costs: boolean; portfolio: boolean; currency: string; costs_visible_to?: "chefs" | "membres" };
 }
 export interface ChecklistTemplate {
   key: string; label: string; label_en?: string | null; items: { label: string; is_blocking: boolean }[];
@@ -922,6 +958,7 @@ export interface AllSettings {
   branding: Branding; statuses: Statuses; kinds: { items: KindDef[] }; checklists: { items: ChecklistTemplate[] };
   theme: Theme; trash: { days: number }; map: MapMove; checks: ChecksSettings; colors: OrgColors;
   exports: ExportThemes;
+  modules: ModulesSettings;
   customized: string[];
 }
 /** Modèles de check-lists proposés dans le panneau d'une tâche (mis à jour par applySettings). */
@@ -940,6 +977,10 @@ export const RADIUS: { domains: string[] | null } = { domains: null };
 export const ORG_COLORS: OrgColors = { palette: "standard", custom: [], allow_free: true };
 /** Thèmes des fichiers exportés, réglés par l'administrateur (mis à jour par applySettings). */
 export const EXPORT_THEMES: ExportThemes = { items: [], default: "classique", allow_custom: true };
+/** Modules facultatifs actifs (mis à jour par applySettings). Coupés, ils n'apparaissent nulle part. */
+export const MODULES: { costs: boolean; portfolio: boolean; currency: string; costs_visible_to?: "chefs" | "membres" } = {
+  costs: false, portfolio: false, currency: "EUR", costs_visible_to: "chefs",
+};
 /** Couleur principale de l'application : accent des thèmes d'export qui n'en fixent pas. */
 export const APP_ACCENT = { value: "#ff2e7e" };
 /** Applique la personnalisation : libellés, nom, logo, thème. */
@@ -956,6 +997,7 @@ export function applySettings(s: PublicSettings) {
   RADIUS.domains = s.radius_domains ?? null;
   Object.assign(ORG_COLORS, { palette: "standard", custom: [], allow_free: true }, s.colors);
   Object.assign(EXPORT_THEMES, { items: [], default: "classique", allow_custom: true }, s.exports);
+  Object.assign(MODULES, { costs: false, portfolio: false, currency: "EUR", costs_visible_to: "chefs" }, s.modules);
   APP_ACCENT.value = s.theme?.accent ?? s.branding.accent;
   document.title = s.branding.app_name;
   // Couleurs et apparence : variables CSS posées par le moteur de thème, sans balise style injectée.

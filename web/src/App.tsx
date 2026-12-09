@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, applySettings, BRAND, KIND_LABEL, type Project, TRASH } from "./api";
+import { api, ApiError, applySettings, BRAND, KIND_LABEL, MODULES, type Project, TRASH } from "./api";
 import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
 import { Bell } from "./components/Bell";
@@ -34,8 +34,10 @@ import { Trash } from "./views/Trash";
 import { MyTasks } from "./views/MyTasks";
 import { Home, rememberProject } from "./views/Home";
 import { Teams } from "./views/Teams";
+import { Costs } from "./views/Costs";
+import { Portfolio } from "./views/Portfolio";
 
-type Tab = "accueil" | "mestaches" | "equipes" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -113,6 +115,8 @@ export function App() {
   const list = projects.data ?? [];
   const project = (current && list.find((p) => p.id === current.id)) ?? list[0] ?? null;
   const isAdmin = !!me.data?.is_admin;
+  // Module Coûts : onglet montré à qui peut voir les montants de l'intervention ouverte.
+  const showCosts = MODULES.costs && !!project && (project.can_edit || MODULES.costs_visible_to === "membres");
   // Interventions récentes de l'accueil : celle qu'on ouvre passe en tête.
   useEffect(() => { if (project && tab !== "accueil") rememberProject(project.id); }, [project?.id, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -120,8 +124,9 @@ export function App() {
   const commands = useMemo<Command[]>(() => {
     const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
     const tabs: [Tab, string, boolean][] = [
-      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["equipes", "Équipes", true], ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["membres", "Membres", true],
-      ["nouveau", "Nouvelle intervention", true], ["corbeille", "Corbeille", true],
+      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["equipes", "Équipes", true], ["portefeuille", "Portefeuille", MODULES.portfolio],
+      ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["couts", "Coûts", showCosts], ["membres", "Membres", true],
+      ["nouveau", "Projet / Intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
       ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
     ];
@@ -153,7 +158,7 @@ export function App() {
     }
     out.push({ id: "logout", label: t("Déconnexion"), group: account, run: async () => { await api.logout(); qc.clear(); location.reload(); } });
     return out;
-  }, [list, project, isAdmin, uiLang, exporter, qc]);
+  }, [list, project, isAdmin, uiLang, exporter, qc, showCosts]);
 
   if (me.isPending || settings.isPending) return <p className="pad">{t("Chargement…")}</p>;
   if (me.isError) return <Login onDone={reloadMe} />;
@@ -162,7 +167,7 @@ export function App() {
   const tabBtn = (id: Tab, label: string) => (
     <button aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (id === "equipes") setPerson(null); }}>{t(label)}</button>
   );
-  const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "rapport" || tab === "membres";
+  const needsProject = tab === "carte" || tab === "chrono" || tab === "reip" || tab === "rapport" || tab === "membres" || tab === "couts";
 
   return (
     <div className="app">
@@ -183,7 +188,7 @@ export function App() {
                 onChange={(e) => {
                   setCurrent(list.find((p) => p.id === e.target.value) ?? null);
                   // Depuis l'accueil, choisir une intervention l'ouvre.
-                  if (tab === "accueil" || tab === "mestaches" || tab === "equipes") setTab("carte");
+                  if (tab === "accueil" || tab === "mestaches" || tab === "equipes" || tab === "portefeuille") setTab("carte");
                 }}>
                 {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.title}</option>)}
               </select>
@@ -229,12 +234,14 @@ export function App() {
           {tabBtn("accueil", "Accueil")}
           {tabBtn("mestaches", "Mes tâches")}
           {tabBtn("equipes", "Équipes")}
+          {MODULES.portfolio && tabBtn("portefeuille", "Portefeuille")}
           {tabBtn("carte", "Mind map")}
           {tabBtn("chrono", "Chronologie")}
           {tabBtn("reip", "Plan d'adressage")}
           {tabBtn("rapport", "Rapport")}
+          {showCosts && tabBtn("couts", "Coûts")}
           {tabBtn("membres", "Membres")}
-          {tabBtn("nouveau", "Nouvelle intervention")}
+          {tabBtn("nouveau", "Projet / Intervention")}
           {tabBtn("modeles", "Modèles")}
           {tabBtn("corbeille", "Corbeille")}
           {me.data.is_admin && tabBtn("comptes", "Comptes")}
@@ -268,6 +275,10 @@ export function App() {
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}
         {project && tab === "rapport" && <Report projectId={project.id} />}
+        {project && tab === "couts" && showCosts && <Costs projectId={project.id} />}
+        {tab === "portefeuille" && MODULES.portfolio && (
+          <Portfolio onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />
+        )}
         {project && tab === "membres" && (
           <Members project={project} onDeleted={() => projectDeleted(project)} />
         )}

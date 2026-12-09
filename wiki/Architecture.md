@@ -142,6 +142,19 @@ Deux façons de garder ce qui est supprimé, chacune pour une raison. Une interv
 
 Le déplacement d'une grappe (une tâche et ses sous-tâches) se fait entièrement dans le navigateur, dans `web/src/octopus.ts`, sans React ni React Flow : chaque sous-tâche est tirée vers sa place par un petit ressort, plus mou à chaque niveau, et le lien qui y mène ondule tant qu'elle n'est pas arrivée. Les positions changent par image, sans feuille de style injectée, ce qui reste compatible avec la CSP. À la fin du glisser, toutes les positions partent dans un seul `PUT /layout` et forment une seule étape d'annulation. Seules les sous-tâches déjà placées à la main sont enregistrées : celles qui suivent la disposition automatique se recalent toutes seules sur leur parent. Le réglage par défaut est dans `app_setting` (rubrique `map`), le choix de chacun dans `user_account.drag_mode`.
 
+### Disponibilités, temps passé et références (migration `0028_disponibilites_temps`)
+
+| Table | Champs principaux |
+|---|---|
+| `person_availability` | user_id, kind (conge, absence, formation, astreinte), start_at, end_at, label (motif, montré seulement à ceux qui peuvent modifier), created_by |
+| `work_pattern` | user_id, hours_per_day, work_days (1 = lundi … 7 = dimanche), note : absent, la personne suit les réglages de la vue Charge |
+| `time_entry` | project_id, node_id (vide si la tâche est à la corbeille), node_title, user_id, day, minutes (1 à 1440), note ; une ligne par personne, tâche et jour |
+| `baseline` | project_id, name, note, is_primary, start_at, end_at, window_start, window_end, items (JSON : id, parent_id, title, kind, level, start, end, duration_min de chaque ligne de la chronologie au moment où on fige) |
+
+Les droits sont dans `api/app/availability.py` (qui voit, qui modifie : soi, son manager, l'administrateur, et le chef de projet pour un intervenant sans connexion) et `api/app/timesheet.py` (qui saisit pour qui, calcul du prévu). Les routes : `GET/POST /api/availability`, `PATCH/DELETE /api/availability/{id}`, `PUT /api/people/{id}/work-pattern`, `GET /api/projects/{id}/availability` (personnes, périodes et affectations en conflit), `GET /api/projects/{id}/time`, `POST /api/projects/{id}/nodes/{node_id}/time`, `PATCH/DELETE /api/projects/{id}/time/{entry_id}`, `GET/PUT /api/people/{id}/timesheet`, les exports `…/time.csv|xlsx` et `…/timesheet.csv|xlsx`, et `GET/POST/PATCH/DELETE /api/projects/{id}/baselines` avec `GET …/baselines/{id}/compare`. La capacité de chacun dans la vue Charge est calculée dans le navigateur (`web/src/availability.ts`, testé par `tests/disponibilites.test.ts`). La corbeille garde le lien entre une tâche et son temps passé : `remove_nodes` met `time_entry.node_id` à vide, la restauration le remet.
+
+`time_entry` est la seule source du temps passé. Le module Coûts la relit (`timesheet.spent_by_node`, passé à `costs.compute`) : la main-d'œuvre réelle, c'est chaque saisie au taux de la personne qui l'a faite. L'ancien champ `plan_node.spent_min` du module Coûts est repris en saisies au passage de la migration (une par personne affectée, ou au nom du premier chef de projet, datée de l'échéance ou du début de la tâche, découpée en journées de 24 h), puis supprimé. La même reprise s'applique à l'import d'un fichier d'avant la feuille de temps et à la restauration d'une tâche mise à la corbeille avant. L'export d'une intervention emporte la feuille de temps dans une liste `time` (tâche, personne, jour, minutes, note) ; un fichier sans cette liste reste importable.
+
 ### Équipements et adressage
 
 | Table | Champs principaux |
@@ -176,7 +189,7 @@ Contraintes en base : unicité de `new_ip` par projet, `new_ip` contenue dans `n
 
 ### Modules facultatifs : coûts et portefeuille
 
-Migration `0025_couts` : `project.budget`, `plan_node.cost_planned`, `plan_node.cost_actual`, `plan_node.spent_min`, `user_account.cost_rate` (montants en `NUMERIC(14,2)`, tous facultatifs). Les réglages sont dans la rubrique `modules` de `app_setting` (`app/custom.py`, classes `CostModule` et `PortfolioModule`), coupés d'origine.
+Migration `0025_couts` : `project.budget`, `plan_node.cost_planned`, `plan_node.cost_actual`, `plan_node.spent_min` (repris en saisies de `time_entry` puis supprimé par `0028_disponibilites_temps`), `user_account.cost_rate` (montants en `NUMERIC(14,2)`, tous facultatifs). Les réglages sont dans la rubrique `modules` de `app_setting` (`app/custom.py`, classes `CostModule` et `PortfolioModule`), coupés d'origine.
 
 Le calcul est dans `app/costs.py`, sans accès à la base : dépenses saisies à tout niveau, main-d'œuvre seulement sur les tâches sans sous-tâches (durée prévue, une heure par défaut comme `schedule.DEFAULT_MIN`, ou temps passé, × taux de chaque personne affectée), cumuls par branche, prévision à terminaison. Les routes sont dans `app/routers/costs.py` : `GET /api/projects/{id}/costs`, `PUT /api/projects/{id}/budget`, `PUT /api/projects/{id}/nodes/{node_id}/costs`, `GET/PUT /api/admin/rates`, `GET /api/portfolio`. Module coupé : 404. Montants réservés aux chefs de projet par défaut (`visible_to`), écriture avec `edit_structure`, taux réservés à l'administrateur, tout au journal d'audit. Les montants ne sont jamais dans `NodeOut` : un technicien qui lit la carte ne les reçoit pas. `block_for()` ajoute la partie Coûts au rapport et aux exports seulement pour qui peut la voir. Côté interface : `web/src/costs.ts` (formats, saisie, filtres du portefeuille, testé par `tests/couts.test.ts`), `views/Costs.tsx`, `views/Portfolio.tsx`, `views/ModulesForm.tsx`, `components/CostFields.tsx`.
 

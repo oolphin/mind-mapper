@@ -17,6 +17,20 @@ from ..security import Action
 router = APIRouter(prefix="/projects", tags=["planning"])
 
 
+async def project_schedule(db: AsyncSession, project_id: uuid.UUID, from_now: bool = False) -> dict:
+    """Chronologie calculée d'une intervention (sert aussi aux disponibilités et aux références)."""
+    project = await db.get(Project, project_id)
+    nodes = list((await db.execute(select(PlanNode).where(PlanNode.project_id == project_id))).scalars().all())
+    deps = (
+        await db.execute(
+            select(NodeDependency.node_id, NodeDependency.depends_on_id)
+            .join(PlanNode, PlanNode.id == NodeDependency.node_id)
+            .where(PlanNode.project_id == project_id)
+        )
+    ).all()
+    return schedule.compute(project, nodes, [tuple(d) for d in deps], from_now=from_now)
+
+
 class WindowIn(BaseModel):
     window_start: datetime | None = None
     window_end: datetime | None = None
@@ -35,16 +49,7 @@ async def get_schedule(
     db: AsyncSession = Depends(get_db),
 ):
     """Planning calculé. from_now=true recale ce qui n'est pas fini sur l'heure actuelle."""
-    project = await db.get(Project, project_id)
-    nodes = list((await db.execute(select(PlanNode).where(PlanNode.project_id == project_id))).scalars().all())
-    deps = (
-        await db.execute(
-            select(NodeDependency.node_id, NodeDependency.depends_on_id)
-            .join(PlanNode, PlanNode.id == NodeDependency.node_id)
-            .where(PlanNode.project_id == project_id)
-        )
-    ).all()
-    return schedule.compute(project, nodes, [tuple(d) for d in deps], from_now=from_now)
+    return await project_schedule(db, project_id, from_now=from_now)
 
 
 @router.put("/{project_id}/window", response_model=WindowOut)

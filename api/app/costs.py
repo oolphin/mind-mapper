@@ -6,8 +6,11 @@ Deux sources de coût, additionnées :
   prévues (cost_planned) et réelles (cost_actual) ;
 - la main-d'œuvre, calculée seulement sur les tâches qui n'ont pas de sous-tâches, pour ne pas
   compter deux fois le même temps : durée prévue (une heure par défaut, comme la chronologie)
-  × taux horaire de chaque personne affectée pour le prévu, temps passé × taux pour le réel.
-  Chaque personne affectée est comptée sur toute la durée de la tâche, comme dans la vue Charge.
+  × taux horaire de chaque personne affectée pour le prévu. Chaque personne affectée est comptée
+  sur toute la durée de la tâche, comme dans la vue Charge.
+- le réel de la main-d'œuvre vient de la feuille de temps (table time_entry), seule source du
+  temps passé : chaque saisie compte au taux de la personne qui l'a faite. Une tâche terminée sans
+  aucune saisie peut compter son temps prévu (réglage du module).
 
 Les totaux d'une phase ou d'une tâche maître reprennent ses propres dépenses plus celles de tout
 ce qui est rangé dessous. Le total de l'intervention est la somme de toutes les tâches.
@@ -33,7 +36,7 @@ class NodeCost:
     labour_actual: float = 0.0
     hours_planned: float = 0.0
     hours_actual: float = 0.0
-    # Le temps réel vient de la durée prévue (tâche terminée sans temps saisi)
+    # Le temps réel vient de la durée prévue (tâche terminée sans aucune saisie)
     hours_assumed: bool = False
     # Une personne affectée n'a pas de taux (et aucun taux par défaut n'est réglé)
     missing_rate: bool = False
@@ -110,7 +113,9 @@ def compute(
     rates: dict[uuid.UUID, float | None],
     cfg: CostModule,
     budget: float | None = None,
+    spent: dict[uuid.UUID, dict[uuid.UUID, int]] | None = None,
 ) -> Summary:
+    """spent : minutes saisies dans la feuille de temps, par tâche puis par personne."""
     ids = {n.id for n in nodes}
     kids: dict[uuid.UUID | None, list[PlanNode]] = defaultdict(list)
     for n in nodes:
@@ -119,33 +124,56 @@ def compute(
     people: dict[uuid.UUID, PersonCost] = {}
     own: dict[uuid.UUID, NodeCost] = {}
     missing: set[uuid.UUID] = set()
+    spent = spent or {}
+
+    def rate_of(uid: uuid.UUID, hours: float, c: NodeCost) -> float:
+        rate = rates.get(uid)
+        if rate is None:
+            rate = cfg.default_rate
+        if rate is None:
+            if hours:
+                c.missing_rate = True
+                missing.add(uid)
+            return 0.0
+        return rate
+
+    def person(uid: uuid.UUID) -> PersonCost:
+        return people.setdefault(uid, PersonCost(user_id=uid, rate=rates.get(uid)))
+
     for n in nodes:
         c = NodeCost(fixed_planned=float(n.cost_planned or 0), fixed_actual=float(n.cost_actual or 0))
-        if not kids.get(n.id):
+        logged = spent.get(n.id, {})
+        leaf = not kids.get(n.id)
+        if leaf:
             # Même durée que la chronologie : sans durée saisie, une heure pour une tâche, rien pour un jalon.
             minutes = n.duration_min if n.duration_min is not None else DEFAULT_MIN.get(n.kind, 60)
-            c.hours_planned = minutes / 60
-            if n.spent_min is not None:
-                c.hours_actual = n.spent_min / 60
-            elif cfg.done_counts_planned and n.status == NodeStatus.termine:
-                c.hours_actual = c.hours_planned
-                c.hours_assumed = c.hours_planned > 0
+            each = minutes / 60
+            # Comme la feuille de temps : la durée compte pour chaque personne affectée (une au moins).
+            c.hours_planned = each * max(1, len(n.assignees))
+            assume = not logged and cfg.done_counts_planned and n.status == NodeStatus.termine and each > 0
+            c.hours_assumed = assume
             for a in n.assignees:
-                rate = rates.get(a.user_id)
-                if rate is None:
-                    rate = cfg.default_rate
-                if rate is None:
-                    if c.hours_planned or c.hours_actual:
-                        c.missing_rate = True
-                        missing.add(a.user_id)
-                    rate = 0.0
-                c.labour_planned += c.hours_planned * rate
-                c.labour_actual += c.hours_actual * rate
-                p = people.setdefault(a.user_id, PersonCost(user_id=a.user_id, rate=rates.get(a.user_id)))
-                p.hours_planned += c.hours_planned
-                p.hours_actual += c.hours_actual
-                p.planned += c.hours_planned * rate
-                p.actual += c.hours_actual * rate
+                rate = rate_of(a.user_id, each, c)
+                c.labour_planned += each * rate
+                p = person(a.user_id)
+                p.hours_planned += each
+                p.planned += each * rate
+                if assume:
+                    c.hours_actual += each
+                    c.labour_actual += each * rate
+                    p.hours_actual += each
+                    p.actual += each * rate
+            if assume and not n.assignees:
+                c.hours_actual = c.hours_planned
+        # Le réel vient de la feuille de temps : chaque saisie au taux de la personne qui l'a faite.
+        for uid, mins in logged.items():
+            hours = mins / 60
+            rate = rate_of(uid, hours, c)
+            c.hours_actual += hours
+            c.labour_actual += hours * rate
+            p = person(uid)
+            p.hours_actual += hours
+            p.actual += hours * rate
         own[n.id] = c
 
     done: set[uuid.UUID] = set()

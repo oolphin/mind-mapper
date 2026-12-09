@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { focusNode } from "../components/CommandPalette";
 import { Icon } from "../components/Icon";
+import { AvailabilityEditor } from "../components/Availability";
 import { initials } from "../components/ModeSwitch";
 import { fmtDate, fmtDateTime, t } from "../i18n";
 import { BUCKETS, groupTasks, loadLevel, matchTeam, TEAM_COLORS, type TaskBucket, teamColor } from "../teamsView";
@@ -428,6 +429,7 @@ function PersonBody({ p, self, onOpen, onTeam }: { p: PersonProfile; self: boole
           <span className={`pkpi${late ? " late" : ""}`}><b>{late}</b>{t("en retard")}</span>
         </div>
       </header>
+      <AvailabilityEditor personId={p.id} />
       <div className="card stackv">
         <div className="tsec"><h3>{t("Équipes")}</h3><span className="seccount">{p.teams.length}</span></div>
         {p.teams.length === 0 ? <p className="wempty">{t("Dans aucune équipe.")}</p> : (

@@ -18,7 +18,7 @@ Pour les coûts :
 - **Taux horaire par défaut** : celui des personnes qui n'ont pas le leur. Laissé vide, leur temps ne coûte rien, et l'écran le signale.
 - **Seuil d'alerte** : à partir de quelle part du budget dépensée le projet passe « à surveiller » (90 % d'origine).
 - **Qui voit les montants** : les chefs de projet et l'administrateur (réglage d'origine), ou tous les membres de l'intervention. Dans le second cas, techniciens et lecteurs voient les chiffres sans pouvoir les changer.
-- **Temps prévu compté comme passé** : une tâche terminée sans temps passé saisi compte sa durée prévue. Pratique quand personne ne pointe ; à décocher si l'équipe saisit toujours ses heures.
+- **Temps prévu compté comme passé** : une tâche terminée sur laquelle personne n'a rien saisi dans la feuille de temps compte sa durée prévue. Pratique quand personne ne pointe ; à décocher si l'équipe saisit toujours ses heures.
 
 Juste en dessous, la liste des **taux horaires** de chaque personne, intervenants sans compte compris. Seul l'administrateur la voit. Un taux vide reprend le taux par défaut.
 
@@ -35,7 +35,7 @@ L'onglet **Coûts** apparaît à côté du Rapport pour qui a le droit de voir l
 Deux sortes de coûts s'additionnent :
 
 1. **Les dépenses** que vous saisissez sur une tâche, une phase ou un jalon : matériel, licences, sous-traitance, transport. Une valeur prévue, une valeur réelle.
-2. **La main-d'œuvre**, calculée : heures × taux horaire de chaque personne affectée. Le prévu part de la durée prévue de la tâche (une heure par défaut, comme dans la chronologie), le réel du temps passé saisi. Deux personnes sur une tâche de 3 h, c'est 3 h chacune, comme dans la vue Charge.
+2. **La main-d'œuvre**, calculée. Le prévu, c'est la durée prévue de la tâche (une heure par défaut, comme dans la chronologie) × le taux horaire de chaque personne affectée : deux personnes sur une tâche de 3 h, c'est 3 h chacune, comme dans la vue Charge. Le réel vient de la [feuille de temps](Disponibilités-et-temps-passé) : chaque saisie compte au taux de la personne qui l'a faite. Si Karim a passé 3 h 15 sur une tâche et qu'il coûte 70 € de l'heure, la tâche a coûté 227,50 € de main-d'œuvre, même si Julie y était affectée aussi et n'a rien saisi.
 
 La main-d'œuvre ne se compte que sur les tâches qui n'ont pas de sous-tâches : une tâche maître regroupe le temps de ses sous-tâches, on ne le compte pas deux fois. Les dépenses, elles, se saisissent à n'importe quel niveau. Une ligne en gras (phase ou tâche maître) affiche son total avec tout ce qui est rangé dessous.
 
@@ -49,13 +49,15 @@ En haut de l'onglet :
 
 La pastille à côté du budget résume la situation : **Dans le budget**, **À surveiller** (seuil d'alerte atteint, ou prévu déjà supérieur au budget), **Budget dépassé** (réel ou prévision au-delà du budget).
 
-Les montants s'écrivent comme on en a l'habitude : `1 234,50`, `1234.5` ou `2 000 €`. Le temps passé accepte `1,5`, `2h30` ou `90 min`. Tout s'enregistre en quittant le champ.
+Les montants s'écrivent comme on en a l'habitude : `1 234,50`, `1234.5` ou `2 000 €`, et s'enregistrent en quittant le champ.
+
+Le temps passé ne se tape pas ici : il n'existe qu'à un endroit, la feuille de temps (onglet **Temps**, ou bloc « Temps passé » du panneau d'une tâche). L'onglet Coûts le relit. Une valeur suivie d'un astérisque est le temps prévu d'une tâche terminée sans saisie, compté comme passé selon le réglage ci-dessus.
 
 En bas, la **main-d'œuvre par personne** : taux appliqué (avec la mention « par défaut » le cas échéant), heures prévues et passées, montants.
 
 ## Dans le panneau d'une tâche
 
-Le même bloc se retrouve dans le panneau de la tâche, sous le planning : dépense prévue, dépense réelle, temps passé, et le total avec les sous-tâches.
+Le même bloc se retrouve dans le panneau de la tâche, sous le planning : dépense prévue, dépense réelle, le temps passé relu dans la feuille de temps, et le total avec les sous-tâches. Juste en dessous, le bloc « Temps passé » sert à saisir ou corriger ce temps.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/sombre/couts-panneau.png"><img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/couts-panneau.png" alt="Bloc Coûts dans le panneau de la tâche Préconfig. switchs cœur : 3 200 € prévus, 3 480 € réels, 8 h passées" width="360"></picture>
 
@@ -95,4 +97,4 @@ Un technicien qui exporte la même vue, quand les montants sont réservés aux c
 
 ## Ce qui est enregistré
 
-Chaque changement de budget, de montant, de temps passé ou de taux horaire passe au journal d'audit, avec l'ancienne et la nouvelle valeur.
+Chaque changement de budget, de montant ou de taux horaire passe au journal d'audit, avec l'ancienne et la nouvelle valeur.

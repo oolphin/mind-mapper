@@ -21,6 +21,7 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Chronologie et retour arrière](Chronologie-et-retour-arrière)** : Gantt, chemin critique, point de non-retour.
 - **[Les vues](Les-vues)** : arbre, liste, tableau, calendrier, charge, accueil et Mes tâches, rangement libre des tâches.
 - **[Équipes](Équipes)** : équipes autonomes, managers, intervenants, tâches partagées et fiche d'un membre.
+- **[Disponibilités et temps passé](Disponibilités-et-temps-passé)** : congés, astreintes et temps partiel pris en compte dans la charge, feuille de temps, prévu et réel, exports.
 - **[Diagrammes](Diagrammes)** : trente-huit types, du PERT à la courbe en S, registres de pilotage.
 - **[Plan d'adressage](Plan-d'adressage)** : anciens et nouveaux réseaux, contrôle des adresses.
 - **[Jour J](Jour-J)** : l'écran de la nuit d'intervention.

@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError, type CostNode, MODULES, type PlanNode, type ProjectCosts } from "../api";
-import { formatMoney, minutesToHours, parseAmount, parseHours } from "../costs";
+import { formatMoney, parseAmount } from "../costs";
+import { fmtHours } from "../duration";
 import { lang, t } from "../i18n";
 
 /** Montant saisi à la main, enregistré à la sortie du champ. */
@@ -26,24 +27,9 @@ export function AmountInput({ value, label, disabled, onSave, hideLabel }: {
   return <label>{label}{input}{bad && <span className="err small">{t("Montant illisible.")}</span>}</label>;
 }
 
-/** Temps passé en heures (1,5 ; 2h30 ; 90 min), rangé en minutes. */
-export function HoursInput({ value, label, disabled, onSave, hideLabel, placeholder }: {
-  value: number | null; label: string; disabled?: boolean; onSave: (v: number | null) => void; hideLabel?: boolean; placeholder?: string;
-}) {
-  const [bad, setBad] = useState(false);
-  const input = (
-    <input key={String(value)} className="amount" inputMode="decimal" disabled={disabled} aria-invalid={bad} placeholder={placeholder}
-      aria-label={hideLabel ? label : undefined} defaultValue={minutesToHours(value)} title={t("Exemples : 1,5 ; 2h30 ; 90 min")}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
-      onBlur={(e) => {
-        const v = parseHours(e.target.value);
-        if (v === undefined || (v !== null && v > 60 * 24 * 60)) { setBad(true); return; }
-        setBad(false);
-        if (v !== value) onSave(v);
-      }} />
-  );
-  if (hideLabel) return input;
-  return <label>{label}{input}{bad && <span className="err small">{t("Durée illisible. Exemples : 1,5 ; 2h30.")}</span>}</label>;
+/** Heures lisibles, écrites comme dans la feuille de temps (3 h 15). */
+export function hoursText(h: number): string {
+  return fmtHours(h * 60);
 }
 
 /** Coûts d'un projet, partagés entre l'onglet Coûts et le panneau des tâches. 403 : rien n'est affiché. */
@@ -59,7 +45,7 @@ export function useProjectCosts(projectId: string, allowed = true) {
 export function useSaveNodeCosts(projectId: string, onError?: (e: Error) => void) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Partial<Pick<CostNode, "cost_planned" | "cost_actual" | "spent_min">> }) =>
+    mutationFn: ({ id, body }: { id: string; body: Partial<Pick<CostNode, "cost_planned" | "cost_actual">> }) =>
       api.setNodeCosts(projectId, id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["costs", projectId] }),
     onError,
@@ -89,9 +75,11 @@ export function NodeCosts({ projectId, node, hasChildren, canEdit, onError }: {
         <AmountInput label={t("Dépense réelle")} value={c.cost_actual} disabled={ro} onSave={(v) => save.mutate({ id: node.id, body: { cost_actual: v } })} />
       </div>
       {!hasChildren && (
-        <HoursInput label={t("Temps passé (heures)")} value={c.spent_min} disabled={ro}
-          placeholder={c.hours_assumed ? t("{h} h (temps prévu)", { h: c.hours_planned }) : ""}
-          onSave={(v) => save.mutate({ id: node.id, body: { spent_min: v } })} />
+        <p className="note">
+          {c.hours_assumed
+            ? t("Rien de saisi sur cette tâche terminée : son temps prévu ({h}) compte comme passé.", { h: hoursText(c.hours_actual) })
+            : t("Temps passé : {h}, pris dans la feuille de temps (bloc « Temps passé » ou onglet Temps).", { h: hoursText(c.hours_actual) })}
+        </p>
       )}
       {hasChildren && <p className="note">{t("La main-d'œuvre se compte sur les sous-tâches, avec leur durée prévue et leur temps passé.")}</p>}
       <p className="note">

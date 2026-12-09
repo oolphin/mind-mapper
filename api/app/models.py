@@ -2,12 +2,13 @@
 
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -347,11 +348,10 @@ class PlanNode(Timestamped, Base):
     # Couleur de repérage choisie par l'équipe (#rrggbb) ; vide = pas de couleur, la tâche prend
     # alors à l'écran celle de son parent le plus proche qui en a une.
     color: Mapped[str | None] = mapped_column(String(7))
-    # Module Coûts : dépenses hors main-d'œuvre (matériel, licences, sous-traitance), prévues et réelles,
-    # et temps réellement passé sur la tâche (minutes). La main-d'œuvre se calcule avec les taux.
+    # Module Coûts : dépenses hors main-d'œuvre (matériel, licences, sous-traitance), prévues et réelles.
+    # La main-d'œuvre se calcule avec les taux ; le temps passé vient de time_entry (feuille de temps).
     cost_planned: Mapped[float | None] = mapped_column(Money)
     cost_actual: Mapped[float | None] = mapped_column(Money)
-    spent_min: Mapped[int | None] = mapped_column(Integer)
     checklist: Mapped[list["ChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="ChecklistItem.position", lazy="selectin"
     )
@@ -710,6 +710,101 @@ class ExportTemplate(Timestamped, Base):
     # Poser tableaux et graphiques sur un panneau clair (modèle à fond sombre)
     panel: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class AvailabilityKind(enum.StrEnum):
+    # Absences : la personne ne travaille pas sur la période.
+    conge = "conge"
+    absence = "absence"
+    formation = "formation"
+    # Astreinte : la personne est joignable hors heures ouvrées ; elle reste disponible.
+    astreinte = "astreinte"
+
+
+ABSENT_KINDS = {AvailabilityKind.conge, AvailabilityKind.absence, AvailabilityKind.formation}
+
+
+class Availability(Base):
+    """Période de congé, d'absence, de formation ou d'astreinte d'une personne.
+
+    Saisie par la personne elle-même, par un manager d'une de ses équipes, par un administrateur
+    ou, pour un intervenant sans connexion, par un chef de projet d'une intervention où il travaille.
+    Voir app/availability.py.
+    """
+
+    __tablename__ = "person_availability"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[AvailabilityKind] = mapped_column(E(AvailabilityKind))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    label: Mapped[str | None] = mapped_column(String(160))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class WorkPattern(Base):
+    """Rythme de travail d'une personne : heures par jour et jours travaillés (temps partiel).
+
+    Absent : la personne suit les réglages de la vue Charge (7 h, du lundi au vendredi).
+    """
+
+    __tablename__ = "work_pattern"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    hours_per_day: Mapped[float | None] = mapped_column(Float)
+    # Jours travaillés, 1 = lundi … 7 = dimanche
+    work_days: Mapped[list[int] | None] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class TimeEntry(Base):
+    """Temps passé par une personne sur une tâche, un jour donné : une ligne par personne, tâche et jour.
+
+    La tâche peut partir à la corbeille : node_id passe alors à vide, le temps reste compté sur
+    l'intervention (node_title garde l'intitulé) et revient sur la tâche si on la restaure.
+    """
+
+    __tablename__ = "time_entry"
+    __table_args__ = (
+        UniqueConstraint("node_id", "user_id", "day", name="time_entry_node_user_day_key"),
+        CheckConstraint("minutes > 0 AND minutes <= 1440", name="time_entry_minutes_range"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plan_node.id", ondelete="SET NULL"), index=True)
+    node_title: Mapped[str] = mapped_column(String(200))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    minutes: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class Baseline(Base):
+    """Planning de référence : la chronologie figée à un moment, pour mesurer les glissements.
+
+    items garde, pour chaque ligne de la chronologie, son intitulé, son parent, son type, son
+    début, sa fin et sa durée au moment où l'on a figé. Une seule référence est « principale » :
+    c'est elle que la Chronologie compare par défaut.
+    """
+
+    __tablename__ = "baseline"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    items: Mapped[list[dict]] = mapped_column(Json, default=list)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class AppSetting(Base):

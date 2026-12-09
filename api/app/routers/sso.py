@@ -26,7 +26,7 @@ from .. import audit, bruteforce, secretbox
 from ..config import get_settings
 from ..db import get_db
 from ..deps import client_ip, require_admin
-from ..models import SsoFlow, SsoIdentity, Team, User
+from ..models import AccountLock, SsoFlow, SsoIdentity, Team, User
 from ..security import token_digest, totp_step
 from ..sso import accounts, oidc, saml
 from ..sso import settings as ss
@@ -250,6 +250,20 @@ async def _finish(
         await db.commit()
         return _back(f"/?sso_error={decision.reason}")
     user = await accounts.apply(db, p, ident, decision, ip)
+    # Verrouillage permanent posé après des échecs répétés : il tient aussi pour le SSO, seul un
+    # administrateur le lève. Un blocage temporaire, lui, ne gêne pas le SSO (le fournisseur a
+    # authentifié la personne, et la réussite remet le compteur à zéro comme une connexion locale).
+    if user.email and await db.get(AccountLock, bruteforce.normalize(user.email)) is not None:
+        await audit.record(
+            db,
+            user_id=user.id,
+            ip=ip,
+            action="sso_refused",
+            object_type="sso",
+            after={"provider": p.id, "reason": "locked", "email": ident.email},
+        )
+        await db.commit()
+        return _back("/?sso_error=locked")
     if user.mfa_secret:
         # Double authentification de l'application : un dernier écran demande le code
         token = await _new_flow(db, p, "mfa", {"user": str(user.id)})
@@ -380,11 +394,15 @@ async def sso_mfa(
     wait = await bruteforce.wait(db, email, ip)
     if wait:
         raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, bruteforce.wait_message(wait), headers={"Retry-After": str(wait)}
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            bruteforce.wait_message(wait),
+            headers={"Retry-After": bruteforce.retry_after(wait)},
         )
     step = totp_step(user.mfa_secret, body.otp, user.mfa_last_step)
     if step is None:
-        await bruteforce.record(db, email, ip, "failed")
+        await bruteforce.record(
+            db, email, ip, "failed", agent=(request.headers.get("user-agent") or "")[:300], source="sso"
+        )
         await audit.record(
             db,
             user_id=user.id,

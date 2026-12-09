@@ -555,13 +555,15 @@ async def open_portal(body: SessionIn, request: Request, response: Response, db:
     wait = await bruteforce.ip_wait(db, ip)
     if wait:
         raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, bruteforce.wait_message(wait), headers={"Retry-After": str(wait)}
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            bruteforce.wait_message(wait),
+            headers={"Retry-After": bruteforce.retry_after(wait)},
         )
     a = (
         await db.execute(select(PortalAccess).where(PortalAccess.token_hash == token_digest(body.token)))
     ).scalar_one_or_none()
     if a is None or not _active(a):
-        await bruteforce.record(db, "portal:?", ip, "failed")
+        await bruteforce.record(db, "portal:?", ip, "failed", source="portal")
         await db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Lien invalide, expiré ou retiré")
     if a.locked_until and _aware(a.locked_until) > _now():
@@ -576,7 +578,7 @@ async def open_portal(body: SessionIn, request: Request, response: Response, db:
             a.failed = (a.failed or 0) + 1
             if a.failed >= MAX_FAILURES:
                 a.locked_until, a.failed = _now() + LOCK, 0
-            await bruteforce.record(db, f"portal:{a.id}", ip, "failed")
+            await bruteforce.record(db, f"portal:{a.id}", ip, "failed", source="portal")
             await audit.record(
                 db,
                 user_id=None,

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     api_port: int = 8000
     # Dossier d'échange avec le service root qui installe les certificats (mind-mapper-tls).
     tls_state_dir: str = "/var/lib/mind-mapper/tls"
+    # Dossier d'échange avec le service root qui lit les journaux système (mind-mapper-journaux).
+    journal_dir: str = "/var/lib/mind-mapper/journaux"
     # Clé qui chiffre les secrets gardés en base (secret partagé RADIUS). Générée par l'installation.
     secret_key: str = ""
     # Envoi des rapports planifiés par l'API elle-même (une vérification par minute).

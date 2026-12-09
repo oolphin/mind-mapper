@@ -306,6 +306,24 @@ MESSAGES: dict[str, str] = {
     "Trop de tentatives. Réessayez dans {n} minute.": "Too many attempts. Try again in {n} minute.",
     "Trop de tentatives. Réessayez dans {n} minutes.": "Too many attempts. Try again in {n} minutes.",
     "Trop de requêtes, ralentissez.": "Too many requests, slow down.",
+    # Journaux
+    "Erreur interne du serveur": "Internal server error",
+    "Indiquez le serveur syslog": "Enter the syslog server",
+    "indiquez le serveur syslog": "enter the syslog server",
+    "nom ou adresse du serveur invalide": "invalid server name or address",
+    "Message envoyé à {target}": "Message sent to {target}",
+    "Échec de l'envoi : {reason}": "Sending failed: {reason}",
+    "Journaux système indisponibles : le service mind-mapper-journaux n'est pas installé sur ce serveur "
+    "(relancez l'installation pour l'ajouter)": (
+        "System logs unavailable: the mind-mapper-journaux service is not installed on this server "
+        "(run the installer again to add it)"
+    ),
+    "Le service mind-mapper-journaux n'a pas répondu : voir « systemctl status mind-mapper-journaux »": (
+        "The mind-mapper-journaux service did not answer: see “systemctl status mind-mapper-journaux”"
+    ),
+    "Compte verrouillé après trop d'échecs. Un administrateur doit le déverrouiller.": (
+        "Account locked after too many failures. An administrator has to unlock it."
+    ),
     "Origine refusée": "Origin refused",
     "Requête trop volumineuse": "Request too large",
     # Mots de passe

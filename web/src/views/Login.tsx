@@ -26,7 +26,10 @@ function PlanSketch() {
 interface Challenge { token: string; prompt: string; email: string; otp: string }
 
 function loginError(err: unknown): string {
-  if (err instanceof ApiError && err.status === 429) return t("Trop de tentatives. Réessayez dans quelques minutes.");
+  if (err instanceof ApiError && err.status === 429) {
+    // Le serveur précise l'attente, ou dit qu'un administrateur doit rouvrir le compte.
+    return typeof err.detail === "string" ? err.detail : t("Trop de tentatives. Réessayez dans quelques minutes.");
+  }
   if (err instanceof ApiError && err.status === 503) {
     return t("Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.");
   }
@@ -50,6 +53,7 @@ const SSO_ERRORS: Record<string, string> = {
   expired: "La connexion SSO a expiré ou a déjà servi. Recommencez.",
   invalid: "La réponse du fournisseur d'identité a été refusée. L'administrateur trouvera le détail dans le journal de sécurité.",
   unavailable: "Le fournisseur d'identité ne répond pas. Les comptes locaux restent utilisables.",
+  locked: "Ce compte est verrouillé après trop d'échecs de connexion. Un administrateur doit le déverrouiller.",
 };
 
 function ssoReturn(): { error: string; mfa: boolean } {

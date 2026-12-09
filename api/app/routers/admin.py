@@ -141,7 +141,7 @@ async def reset_password(
     user.locked_until = None
     user.mfa_last_step = None
     if user.email:
-        await bruteforce.record(db, bruteforce.normalize(user.email), None, "reset")
+        await bruteforce.unlock(db, bruteforce.normalize(user.email))
     await db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     await audit.record(
         db, user_id=admin.id, ip=client_ip(request), action="password_reset", object_type="user", object_id=user.id
@@ -158,7 +158,7 @@ async def unlock(
     user.failed_logins = 0
     user.locked_until = None
     if user.email:
-        await bruteforce.record(db, bruteforce.normalize(user.email), None, "reset")
+        await bruteforce.unlock(db, bruteforce.normalize(user.email))
     await audit.record(
         db, user_id=admin.id, ip=client_ip(request), action="user_unlock", object_type="user", object_id=user.id
     )

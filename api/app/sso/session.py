@@ -24,7 +24,14 @@ async def open_session(
     cfg = get_settings()
     now = datetime.now(UTC)
     if user.email:
-        await bruteforce.record(db, bruteforce.normalize(user.email), ip, "ok")
+        await bruteforce.record(
+            db,
+            bruteforce.normalize(user.email),
+            ip,
+            "ok",
+            agent=(request.headers.get("user-agent") or "")[:300],
+            source="sso",
+        )
     user.failed_logins = 0
     user.locked_until = None
     user.last_login_at = now

@@ -14,6 +14,7 @@ import { Customize } from "./views/Customize";
 import { Deliverables } from "./views/Deliverables";
 import { DayJ } from "./views/DayJ";
 import { NotifyAdmin } from "./views/NotifyAdmin";
+import { Logs } from "./views/Logs";
 import { RadiusAdmin } from "./views/RadiusAdmin";
 import { SsoAdmin } from "./views/SsoAdmin";
 import { PortalAdmin } from "./views/PortalAdmin";
@@ -43,7 +44,7 @@ import { Teams } from "./views/Teams";
 import { Costs } from "./views/Costs";
 import { Portfolio } from "./views/Portfolio";
 
-type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "sso" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "sso" | "journaux" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -138,7 +139,7 @@ export function App() {
       ["changements", "Changements", true], ["livrables", "Livrables", true], ["membres", "Membres", true],
       ["nouveau", "Projet / Intervention", true], ["corbeille", "Corbeille", true],
       ["comptes", "Comptes", isAdmin], ["perso", "Personnalisation", isAdmin], ["serveur", "Serveur", isAdmin],
-      ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["sso", "SSO", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
+      ["notifs", "Notifications", isAdmin], ["radius", "RADIUS", isAdmin], ["sso", "SSO", isAdmin], ["journaux", "Journaux", isAdmin], ["motdepasse", "Mon compte et mot de passe", true],
     ];
     const out: Command[] = tabs.filter(([, , ok]) => ok).map(([id, label]) => ({
       id: `tab:${id}`, label: t(label), group: go, run: () => setTab(id),
@@ -263,6 +264,7 @@ export function App() {
           {me.data.is_admin && tabBtn("notifs", "Notifications")}
           {me.data.is_admin && tabBtn("radius", "RADIUS")}
           {me.data.is_admin && tabBtn("sso", "SSO")}
+          {me.data.is_admin && tabBtn("journaux", "Journaux")}
         </nav>
       </header>
       <main key={tab} className={tab === "carte" || tab === "chrono" ? "tight" : undefined}>
@@ -318,6 +320,7 @@ export function App() {
         {tab === "notifs" && me.data.is_admin && <NotifyAdmin />}
         {tab === "radius" && me.data.is_admin && <RadiusAdmin />}
         {tab === "sso" && me.data.is_admin && <SsoAdmin />}
+        {tab === "journaux" && me.data.is_admin && <Logs mfaActive={me.data.mfa_enabled} />}
         {tab === "motdepasse" && (
           <div className="stackv">
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />

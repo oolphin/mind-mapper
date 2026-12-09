@@ -100,7 +100,7 @@ async def apply(db: AsyncSession, user: User, c: Choices) -> Result:
     # Un administrateur sans TOTP doit le configurer à sa prochaine connexion.
     user.must_enroll_mfa = not user.mfa_secret
     if user.email:
-        await bruteforce.record(db, bruteforce.normalize(user.email), None, "reset")
+        await bruteforce.unlock(db, bruteforce.normalize(user.email))
     for ip in c.unblock_ips:
         await bruteforce.record(db, "", ip, "reset")
     sessions = (

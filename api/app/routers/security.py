@@ -56,12 +56,24 @@ EVENTS = (
     "login_new_ip",
     "sessions_closed",
     "security_policy",
+    "account_locked",
+    "lockout_policy",
+    "logs_settings",
+    "logs_export",
+    "syslog_test",
 )
 
 
 class Blocked(BaseModel):
     value: str
     seconds: int
+    # Verrouillé jusqu'à l'intervention d'un administrateur
+    permanent: bool = False
+    failures: int = 0
+    last_ip: str | None = None
+    since: datetime | None = None
+    # Compte qui porte cet identifiant (vide si l'identifiant ne correspond à aucun compte)
+    account: str | None = None
 
 
 class Event(BaseModel):
@@ -88,6 +100,7 @@ class Policy(BaseModel):
 class SecurityOut(BaseModel):
     policy: Policy
     accounts: custom.AccountSecurity
+    lockout: custom.Lockout
     blocked_emails: list[Blocked]
     blocked_ips: list[Blocked]
     events: list[Event]
@@ -101,6 +114,14 @@ class AccountPolicyIn(BaseModel):
     """Nouvelle politique des comptes, avec le mot de passe (et le code TOTP) de l'administrateur."""
 
     accounts: custom.AccountSecurity
+    password: str = Field(min_length=1, max_length=256)
+    otp: str | None = Field(default=None, max_length=12)
+
+
+class LockoutIn(BaseModel):
+    """Nouveau réglage du verrouillage, avec le mot de passe (et le code TOTP) de l'administrateur."""
+
+    lockout: custom.Lockout
     password: str = Field(min_length=1, max_length=256)
     otp: str | None = Field(default=None, max_length=12)
 
@@ -140,8 +161,28 @@ async def overview(_: User = Depends(require_admin), db: AsyncSession = Depends(
     plain = (
         await db.execute(select(func.count()).where(User.mfa_secret.is_not(None), User.mfa_secret.not_like("v1:%")))
     ).scalar_one()
+    lockout = await custom.load(db, "lockout")
+    names = dict(
+        (
+            await db.execute(
+                select(User.email, User.display_name).where(User.email.in_([b["value"] for b in blocked["emails"]]))
+            )
+        ).all()
+    )
+    for b in blocked["emails"]:
+        b["account"] = names.get(b["value"])
+    # Valeurs en vigueur : celles de l'écran Sécurité, qui priment sur api.env
+    effective = {k: getattr(cfg, k) for k in Policy.model_fields} | {
+        "login_max_failures": lockout.max_failures,
+        "login_lock_minutes": lockout.lock_minutes,
+        "login_lock_max_minutes": lockout.max_minutes,
+        "login_ip_max_failures": lockout.ip_max_failures,
+        "login_ip_window_minutes": lockout.ip_window_minutes,
+        "login_ip_lock_minutes": lockout.ip_lock_minutes,
+    }
     return SecurityOut(
-        policy=Policy(**{k: getattr(cfg, k) for k in Policy.model_fields}),
+        policy=Policy(**effective),
+        lockout=lockout,
         accounts=await custom.load(db, "account_security"),
         totp_encrypted=secretbox.available(),
         totp_plain_count=plain,
@@ -158,7 +199,7 @@ async def unblock(
 ):
     if body.kind == "email":
         email = bruteforce.normalize(body.value)
-        await bruteforce.record(db, email, None, "reset")
+        await bruteforce.unlock(db, email)
         user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
         if user:
             user.locked_until = None
@@ -205,3 +246,25 @@ async def save_account_policy(
     )
     await db.commit()
     return value
+
+
+@router.put("/lockout", response_model=custom.Lockout)
+async def save_lockout(
+    body: LockoutIn, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Seuils de verrouillage. Ressaisie du mot de passe, comme pour la politique des comptes :
+    relâcher ces seuils ouvre la porte à la force brute."""
+    await reauthenticate(db, request, admin, body.password, body.otp)
+    before = await custom.load(db, "lockout")
+    await custom.save(db, "lockout", body.lockout)
+    await audit.record(
+        db,
+        user_id=admin.id,
+        ip=client_ip(request),
+        action="lockout_policy",
+        object_type="server",
+        before=before.model_dump(),
+        after=body.lockout.model_dump(),
+    )
+    await db.commit()
+    return body.lockout

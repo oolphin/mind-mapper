@@ -208,7 +208,8 @@ uninstall() {
 
   log "Arrêt des services"
   for unit in mind-mapper-api.service mind-mapper-backup.timer mind-mapper-backup.service \
-              mind-mapper-tls.path mind-mapper-tls.service; do
+              mind-mapper-tls.path mind-mapper-tls.service \
+              mind-mapper-journaux.path mind-mapper-journaux.service; do
     systemctl disable -q --now "$unit" 2>/dev/null || true
     rm -f "/etc/systemd/system/$unit"
   done
@@ -1011,8 +1012,21 @@ UMask=0077
 Environment=PGHOST=@PGHOST@ PGPORT=@PGPORT@
 ExecStart=/bin/sh -c 'pg_dump --format=custom mindmapper > /var/backups/mind-mapper/mindmapper-$(date +%%Y%%m%%d-%%H%%M).dump'
 ExecStartPost=/usr/bin/find /var/backups/mind-mapper -name "mindmapper-*.dump" -mtime +14 -delete
+# Conservation du journal d'audit (onglet Journaux) : le compte de l'application n'a pas le droit
+# d'y effacer quoi que ce soit, c'est donc la sauvegarde, sous le compte postgres, qui élague,
+# une fois la copie du jour faite.
+ExecStartPost=/bin/sh -c 'psql -q -X -d mindmapper -f @PREFIX@/elagage-audit.sql'
 EOF
-sed -i "s|@PGHOST@|$PG_SOCKET|; s|@PGPORT@|$PG_PORT|" /etc/systemd/system/mind-mapper-backup.service
+sed -i "s|@PGHOST@|$PG_SOCKET|; s|@PGPORT@|$PG_PORT|; s|@PREFIX@|$PREFIX|" /etc/systemd/system/mind-mapper-backup.service
+cat > "$PREFIX/elagage-audit.sql" <<'SQL'
+-- Lignes du journal d'audit plus anciennes que la durée choisie dans l'onglet Journaux (0 = tout garder)
+DELETE FROM audit_log a
+ USING app_setting s
+ WHERE s.key = 'logs'
+   AND COALESCE((s.value->>'audit_days')::int, 0) > 0
+   AND a.at < now() - make_interval(days => (s.value->>'audit_days')::int);
+SQL
+chmod 644 "$PREFIX/elagage-audit.sql"
 
 # --- Certificats HTTPS -------------------------------------------------------------------
 # L'API tourne sans droits : quand un administrateur dépose un certificat dans l'interface,
@@ -1152,6 +1166,13 @@ server {
     add_header X-Frame-Options DENY always;
 
     root $PREFIX/web/dist;
+
+    # Journaux : fichiers habituels de nginx, et copie dans le journal systemd pour l'onglet
+    # Journaux de l'interface (étiquette mind_mapper_proxy).
+    access_log /var/log/nginx/access.log;
+    access_log syslog:server=unix:/dev/log,tag=mind_mapper_proxy,nohostname combined;
+    error_log /var/log/nginx/error.log;
+    error_log syslog:server=unix:/dev/log,tag=mind_mapper_proxy,nohostname warn;
 
     location = /api/auth/login {
         limit_req zone=mm_login burst=10 nodelay;
@@ -1442,6 +1463,108 @@ SystemCallArchitectures=native
 LimitCORE=0
 EOF
 
+# --- Journaux système ---------------------------------------------------------------------
+# L'API n'a pas accès au journal du système. Pour l'onglet Journaux, elle dépose une demande
+# dans /var/lib/mind-mapper/journaux ; mind-mapper-journaux.service (root) y répond avec les
+# seules lignes des services de Mind Mapper, du proxy et de PostgreSQL, jamais le reste.
+install -d -o mindmapper -g mindmapper -m 750 /var/lib/mind-mapper/journaux
+cat > "$PREFIX/bin/mind-mapper-journaux" <<'HELPER'
+#!/bin/bash
+# Mind Mapper - lecture des journaux systemd demandée depuis l'onglet Journaux.
+# Chaque demande (demande-<id>.json, déposée par l'API) contient source, lines, priority et
+# since. Tout est vérifié ici : seules les unités listées ci-dessous peuvent être lues.
+set -uo pipefail
+umask 077
+DIR=/var/lib/mind-mapper/journaux
+ENV_FILE=/etc/mind-mapper/api.env
+PROXY="$(sed -n 's/^MM_PROXY=//p' "$ENV_FILE" 2>/dev/null | tail -1 | tr -d "'\"")"
+FIELDS=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER
+
+answer() {  # answer ID : écrit la réponse (stdin) de façon atomique, lisible par l'API
+  local tmp
+  tmp="$(mktemp "$DIR/.reponse.XXXXXX")" || return 1
+  cat > "$tmp"
+  chown mindmapper:mindmapper "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$DIR/reponse-$1.json"
+}
+
+field() { sed -n "s/^$1=//p" "$2" | head -1; }
+
+shopt -s nullglob
+for req in "$DIR"/demande-*.json; do
+  name="${req##*/}"; id="${name#demande-}"; id="${id%.json}"
+  if [[ -L $req || ! -f $req || ! $id =~ ^[a-f0-9]{16}$ ]]; then rm -f "$req"; continue; fi
+  source="$(field source "$req")"; lines="$(field lines "$req")"
+  prio="$(field priority "$req")"; since="$(field since "$req")"
+  rm -f "$req"
+  [[ $lines =~ ^[0-9]{1,4}$ ]] || lines=500
+  [[ $prio =~ ^[0-7]$ ]] || prio=6
+  args=(--no-pager -o json "--output-fields=$FIELDS" -n "$lines" -p "$prio")
+  [[ $since =~ ^@[0-9]{1,12}$ ]] && args+=(--since "$since")
+  case "$source" in
+    api) sel=(-u mind-mapper-api.service) ;;
+    tls) sel=(-u mind-mapper-tls.service -u mind-mapper-journaux.service) ;;
+    backup) sel=(-u mind-mapper-backup.service) ;;
+    database) sel=(-u 'postgresql*') ;;
+    proxy)
+      if [[ $PROXY == caddy ]]; then sel=(-u caddy.service); else sel=(-u nginx.service); fi
+      ;;
+    *) echo '{"error": "Source inconnue"}' | answer "$id"; continue ;;
+  esac
+  {
+    journalctl "${args[@]}" "${sel[@]}" 2>/dev/null
+    # nginx : les requêtes de Mind Mapper arrivent au journal par syslog, avec leur étiquette
+    if [[ $source == proxy && $PROXY != caddy ]]; then
+      journalctl "${args[@]}" SYSLOG_IDENTIFIER=mind_mapper_proxy 2>/dev/null
+    fi
+  } | answer "$id"
+done
+# Réponses jamais relues (API arrêtée entre-temps) : effacées au bout d'une heure
+find "$DIR" -maxdepth 1 -name 'reponse-*.json' -mmin +60 -delete 2>/dev/null
+exit 0
+HELPER
+chmod 755 "$PREFIX/bin/mind-mapper-journaux"
+
+cat > /etc/systemd/system/mind-mapper-journaux.path <<'EOF'
+[Unit]
+Description=Mind Mapper - demandes de lecture des journaux depuis l'interface
+
+[Path]
+PathExistsGlob=/var/lib/mind-mapper/journaux/demande-*.json
+
+[Install]
+WantedBy=paths.target
+EOF
+
+cat > /etc/systemd/system/mind-mapper-journaux.service <<EOF
+[Unit]
+Description=Mind Mapper - lecture des journaux systemd pour l'onglet Journaux
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=$PREFIX/bin/mind-mapper-journaux
+# Lecture seule du système : il n'écrit que dans le dossier d'échange.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mind-mapper/journaux
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+LimitCORE=0
+EOF
+
 cat > /etc/systemd/system/mind-mapper-backup.timer <<'EOF'
 [Unit]
 Description=Mind Mapper - sauvegarde quotidienne
@@ -1534,7 +1657,7 @@ start_service() {
 
 step 7 "Démarrage"
 systemctl daemon-reload
-systemctl enable -q --now mind-mapper-backup.timer mind-mapper-tls.path
+systemctl enable -q --now mind-mapper-backup.timer mind-mapper-tls.path mind-mapper-journaux.path
 start_service mind-mapper-api.service
 # L'autre reverse proxy, s'il tourne (installation précédente ou poste déjà équipé),
 # est arrêté pour libérer les ports.

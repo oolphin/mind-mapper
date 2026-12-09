@@ -195,8 +195,54 @@ class LoginAttempt(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     ip: Mapped[str | None] = mapped_column(String(45), index=True)
     email: Mapped[str] = mapped_column(String(254), index=True)
-    # ok, failed, blocked (refusée sans vérifier le mot de passe)
+    # ok, failed, blocked (refusée sans vérifier le mot de passe), reset (déblocage)
     result: Mapped[str] = mapped_column(String(16))
+    # Navigateur annoncé et voie de connexion (local, radius, sso, portail, ressaisie), pour l'onglet Journaux
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    source: Mapped[str | None] = mapped_column(String(16))
+
+
+class AccountLock(Base):
+    """Verrouillage qui ne se lève pas tout seul : seul un administrateur (ou le brise-glace) l'enlève.
+
+    Posé quand un identifiant enchaîne assez de séries d'échecs (réglage « verrouillage
+    permanent » de l'écran Sécurité). Comme pour login_attempt, l'identifiant peut ne
+    correspondre à aucun compte : la réponse reste la même pour un compte inexistant.
+    """
+
+    __tablename__ = "account_lock"
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ip: Mapped[str | None] = mapped_column(String(45))
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ServerLog(Base):
+    """Erreurs et avertissements de l'API, gardés en base pour l'onglet Journaux.
+
+    Alimentée par un gestionnaire de journalisation (app/logs.py) : les lignes sont mises en
+    file puis écrites par paquets, jamais pendant la requête qui a échoué.
+    """
+
+    __tablename__ = "server_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    level: Mapped[str] = mapped_column(String(10))
+    logger: Mapped[str] = mapped_column(String(80))
+    message: Mapped[str] = mapped_column(Text)
+    method: Mapped[str | None] = mapped_column(String(8))
+    path: Mapped[str | None] = mapped_column(String(300))
+    ip: Mapped[str | None] = mapped_column(String(45))
+    trace: Mapped[str | None] = mapped_column(Text)
+
+
+class LogCursor(Base):
+    """Dernière ligne envoyée au syslog / SIEM, par source. Avancée par un UPDATE conditionnel :
+    quand plusieurs processus tournent, un seul envoie chaque ligne."""
+
+    __tablename__ = "log_cursor"
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    last_id: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class TeamRole(enum.StrEnum):
@@ -1036,7 +1082,7 @@ class AuditLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
     ip: Mapped[str | None] = mapped_column(String(45))
-    action: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(64), index=True)
     object_type: Mapped[str] = mapped_column(String(64))
     object_id: Mapped[str | None] = mapped_column(String(64))
     before: Mapped[dict | None] = mapped_column(Json)

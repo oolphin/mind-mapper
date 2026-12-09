@@ -303,3 +303,17 @@ assert tpl["tasks"] > 0, tpl
 created = call("POST", f"/templates/{tpl['id']}/use", {"code": "CI-MODELE", "title": "Depuis le modèle"}, expect=201)
 assert created["tasks"] == tpl["tasks"], created
 print("modèle enregistré puis réutilisé :", tpl["tasks"], "tâches")
+
+# 8. Onglet Journaux : connexions refusées du début (étape 0), puis journaux système lus par le
+#    service root mind-mapper-journaux (API, proxy, PostgreSQL), jamais directement par l'API.
+logins = call("GET", "/admin/logs/logins?who=inconnu@mm.test")["entries"]
+assert any(e["event"] == "failed" for e in logins) and any(e["event"] == "blocked" for e in logins), logins[:3]
+for unit in ("api", "proxy", "database"):
+    entries = call("GET", f"/admin/logs/system?unit={unit}&lines=50")["entries"]
+    assert entries, f"journal système {unit} vide"
+    print(f"journal système {unit} : {len(entries)} lignes, la plus récente : {entries[0]['message'][:80]}")
+proxy = call("GET", "/admin/logs/system?unit=proxy&lines=200&q=api")["entries"]
+assert proxy, "aucune requête de l'API dans le journal du proxy"
+code, csv_bytes = download("/admin/logs/logins/export?format=csv")
+assert code == 200 and csv_bytes.startswith("﻿".encode()), csv_bytes[:100]
+print("journaux : ok")

@@ -381,6 +381,14 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+def _client_signer(a) -> str | None:
+    """Recette signée sur le portail client : le nom saisi par le client, marqué comme tel
+    (« client » s'écrit de la même façon en français et en anglais)."""
+    if not getattr(a, "signed_name", None):
+        return None
+    return f"{a.signed_name} (client)"
+
+
 def _iso(dt: datetime | None) -> str | None:
     dt = _aware(dt)
     return dt.isoformat() if dt else None
@@ -666,7 +674,7 @@ def acceptance_record(acceptances, nodes, ordered, who) -> dict[str, Any]:
                 "requested_at": _iso(a.requested_at),
                 "request_note": a.request_note,
                 "validators": [n for n in (who(u) for u in acceptance_rules.designated(a)) if n],
-                "decided_by": who(a.decided_by),
+                "decided_by": who(a.decided_by) or _client_signer(a),
                 "decided_at": _iso(a.decided_at),
                 "decision_comment": a.decision_comment,
                 "reserves": [

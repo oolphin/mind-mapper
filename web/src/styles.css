@@ -1855,6 +1855,54 @@ button.health-kpi.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accen
 tr.clickrow{cursor:pointer}
 tr.clickrow:hover td{background:var(--accent-soft)}
 tr.clickrow:focus-visible{outline:2px solid var(--accent-ink);outline-offset:-2px}
+
+/* --- Connexion SSO --------------------------------------------------------------------- */
+.sso-buttons{gap:var(--s2)}
+.sso-buttons .btn{width:100%;justify-content:center}
+.sso-or{display:flex;align-items:center;gap:var(--s2);color:var(--muted);font-size:12.5px;margin:var(--s1) 0}
+.sso-or::before,.sso-or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.sso-provider>legend{display:flex;align-items:center;gap:var(--s2)}
+.sso-endpoints{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:var(--s2) var(--s3)}
+.sso-copy{display:grid;grid-template-columns:minmax(140px,max-content) 1fr auto;gap:var(--s2);align-items:center}
+.sso-copy code{font:12.5px var(--font-mono);overflow-wrap:anywhere}
+.sso-steps{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.sso-claims{display:grid;grid-template-columns:max-content 1fr;gap:4px var(--s3);margin:0}
+.sso-claims dt{color:var(--muted)}
+.sso-claims dd{margin:0;overflow-wrap:anywhere}
+.sso-raw{max-height:320px;overflow:auto;font:12px var(--font-mono);background:var(--raised);padding:var(--s2);border-radius:8px}
+@media (max-width:640px){.sso-copy{grid-template-columns:1fr}}
+
+/* --- Portail client -------------------------------------------------------------------- */
+.portal{min-height:100vh;display:flex;flex-direction:column}
+.portal-top{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s4);border-bottom:1px solid var(--line);background:var(--surface)}
+.portal-top .brand{display:flex;align-items:center;gap:var(--s2);font:600 16px var(--font-head);color:var(--ink)}
+.portal-top .logo{height:28px}
+.portal-main{flex:1;width:min(1040px,100%);margin:0 auto;padding:var(--s4)}
+.portal-head{display:flex;gap:var(--s4);align-items:center;flex-wrap:wrap}
+.portal-head h1{margin:0}
+.portal-phases{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}
+.portal-phases li{display:grid;grid-template-columns:minmax(0,1fr) auto 160px 48px auto;gap:var(--s2);align-items:center}
+.portal-bar{height:8px;border-radius:999px;background:var(--raised);border:1px solid var(--line);overflow:hidden}
+.portal-bar .fill{display:block;height:100%;width:0;background:var(--st-en_cours);transition:width calc(.6s*var(--motion)) var(--ease)}
+.portal-bar .fill.s-termine{background:var(--st-termine)}.portal-bar .fill.s-bloque{background:var(--st-bloque)}.portal-bar .fill.s-a_faire{background:var(--st-a_faire)}
+.ptag{font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid currentColor;white-space:nowrap;color:var(--st-a_faire)}
+.ptag.s-en_cours{color:var(--st-en_cours)}.ptag.s-termine{color:var(--st-termine)}.ptag.s-bloque{color:var(--st-bloque)}
+.portal-milestones{list-style:none;margin:0;padding:0 0 0 var(--s3);border-left:2px solid var(--line);display:grid;gap:var(--s2)}
+.portal-milestones li{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;position:relative}
+.portal-milestones li::before{content:"";position:absolute;left:calc(-1*var(--s3) - 6px);width:10px;height:10px;transform:rotate(45deg);background:var(--st-a_faire)}
+.portal-milestones li.s-termine::before{background:var(--st-termine)}.portal-milestones li.s-en_cours::before{background:var(--st-en_cours)}.portal-milestones li.s-bloque::before{background:var(--st-bloque)}
+.portal-acc{border-top:1px solid var(--line);padding-top:var(--s2);display:grid;gap:var(--s1)}
+.portal-acc>.btn{justify-self:start}
+.portal-sign{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:var(--s3)}
+.portal-docs{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.portal-admin code.wrap{font:13px var(--font-mono);overflow-wrap:anywhere;letter-spacing:0}
+tr.muted td{opacity:.6}
+@media (max-width:720px){.portal-phases li{grid-template-columns:1fr auto;}.portal-phases .portal-bar{grid-column:1/-1}}
+
+.sso-buttons .btn{flex-direction:column;gap:2px}
+.sso-domains{font-weight:400;font-size:12px;opacity:.75}
+
+
 /* --- Demandes de changement ------------------------------------------------------------------ */
 .kicker{margin:0;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .row.wrap{flex-wrap:wrap}

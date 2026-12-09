@@ -21,7 +21,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Jeton CSRF de la session, pour les envois de fichiers faits hors de call(). */
+export const csrfToken = () => csrf;
+
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   // La langue choisie est envoyée à chaque appel : l'API répond dans la même langue.
   const headers: Record<string, string> = { "Accept-Language": lang() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -46,8 +49,8 @@ export interface Me {
   theme_mode: ModePref | null; lang: Lang | null;
   /** Déplacement sur la carte choisi par l'utilisateur ; null : réglage de l'installation. */
   drag_mode?: DragMode | null;
-  /** local, ou radius pour un compte du domaine (mot de passe géré dans l'annuaire). */
-  auth_source?: "local" | "radius";
+  /** local, radius pour un compte du domaine (mot de passe géré dans l'annuaire), sso pour un compte OIDC/SAML. */
+  auth_source?: "local" | "radius" | "sso";
 }
 /** bloc : la tâche emporte ses sous-tâches ; tuile : seule la tuile saisie bouge. */
 export type DragMode = "bloc" | "tuile";
@@ -123,6 +126,8 @@ export interface Acceptance {
   state: AcceptanceState; round: number; requested_by: AcceptancePerson | null; requested_at: string | null;
   request_note: string | null; validators: AcceptancePerson[]; default_validators: AcceptancePerson[];
   decided_by: AcceptancePerson | null; decided_at: string | null; decision_comment: string | null;
+  /** Nom saisi par le client qui a signé depuis le portail (absent sinon). */
+  signed_by_client?: string | null;
   reserves: AcceptanceReserve[]; reserves_open: number; history: AcceptanceStep[];
   can_decide: boolean; can_cancel: boolean; can_rerequest: boolean; can_set_validators: boolean;
 }
@@ -250,7 +255,7 @@ export type ProjectRole = "chef_projet" | "technicien" | "lecteur";
 export interface Account {
   id: string; email: string | null; display_name: string; has_login: boolean; is_admin: boolean; is_active: boolean;
   must_change_password: boolean; locked_until: string | null; last_login_at: string | null; mfa_enabled: boolean;
-  auth_source?: "local" | "radius";
+  auth_source?: "local" | "radius" | "sso";
 }
 export interface Member { user_id: string; email: string | null; display_name: string; role: ProjectRole }
 export interface Person { id: string; email: string | null; display_name: string; has_login: boolean }
@@ -295,7 +300,7 @@ async function downloadExport(pid: string): Promise<void> {
 }
 
 /** Télécharge un fichier servi par l'API (certificat, PFX…). Renvoie false si le serveur répond 202 (pas prêt). */
-async function downloadFile(path: string, fallback: string): Promise<boolean> {
+export async function downloadFile(path: string, fallback: string): Promise<boolean> {
   const res = await fetch(`/api${path}`, { credentials: "same-origin", headers: { "Accept-Language": lang() } });
   if (res.status === 202) return false;
   if (!res.ok) {
@@ -963,7 +968,7 @@ export const api = {
   grantAccess: (id: string, email: string | null) =>
     call<{ user: Account; temporary_password: string }>("POST", `/admin/users/${id}/grant-access`, { email }),
   accounts: () => call<Account[]>("GET", "/admin/users"),
-  createAccount: (body: { email: string; display_name: string; is_admin: boolean; auth_source?: "local" | "radius" }) =>
+  createAccount: (body: { email: string; display_name: string; is_admin: boolean; auth_source?: "local" | "radius" | "sso" }) =>
     call<{ user: Account; temporary_password: string }>("POST", "/admin/users", body),
   updateAccount: (id: string, body: Partial<Pick<Account, "display_name" | "is_admin" | "is_active">>) =>
     call<Account>("PATCH", `/admin/users/${id}`, body),
@@ -1188,6 +1193,10 @@ export interface PublicSettings {
   map?: MapMove;
   /** Domaines dont les comptes se connectent par RADIUS ; null si RADIUS est coupé. */
   radius_domains?: string[] | null;
+  /** Fournisseurs SSO actifs : un bouton chacun sur l'écran de connexion. */
+  sso?: { id: string; label: string; kind: "oidc" | "saml"; domains: string[] }[];
+  /** Les boutons SSO passent devant, le formulaire mot de passe reste derrière un lien. */
+  sso_first?: boolean;
   colors?: OrgColors;
   exports?: ExportThemes;
   modules?: { costs: boolean; portfolio: boolean; currency: string; costs_visible_to?: "chefs" | "membres" };
@@ -1218,6 +1227,8 @@ export const CHECKS = { enabled: true };
 export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 /** Comptes du domaine : null si RADIUS est coupé, sinon les domaines routés (vide : tous). */
 export const RADIUS: { domains: string[] | null } = { domains: null };
+/** Fournisseurs SSO proposés à la connexion (mis à jour par applySettings). */
+export const SSO: { providers: NonNullable<PublicSettings["sso"]>; first: boolean } = { providers: [], first: false };
 /** Couleurs des tâches réglées par l'administrateur (mis à jour par applySettings). */
 export const ORG_COLORS: OrgColors = { palette: "standard", custom: [], allow_free: true };
 /** Thèmes des fichiers exportés, réglés par l'administrateur (mis à jour par applySettings). */
@@ -1240,6 +1251,8 @@ export function applySettings(s: PublicSettings) {
   CHECKS.enabled = s.checks_enabled ?? true;
   Object.assign(MAP_MOVE, { drag: "bloc", animation: true }, s.map);
   RADIUS.domains = s.radius_domains ?? null;
+  SSO.providers = s.sso ?? [];
+  SSO.first = !!s.sso_first;
   Object.assign(ORG_COLORS, { palette: "standard", custom: [], allow_free: true }, s.colors);
   Object.assign(EXPORT_THEMES, { items: [], default: "classique", allow_custom: true }, s.exports);
   Object.assign(MODULES, { costs: false, portfolio: false, currency: "EUR", costs_visible_to: "chefs" }, s.modules);

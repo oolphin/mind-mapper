@@ -5,6 +5,7 @@ import "@xyflow/react/dist/style.css";
 import "./fonts.css";
 import "./styles.css";
 import { App } from "./App";
+import { Portal } from "./views/Portal";
 import { useLang } from "./i18n";
 import { bootTheme } from "./theme";
 
@@ -21,6 +22,8 @@ function Localized() {
     if (first.current) { first.current = false; return; }
     queryClient.invalidateQueries();
   }, [lang]);
+  // Portail client : page à part, sans compte, ouverte par le lien remis au client.
+  if (location.pathname === "/portail") return <Portal key={lang} />;
   return <App key={lang} />;
 }
 

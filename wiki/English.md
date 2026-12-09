@@ -44,6 +44,7 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Rapport et modèles](Rapport-et-modèles) | PDF report and template library |
 | [Couleurs](Couleurs) | colour coding of phases, tasks and interventions, shown in every view and export |
 | [Recette](Recette) | acceptance sign-off for a task, a phase or the whole intervention, reserves to lift, PDF acceptance record |
+| [Portail client](Portail-client) | client portal: read-only page per guest with progress, milestones, published documents, and acceptance sign-off |
 | [Demandes de changement](Demandes-de-changement) | change requests (RFC) with an approval board, maintenance windows, freeze periods and a change calendar |
 | [Livrables](Livrables) | deliverables: technical architecture document, operations handbook, rollback procedure and change form, filled from the intervention and exported to PDF or Word |
 | [Exports de pilotage](Exports-de-pilotage) | steering exports: Excel workbook with pivot table and charts, PDF pack, PowerPoint slides, CSV |
@@ -52,4 +53,5 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Comptes et personnalisation](Comptes-et-personnalisation) | accounts, language, theme, labels |
 | [Sécurité](Sécurité) | brute force, passwords, two-factor, sessions and alerts, CVE scans, HTTPS certificates |
 | [RADIUS](RADIUS) | domain accounts over RADIUS |
+| [SSO](SSO) | single sign-on with OpenID Connect (Entra ID, Keycloak, Google…) or SAML 2.0 (ADFS…), groups mapped to roles and teams, test from the admin screen |
 | [Architecture](Architecture) | how it is built, data model, roadmap |

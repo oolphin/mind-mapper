@@ -96,6 +96,46 @@ MESSAGES: dict[str, str] = {
     "Module portefeuille désactivé": "Portfolio module disabled",
     "Les coûts de cette intervention sont réservés aux chefs de projet": "Costs of this intervention are for project leads only",
     "devise non proposée": "currency not offered",
+    # Connexion SSO
+    "Fournisseur SSO inconnu ou désactivé": "Unknown or disabled SSO provider",
+    "Adresse SSO du fournisseur SAML absente ou non HTTPS": "SAML provider SSO address missing or not HTTPS",
+    "Adresse publique en HTTPS attendue": "Public address must use HTTPS",
+    "Aucun essai récent": "No recent test",
+    "Code incorrect": "Wrong code",
+    "Connexion SSO expirée : recommencez": "SSO sign-in expired: start again",
+    "Deux fournisseurs ont le même identifiant": "Two providers share the same identifier",
+    "Un compte SSO n'a pas de mot de passe ici : il se connecte par son fournisseur": (
+        "An SSO account has no password here: it signs in through its provider"
+    ),
+    "Fournisseur OIDC injoignable : {error}": "OIDC provider unreachable: {error}",
+    "{label} : certificat du fournisseur illisible": "{label}: provider certificate unreadable",
+    "{label} : adresse de l'émetteur (issuer) en HTTPS attendue": "{label}: issuer address must use HTTPS",
+    "{label} : identifiant client (client_id) attendu": "{label}: client ID required",
+    "{label} : secret client attendu (ou choisissez un client public)": (
+        "{label}: client secret required (or choose a public client)"
+    ),
+    "{label} : adresse SSO du fournisseur en HTTPS attendue": "{label}: provider SSO address must use HTTPS",
+    "{label} : identifiant (entityID) du fournisseur attendu": "{label}: provider entityID required",
+    "{label} : au moins un certificat de signature du fournisseur attendu": (
+        "{label}: at least one provider signing certificate required"
+    ),
+    "{label} : équipe inconnue dans une règle de groupe": "{label}: unknown team in a group rule",
+    # Portail client
+    "Accès au portail expiré ou retiré": "Portal access expired or withdrawn",
+    "Accès au portail requis": "Portal access required",
+    "Accès introuvable": "Access not found",
+    "Cet accès ne permet pas de signer la recette": "This access cannot sign the acceptance",
+    "Cochez la case de confirmation pour signer": "Tick the confirmation box to sign",
+    "Document introuvable": "Document not found",
+    "Document trop volumineux (20 Mo au maximum)": "Document too large (20 MB at most)",
+    "En-tête X-Portal manquant": "Missing X-Portal header",
+    "Le contenu du fichier ne correspond pas à son extension": "The file content does not match its extension",
+    "Lien invalide, expiré ou retiré": "Invalid, expired or withdrawn link",
+    "Mot de passe du portail : 12 caractères au moins": "Portal password: at least 12 characters",
+    "Type de fichier refusé (PDF, Office, OpenDocument, image, texte ou zip)": (
+        "File type refused (PDF, Office, OpenDocument, image, text or zip)"
+    ),
+    "Image SVG refusée : elle contient du script": "SVG image refused: it contains script",
     # Demandes de changement
     "Aucun changement approuvé pour cette intervention : le démarrage attend l'accord du CAB": "No approved change for this intervention: starting waits for the CAB's approval",
     "Demande de changement introuvable": "Change request not found",

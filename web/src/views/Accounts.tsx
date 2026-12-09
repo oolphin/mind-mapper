@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type Account, api, ApiError, RADIUS } from "../api";
+import { type Account, api, ApiError, RADIUS, SSO } from "../api";
 import { fmtDateTime, t } from "../i18n";
 
 function fmt(d: string | null) {
@@ -60,7 +60,7 @@ export function Accounts({ meId }: { meId: string }) {
     const f = new FormData(e.currentTarget);
     create.mutate({
       email: String(f.get("email")), display_name: String(f.get("name")), is_admin: f.get("admin") === "on",
-      auth_source: f.get("radius") === "on" ? "radius" : "local",
+      auth_source: f.get("radius") === "on" ? "radius" : f.get("sso") === "on" ? "sso" : "local",
     });
     e.currentTarget.reset();
   }
@@ -96,9 +96,10 @@ export function Accounts({ meId }: { meId: string }) {
                   {!a.has_login ? <span className="note">{t("Sans accès")}</span>
                     : !a.is_active ? <span className="err">{t("Désactivé")}</span>
                     : locked(a) ? <span className="err">{t("Verrouillé")}</span>
-                    : a.must_change_password && a.auth_source !== "radius" ? t("Mot de passe provisoire") : <span className="ok">{t("Actif")}</span>}
+                    : a.must_change_password && a.auth_source === "local" ? t("Mot de passe provisoire") : <span className="ok">{t("Actif")}</span>}
                   {a.mfa_enabled && <span className="note"> {t("· TOTP")}</span>}
                   {a.auth_source === "radius" && <> <span className="tag" title={t("Connexion par le serveur RADIUS du domaine")}>{t("Domaine")}</span></>}
+                  {a.auth_source === "sso" && <> <span className="tag" title={t("Connexion par le fournisseur d'identité (OIDC ou SAML)")}>SSO</span></>}
                 </td>
                 <td>{a.has_login ? fmt(a.last_login_at) : "—"}</td>
                 <td className="row">
@@ -115,7 +116,7 @@ export function Accounts({ meId }: { meId: string }) {
                       </button>
                     </>
                   )}
-                  {a.has_login && a.auth_source !== "radius" && (
+                  {a.has_login && a.auth_source !== "radius" && a.auth_source !== "sso" && (
                     <button className="btn ghost sm" onClick={() => reset.mutate(a.id)}>{t("Réinitialiser le mot de passe")}</button>
                   )}
                   {locked(a) && <button className="btn ghost sm" onClick={() => unlock.mutate(a.id)}>{t("Déverrouiller")}</button>}
@@ -142,6 +143,11 @@ export function Accounts({ meId }: { meId: string }) {
         {RADIUS.domains && (
           <label className="inline" title={t("Pas de mot de passe local : la personne se connecte avec son compte du domaine, vérifié par RADIUS")}>
             <input name="radius" type="checkbox" /> {t("Compte du domaine (RADIUS)")}
+          </label>
+        )}
+        {SSO.providers.length > 0 && (
+          <label className="inline" title={t("Pas de mot de passe local : la personne se connecte par le fournisseur d'identité (SSO)")}>
+            <input name="sso" type="checkbox" /> {t("Compte SSO")}
           </label>
         )}
         <button className="btn" disabled={create.isPending}>{t("Créer le compte")}</button>

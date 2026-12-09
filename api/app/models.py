@@ -612,6 +612,9 @@ class Acceptance(Timestamped, Base):
     decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_comment: Mapped[str | None] = mapped_column(Text)
+    # Signée depuis le portail client : l'accès invité et le nom saisi à la signature
+    decided_by_portal: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("portal_access.id", ondelete="SET NULL"))
+    signed_name: Mapped[str | None] = mapped_column(String(160))
     # [{"at", "by", "action", "state", "round", "comment"}], du plus ancien au plus récent
     history: Mapped[list[dict]] = mapped_column(JSON, default=list)
     reserves: Mapped[list["AcceptanceReserve"]] = relationship(
@@ -838,6 +841,87 @@ class ExportTemplate(Timestamped, Base):
     # Poser tableaux et graphiques sur un panneau clair (modèle à fond sombre)
     panel: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class SsoIdentity(Base):
+    """Lien entre un compte et son identité chez un fournisseur SSO (OIDC ou SAML).
+
+    La personne est reconnue par le couple (fournisseur, sujet) : le « sub » OIDC ou le NameID
+    SAML, qui ne changent pas quand l'adresse e-mail change. Voir app/sso/.
+    """
+
+    __tablename__ = "sso_identity"
+    __table_args__ = (UniqueConstraint("provider", "subject"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    subject: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SsoFlow(Base):
+    """Connexion SSO en cours : ce que le navigateur doit rapporter du fournisseur.
+
+    La clé est l'empreinte du jeton gardé dans un cookie du navigateur ; state (OIDC) et
+    RelayState (SAML) valent ce même jeton. Une réponse qui n'a pas son flux, ou dont le flux a
+    déjà servi, est refusée : pas de rejeu, pas de connexion imposée par un autre site.
+    """
+
+    __tablename__ = "sso_flow"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    # login (vraie connexion) ou test (essai de l'administrateur, aucun compte touché)
+    purpose: Mapped[str] = mapped_column(String(8), default="login")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PortalAccess(Base):
+    """Accès invité au portail client d'une intervention, en lecture seule.
+
+    Le lien remis au client porte un jeton dont seule l'empreinte est gardée. Un mot de passe
+    facultatif s'y ajoute (à transmettre par un autre canal). L'accès expire toujours.
+    """
+
+    __tablename__ = "portal_access"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str | None] = mapped_column(String(254))
+    company: Mapped[str | None] = mapped_column(String(120))
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    # Peut trancher les recettes de l'intervention (signature du client)
+    can_sign: Mapped[bool] = mapped_column(Boolean, default=False)
+    show_phases: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PortalDocument(Base):
+    """Document publié sur le portail client (DAT, plan réseau, procédure…), gardé en base."""
+
+    __tablename__ = "portal_document"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    filename: Mapped[str] = mapped_column(String(200))
+    mime: Mapped[str] = mapped_column(String(120))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    published: Mapped[bool] = mapped_column(Boolean, default=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class AvailabilityKind(enum.StrEnum):

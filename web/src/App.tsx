@@ -34,13 +34,14 @@ import { Server } from "./views/Server";
 import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
 import { Trash } from "./views/Trash";
+import { Time } from "./views/Time";
 import { MyTasks } from "./views/MyTasks";
 import { Home, rememberProject } from "./views/Home";
 import { Teams } from "./views/Teams";
 import { Costs } from "./views/Costs";
 import { Portfolio } from "./views/Portfolio";
 
-type Tab = "accueil" | "mestaches" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
+type Tab = "accueil" | "mestaches" | "temps" | "equipes" | "portefeuille" | "couts" | "carte" | "chrono" | "reip" | "changements" | "livrables" | "rapport" | "membres" | "nouveau" | "modeles" | "corbeille" | "comptes" | "perso" | "serveur" | "notifs" | "radius" | "motdepasse";
 
 /** Lien reçu par mail ou Teams : ?projet=<id> ouvre directement l'intervention. */
 function linkedProject(): Project | null {
@@ -127,7 +128,7 @@ export function App() {
   const commands = useMemo<Command[]>(() => {
     const go = t("Aller à"), view = t("Affichage"), work = t("Intervention"), others = t("Interventions"), account = t("Compte");
     const tabs: [Tab, string, boolean][] = [
-      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["equipes", "Équipes", true], ["portefeuille", "Portefeuille", MODULES.portfolio],
+      ["accueil", "Accueil", true], ["mestaches", "Mes tâches", true], ["temps", "Temps", true], ["equipes", "Équipes", true], ["portefeuille", "Portefeuille", MODULES.portfolio],
       ["carte", "Mind map", true], ["reip", "Plan d'adressage", true], ["couts", "Coûts", showCosts],
       ["changements", "Changements", true], ["livrables", "Livrables", true], ["membres", "Membres", true],
       ["nouveau", "Projet / Intervention", true], ["corbeille", "Corbeille", true],
@@ -237,6 +238,7 @@ export function App() {
         <nav className="tabs" aria-label={t("Sections")}>
           {tabBtn("accueil", "Accueil")}
           {tabBtn("mestaches", "Mes tâches")}
+          {tabBtn("temps", "Temps")}
           {tabBtn("equipes", "Équipes")}
           {MODULES.portfolio && tabBtn("portefeuille", "Portefeuille")}
           {tabBtn("carte", "Mind map")}
@@ -277,6 +279,7 @@ export function App() {
           <Teams me={me.data} personId={person} onPerson={setPerson}
             onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />
         )}
+        {tab === "temps" && <Time me={me.data} project={project} onOpen={(id) => { setCurrent(list.find((p) => p.id === id) ?? ({ id } as Project)); setTab("carte"); }} />}
         {tab === "mestaches" && <MyTasks onOpen={(id) => { setCurrent({ id } as Project); setTab("carte"); }} />}
         {project && tab === "chrono" && <Gantt projectId={project.id} canEdit={project.can_edit} />}
         {project && tab === "reip" && <Addressing projectId={project.id} canEdit={project.can_edit} canCheck={project.can_check} />}

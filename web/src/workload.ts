@@ -32,6 +32,11 @@ export interface LoadOptions {
   hoursPerDay: number;
   /** "auto" : un jour de week-end compte s'il porte au moins une tâche prévue. */
   weekends: boolean | "auto";
+  /**
+   * Capacité propre à une personne (temps partiel, absences) ; absent : la même pour tous.
+   * Reçoit le réglage du week-end déjà résolu (jours de week-end comptés en mode « auto »).
+   */
+  capacityOf?: (person: string, weekends: boolean | Set<string>) => number;
 }
 
 export interface PersonLoad {
@@ -111,9 +116,10 @@ export function computeLoad(items: LoadItem[], people: string[], o: LoadOptions)
     if (!row) { row = new Map(); cells.set(id, row); }
     row.set(who, (row.get(who) ?? 0) + m);
   };
-  const capacity = capacityMinutes(o.from, o.to, o.hoursPerDay,
-    o.weekends === "auto" ? busyWeekendDays(leaves.filter((i) => i.duration_min > 0 && minutesIn(i, o.from, o.to) > 0)) : o.weekends);
-  const per = new Map<string, PersonLoad>(people.map((p) => [p, { id: p, minutes: 0, tasks: 0, capacity, pct: null }]));
+  const weekends = o.weekends === "auto" ? busyWeekendDays(leaves.filter((i) => i.duration_min > 0 && minutesIn(i, o.from, o.to) > 0)) : o.weekends;
+  const capacity = capacityMinutes(o.from, o.to, o.hoursPerDay, weekends);
+  const capOf = (p: string) => (o.capacityOf ? o.capacityOf(p, weekends) : capacity);
+  const per = new Map<string, PersonLoad>(people.map((p) => [p, { id: p, minutes: 0, tasks: 0, capacity: capOf(p), pct: null }]));
   const inPeriod = new Set<string>();
   const mine = new Map<string, LoadItem[]>();
   for (const it of leaves) {
@@ -122,7 +128,7 @@ export function computeLoad(items: LoadItem[], people: string[], o: LoadOptions)
     inPeriod.add(it.id);
     for (const who of it.people) {
       let p = per.get(who);
-      if (!p) { p = { id: who, minutes: 0, tasks: 0, capacity, pct: null }; per.set(who, p); }
+      if (!p) { p = { id: who, minutes: 0, tasks: 0, capacity: capOf(who), pct: null }; per.set(who, p); }
       p.minutes += m;
       p.tasks += 1;
       mine.set(who, [...(mine.get(who) ?? []), it]);
@@ -146,7 +152,7 @@ export function computeLoad(items: LoadItem[], people: string[], o: LoadOptions)
       }
     }
   }
-  const list = [...per.values()].map((p) => ({ ...p, minutes: Math.round(p.minutes), pct: capacity > 0 ? Math.round((p.minutes / capacity) * 1000) / 10 : null }));
+  const list = [...per.values()].map((p) => ({ ...p, minutes: Math.round(p.minutes), pct: p.capacity > 0 ? Math.round((p.minutes / p.capacity) * 1000) / 10 : null }));
   return { cells, clashes, people: list, capacity, inPeriod };
 }
 

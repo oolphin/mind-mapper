@@ -274,6 +274,42 @@ async function zoomOn(p, t, steps) {
     await ctx.close();
   }
 
+  if (!only || only === 'temps') {
+    // Disponibilités, temps passé et planning de référence. L'horloge est placée deux jours avant
+    // la bascule, pendant la préparation : la semaine affichée est celle de la nuit d'intervention.
+    const { ctx, p } = await session(b, 'camille.durand@demo.fr', {}, '2027-03-10T09:00:00+01:00');
+    // Chronologie comparée au planning validé en comité : glissements et position d'origine
+    await p.click('nav.tabs >> text=Chronologie'); await p.waitForTimeout(1500);
+    await p.locator('.ganttview').evaluate((e) => e.scrollTo(0, 560)); await p.waitForTimeout(400);
+    await p.screenshot({ path: OUT + 'reference-glissements.png' });
+    await p.click('[aria-label="Références"]'); await p.waitForTimeout(600);
+    await p.locator('.ganttview').evaluate((e) => e.scrollTo(0, 0)); await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'reference-figer.png' });
+    await p.click('[aria-label="Références"]');
+    // Panneau d'une tâche : congé signalé, puis temps passé
+    await p.click('.glname:has-text("Mise en supervision")'); await p.waitForTimeout(900);
+    await p.locator('.panel .avwarn').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'absence-signalee.png' });
+    await p.click('.glname:has-text("Câblage des")'); await p.waitForTimeout(900);
+    await p.locator('.panel .timespent').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    await p.screenshot({ path: OUT + 'temps-passe-tache.png' });
+    // Écran Temps : feuille de temps de Karim, planning des disponibilités, prévu et réel
+    await p.click('nav.tabs >> text=Temps'); await p.waitForTimeout(1200);
+    await p.click('[role=tab]:has-text("Feuille de temps")'); await p.waitForTimeout(600);
+    await p.selectOption('.sheet select', { label: 'Karim Benali' }); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'feuille-de-temps.png' });
+    await p.click('[role=tab]:has-text("Disponibilités")'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'disponibilites.png' });
+    await p.click('[role=tab]:has-text("Prévu et réel")'); await p.waitForTimeout(1000);
+    await p.screenshot({ path: OUT + 'prevu-reel.png' });
+    await p.click('[role=tab]:has-text("Feuille de temps")');
+    // Charge : capacité de chacun, temps partiel et absences déduits
+    await p.click('nav.tabs >> text=Mind map'); await p.waitForTimeout(2000);
+    await p.click('.viewswitch [aria-label="Charge"]'); await p.waitForTimeout(1200);
+    await p.screenshot({ path: OUT + 'charge-disponibilites.png' });
+    await ctx.close();
+  }
+
   if (!only || only === 'changements') {
     // Demandes de changement : la RFC approuvée dépliée, celle qui attend l'avis de Camille, puis le
     // calendrier de mars 2027 (créneau du vendredi soir, gel de fin de trimestre). L'horloge est
@@ -493,8 +529,7 @@ async function zoomOn(p, t, steps) {
       const n = node(title);
       if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: planned || null, cost_actual: actual });
     }
-    const pre = node('Préconfig. switchs cœur');
-    if (pre) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${pre.id}/costs`, { spent_min: 480 });
+    // Le temps passé vient de la feuille de temps du jeu de démo : rien à saisir ici.
     const budgets = { 'LYO-SEG': 22000, 'BDX-WIFI': 9500, 'ORB-INT': 15000 };
     for (const [code, v] of Object.entries(budgets)) if (byCode[code]) await chef.call('PUT', `/api/projects/${byCode[code].id}/budget`, { budget: v }).catch(() => {});
 
@@ -522,7 +557,7 @@ async function zoomOn(p, t, steps) {
     // Remise d'origine
     for (const [title] of spend) {
       const n = node(title);
-      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: null, cost_actual: null, spent_min: null });
+      if (n) await chef.call('PUT', `/api/projects/${nte.id}/nodes/${n.id}/costs`, { cost_planned: null, cost_actual: null });
     }
     for (const x of projects) await chef.call('PUT', `/api/projects/${x.id}/budget`, { budget: null }).catch(() => {});
     for (const pr of people) if (rates[pr.name]) await admin.call('PUT', `/api/admin/rates/${pr.id}`, { rate: null });

@@ -721,7 +721,87 @@ async function downloadExportView(pid: string, fmt: ExportFormat, body: ExportBo
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+
+// --- Disponibilités, temps passé, plannings de référence ---------------------------------
+export type AvailabilityKind = "conge" | "absence" | "formation" | "astreinte";
+/** Rythme de travail : heures par jour et jours travaillés (1 = lundi … 7 = dimanche). */
+export interface WorkPattern { hours_per_day: number | null; work_days: number[] | null; note: string | null }
+export interface AvailabilityPerson { id: string; display_name: string; has_login: boolean; can_edit: boolean; pattern: WorkPattern | null }
+export interface AvailabilityPeriod {
+  id: string; user_id: string; kind: AvailabilityKind; start_at: string; end_at: string;
+  /** Motif : seulement pour qui peut modifier la période. */
+  label: string | null; can_edit: boolean;
+}
+export interface AvailabilityConflict {
+  node_id: string; title: string; user_id: string; availability_id: string; kind: AvailabilityKind;
+  start_at: string; end_at: string; task_start: string; task_end: string;
+}
+export interface AvailabilityOverview { people: AvailabilityPerson[]; periods: AvailabilityPeriod[] }
+export interface ProjectAvailability extends AvailabilityOverview { conflicts: AvailabilityConflict[] }
+export interface PeriodInput { user_id: string; kind: AvailabilityKind; start_at: string; end_at: string; label: string | null }
+export interface TimeEntry {
+  id: string; project_id: string; node_id: string | null; node_title: string; user_id: string; display_name: string;
+  day: string; minutes: number; note: string | null; can_edit: boolean;
+}
+export interface ProjectTime {
+  entries: TimeEntry[];
+  nodes: { node_id: string; planned_min: number; spent_min: number }[];
+  people: { user_id: string; display_name: string; minutes: number }[];
+  planned_min: number; spent_min: number; orphan_min: number; can_log: boolean; can_log_others: boolean;
+}
+export interface SheetRow {
+  project_id: string; project_code: string; project_title: string; node_id: string | null; node_title: string;
+  status: Status | null; can_log: boolean; can_open: boolean;
+  cells: Record<string, { id: string; minutes: number; note: string | null }>;
+}
+export interface TimeSheet { person_id: string; display_name: string; start: string; end: string; rows: SheetRow[]; total_min: number }
+export interface Baseline {
+  id: string; name: string; note: string | null; is_primary: boolean; start_at: string | null; end_at: string | null;
+  window_start: string | null; window_end: string | null; tasks: number; created_at: string; created_by: string | null;
+}
+export type SlipState = "same" | "moved" | "new" | "removed";
+export interface Slip {
+  id: string; title: string; parent_id: string | null; level: number; kind: Kind; state: SlipState;
+  base_start: string | null; base_end: string | null; start: string | null; end: string | null;
+  start_delta_min: number | null; end_delta_min: number | null; duration_delta_min: number | null;
+}
+export interface BaselineComparison {
+  baseline: Baseline; end_delta_min: number | null; moved: number; later: number; earlier: number; new: number; removed: number; items: Slip[];
+}
+
 export const api = {
+  availability: (start?: string, end?: string) => {
+    const q = new URLSearchParams();
+    if (start) q.set("start", start);
+    if (end) q.set("end", end);
+    const qs = q.toString();
+    return call<AvailabilityOverview>("GET", `/availability${qs ? `?${qs}` : ""}`);
+  },
+  projectAvailability: (pid: string) => call<ProjectAvailability>("GET", `/projects/${pid}/availability`),
+  addPeriod: (body: PeriodInput) => call<AvailabilityPeriod>("POST", "/availability", body),
+  editPeriod: (id: string, body: Partial<Omit<PeriodInput, "user_id">>) => call<AvailabilityPeriod>("PATCH", `/availability/${id}`, body),
+  deletePeriod: (id: string) => call<void>("DELETE", `/availability/${id}`),
+  setWorkPattern: (personId: string, body: Partial<WorkPattern>) => call<WorkPattern | null>("PUT", `/people/${personId}/work-pattern`, body),
+  projectTime: (pid: string) => call<ProjectTime>("GET", `/projects/${pid}/time`),
+  logTime: (pid: string, nodeId: string, body: { user_id?: string | null; day: string; minutes: number; note?: string | null }) =>
+    call<TimeEntry>("POST", `/projects/${pid}/nodes/${nodeId}/time`, body),
+  editTime: (pid: string, id: string, body: { day?: string; minutes?: number; note?: string | null }) =>
+    call<TimeEntry>("PATCH", `/projects/${pid}/time/${id}`, body),
+  deleteTime: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/time/${id}`),
+  exportProjectTime: (pid: string, fmt: "csv" | "xlsx") => downloadFile(`/projects/${pid}/time.${fmt}?lang=${lang()}`, `temps.${fmt}`),
+  timesheet: (personId: string, start: string, end: string) =>
+    call<TimeSheet>("GET", `/people/${personId}/timesheet?start=${start}&end=${end}`),
+  setTimesheetCell: (personId: string, start: string, end: string, body: { node_id: string; day: string; minutes: number; note?: string | null }) =>
+    call<TimeSheet>("PUT", `/people/${personId}/timesheet?start=${start}&end=${end}`, body),
+  exportTimesheet: (personId: string, start: string, end: string, fmt: "csv" | "xlsx") =>
+    downloadFile(`/people/${personId}/timesheet.${fmt}?start=${start}&end=${end}&lang=${lang()}`, `feuille-de-temps.${fmt}`),
+  baselines: (pid: string) => call<Baseline[]>("GET", `/projects/${pid}/baselines`),
+  freezeBaseline: (pid: string, body: { name: string; note?: string | null; is_primary?: boolean }) =>
+    call<Baseline>("POST", `/projects/${pid}/baselines`, body),
+  editBaseline: (pid: string, id: string, body: { name?: string; note?: string | null; is_primary?: boolean }) =>
+    call<Baseline>("PATCH", `/projects/${pid}/baselines/${id}`, body),
+  deleteBaseline: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/baselines/${id}`),
+  compareBaseline: (pid: string, id: string) => call<BaselineComparison>("GET", `/projects/${pid}/baselines/${id}/compare`),
   scheduledReports: (pid: string) => call<ScheduledReportList>("GET", `/projects/${pid}/scheduled-reports`),
   createScheduledReport: (pid: string, body: ScheduledReportIn) =>
     call<ScheduledReport>("POST", `/projects/${pid}/scheduled-reports`, body),
@@ -869,7 +949,7 @@ export const api = {
   publicSettings: () => call<PublicSettings>("GET", "/settings"),
   costs: (pid: string) => call<ProjectCosts>("GET", `/projects/${pid}/costs`),
   setBudget: (pid: string, budget: number | null) => call<CostTotals>("PUT", `/projects/${pid}/budget`, { budget }),
-  setNodeCosts: (pid: string, nid: string, body: Partial<Pick<CostNode, "cost_planned" | "cost_actual" | "spent_min">>) =>
+  setNodeCosts: (pid: string, nid: string, body: Partial<Pick<CostNode, "cost_planned" | "cost_actual">>) =>
     call<CostNode>("PUT", `/projects/${pid}/nodes/${nid}/costs`, body),
   rates: () => call<PersonRate[]>("GET", "/admin/rates"),
   setRate: (id: string, rate: number | null) => call<PersonRate>("PUT", `/admin/rates/${id}`, { rate }),

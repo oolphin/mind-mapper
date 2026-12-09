@@ -71,9 +71,22 @@ async def test_calcul_des_couts(ctx):
     c = (await chef.get(f"/api/projects/{pid}/costs")).json()
     n = {x["id"]: x for x in c["nodes"]}[sub["id"]]
     assert n["hours_assumed"] and n["labour_actual"] == 200
-    # Temps passé saisi : 3 h réelles
-    r = await chef.put(f"/api/projects/{pid}/nodes/{sub['id']}/costs", json={"spent_min": 180}, headers=h)
-    assert r.json()["labour_actual"] == 300 and not r.json()["hours_assumed"]
+    # Temps passé : la feuille de temps est la seule source. 3 h pour le chef, 3 h pour le technicien,
+    # chacun à son taux : 3 × 60 + 3 × 40 = 300.
+    for who in ("chef@exemple.fr", "tech@exemple.fr"):
+        r = await chef.post(
+            f"/api/projects/{pid}/nodes/{sub['id']}/time",
+            json={"user_id": ids[who], "day": "2027-03-12", "minutes": 180},
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
+    c = (await chef.get(f"/api/projects/{pid}/costs")).json()
+    n = {x["id"]: x for x in c["nodes"]}[sub["id"]]
+    assert n["labour_actual"] == 300 and not n["hours_assumed"] and n["spent_min"] == 360
+    assert n["hours_planned"] == 4 and n["hours_actual"] == 6
+    # Le temps ne se saisit plus dans les coûts : le champ est ignoré
+    r = await chef.put(f"/api/projects/{pid}/nodes/{sub['id']}/costs", json={"spent_min": 5}, headers=h)
+    assert r.status_code == 200 and r.json()["spent_min"] == 360
     people = {p["name"]: p for p in (await chef.get(f"/api/projects/{pid}/costs")).json()["people"]}
     assert people["chef"]["rate"] == 60 and not people["chef"]["default_rate"]
     assert people["tech"]["rate"] == 40 and people["tech"]["default_rate"]
@@ -142,6 +155,42 @@ async def test_export_garde_les_couts(ctx):
     data = (await chef.get(f"/api/projects/{pid}/export")).json()
     assert data["project"]["budget"] == 2500
     assert any(n.get("cost_planned") == 99.9 for n in data["nodes"])
+    assert all("spent_min" not in n for n in data["nodes"])
+
+
+async def test_import_ancien_temps_passe(ctx):
+    """Un fichier exporté avec l'ancien champ « temps passé » des coûts : repris en saisies."""
+    pid = ctx["project"]
+    admin, _ = await _enable(default_rate=50)
+    me = (await _users(admin))["chef@exemple.fr"]
+    chef, csrf = await login("chef")
+    h = {"X-CSRF-Token": csrf}
+    _, _, sub = await _tree(chef, csrf, pid)
+    await chef.put(f"/api/projects/{pid}/nodes/{sub['id']}/assignees/{me}", json={}, headers=h)
+    await chef.post(f"/api/projects/{pid}/nodes/{sub['id']}/time", json={"day": "2027-03-10", "minutes": 30}, headers=h)
+    data = (await chef.get(f"/api/projects/{pid}/export")).json()
+    assert [(t["day"], t["minutes"]) for t in data["time"]] == [("2027-03-10", 30)]
+    # Réimport tel quel : la feuille de temps suit
+    data["project"]["code"] = "COPIE-1"
+    r = await chef.post("/api/projects/import", json=data, headers=h)
+    assert r.status_code == 201, r.text
+    copy = r.json()["id"]
+    assert (await chef.get(f"/api/projects/{copy}/time")).json()["spent_min"] == 30
+    # Ancien format : plus de lignes, un temps global de 26 h sur la tâche
+    ref = next(n["ref"] for n in data["nodes"] if n["title"] == sub["title"])
+    data["time"] = []
+    for n in data["nodes"]:
+        if n["ref"] == ref:
+            n["spent_min"] = 26 * 60
+            n["due_at"] = "2027-03-12T10:00:00+00:00"
+    data["project"]["code"] = "COPIE-2"
+    r = await chef.post("/api/projects/import", json=data, headers=h)
+    assert r.status_code == 201, r.text
+    copy = r.json()["id"]
+    got = (await chef.get(f"/api/projects/{copy}/time")).json()
+    assert sorted((e["day"], e["minutes"]) for e in got["entries"]) == [("2027-03-11", 120), ("2027-03-12", 1440)]
+    c = (await chef.get(f"/api/projects/{copy}/costs")).json()
+    assert c["totals"]["labour_actual"] == 26 * 50
 
 
 async def test_rapport_avec_les_couts(ctx):

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, ApiError, type CostNode, type PlanNode } from "../api";
-import { AmountInput, HoursInput, useProjectCosts, useSaveNodeCosts } from "../components/CostFields";
+import { AmountInput, hoursText, useProjectCosts, useSaveNodeCosts } from "../components/CostFields";
 import { COST_STATE_LABEL, formatMoney, meterPct } from "../costs";
 import { lang, t } from "../i18n";
 
@@ -133,8 +133,9 @@ export function Costs({ projectId }: { projectId: string }) {
                     onSave={(v) => save.mutate({ id: node.id, body: { cost_actual: v } })} /></td>
                   <td className="num">{leaf ? c.hours_planned.toLocaleString(lang() === "en" ? "en-GB" : "fr-FR") : ""}</td>
                   <td className="num">
-                    {leaf && <HoursInput hideLabel label={t("Temps passé sur {title}", { title: node.title })} value={c.spent_min} disabled={ro}
-                      placeholder={c.hours_assumed ? String(c.hours_planned) : ""} onSave={(v) => save.mutate({ id: node.id, body: { spent_min: v } })} />}
+                    {leaf && (c.hours_assumed
+                      ? <span className="note" title={t("Rien de saisi : le temps prévu compte comme passé.")}>{hoursText(c.hours_actual)} *</span>
+                      : c.hours_actual ? hoursText(c.hours_actual) : "")}
                   </td>
                   <td className="num">{leaf ? m(c.labour_planned) : ""}{c.missing_rate && <span className="warn" title={t("Une personne affectée n'a pas de taux horaire.")}> !</span>}</td>
                   <td className="num">{leaf ? m(c.labour_actual) : ""}</td>
@@ -159,7 +160,8 @@ export function Costs({ projectId }: { projectId: string }) {
             </tr>
           </tfoot>
         </table>
-        {!ro && <p className="note">{t("Montants et heures s'enregistrent en quittant le champ. Une ligne en gras regroupe ses sous-tâches : son total les comprend.")}</p>}
+        {!ro && <p className="note">{t("Les montants s'enregistrent en quittant le champ. Une ligne en gras regroupe ses sous-tâches : son total les comprend.")}</p>}
+        <p className="note">{t("Le temps passé vient de la feuille de temps (onglet Temps, ou bloc « Temps passé » d'une tâche) : chaque saisie compte au taux de la personne qui l'a faite. * : tâche terminée sans saisie, son temps prévu compte comme passé.")}</p>
       </div>
 
       {d.people.length > 0 && (

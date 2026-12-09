@@ -124,6 +124,29 @@ MESSAGES: dict[str, str] = {
         "known to attackers: seen {n} times in data breaches (Have I Been Pwned)"
     ),
     "60 caractères au plus par mot interdit": "60 characters at most per banned word",
+    # Disponibilités, temps passé, références de planning
+    "Période introuvable": "Period not found",
+    "Vous ne pouvez pas modifier les disponibilités de cette personne": (
+        "You cannot change this person's availability"
+    ),
+    "La fin doit être après le début": "The end must be after the start",
+    "Une période ne dépasse pas 400 jours": "A period cannot exceed 400 days",
+    "Jours de 1 (lundi) à 7 (dimanche)": "Days from 1 (Monday) to 7 (Sunday)",
+    "Saisie introuvable": "Time entry not found",
+    "Vous ne pouvez pas saisir de temps pour cette personne": "You cannot log time for this person",
+    "Vous ne pouvez pas modifier cette saisie": "You cannot change this time entry",
+    "Cette personne ne travaille pas sur cette intervention": "This person does not work on this intervention",
+    "Un jalon ne reçoit pas de temps passé": "A milestone does not take time entries",
+    "Plus de 24 h sur une même journée": "More than 24 h on a single day",
+    "Il y a déjà du temps saisi ce jour-là sur cette tâche : modifiez cette ligne": (
+        "Time is already logged on this task that day: edit that line instead"
+    ),
+    "Une feuille de temps couvre au plus 100 jours": "A timesheet covers at most 100 days",
+    "Référence introuvable": "Baseline not found",
+    "20 références au plus par intervention : supprimez-en une ancienne": (
+        "At most 20 baselines per intervention: delete an old one"
+    ),
+    "La carte est vide : rien à figer": "The map is empty: nothing to freeze",
     # Recette
     "Recette introuvable": "Acceptance not found",
     "Réserve introuvable": "Reservation not found",

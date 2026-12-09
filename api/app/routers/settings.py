@@ -65,6 +65,7 @@ class AllSettings(BaseModel):
     map: custom.MapMove
     exports: custom.ExportThemes
     modules: custom.Modules
+    changes: custom.ChangePolicy = custom.ChangePolicy()
     customized: list[str]
 
 
@@ -80,6 +81,7 @@ class SettingsIn(BaseModel):
     map: custom.MapMove | None = None
     exports: custom.ExportThemes | None = None
     modules: custom.Modules | None = None
+    changes: custom.ChangePolicy | None = None
 
 
 @public.get("", response_model=PublicSettings)
@@ -133,6 +135,7 @@ async def _all(db: AsyncSession) -> AllSettings:
         map=await custom.load(db, "map"),
         exports=await custom.load(db, "exports"),
         modules=await custom.load(db, "modules"),
+        changes=await custom.load(db, "changes"),
         customized=sorted(await custom.customized(db)),
     )
 

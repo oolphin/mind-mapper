@@ -31,10 +31,11 @@ dependencies = [
   "lxml>=5.3",
   "XlsxWriter>=3.2",
   "python-pptx>=1.0",
+  "python-docx>=1.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.28", "aiosqlite>=0.20", "ruff>=0.8", "bandit>=1.8", "pip-audit>=2.7", "python-docx>=1.1", "fpdf2>=2.8"]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.28", "aiosqlite>=0.20", "ruff>=0.8", "bandit>=1.8", "pip-audit>=2.7", "fpdf2>=2.8"]
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -62,6 +63,9 @@ ignore = ["S101"]
 [tool.ruff.lint.per-file-ignores]
 # Table de traduction : une ligne par message, plus lisible que des chaînes coupées
 "app/i18n.py" = ["E501"]
+# Modèles de livrables et libellés des champs : du texte, une ligne par paragraphe
+"app/deliverables/builtin.py" = ["E501"]
+"app/deliverables/context.py" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "app.deps.require"]

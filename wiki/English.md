@@ -44,6 +44,8 @@ A step-by-step assistant picks the account, sets a generated or typed password (
 | [Rapport et modèles](Rapport-et-modèles) | PDF report and template library |
 | [Couleurs](Couleurs) | colour coding of phases, tasks and interventions, shown in every view and export |
 | [Recette](Recette) | acceptance sign-off for a task, a phase or the whole intervention, reserves to lift, PDF acceptance record |
+| [Demandes de changement](Demandes-de-changement) | change requests (RFC) with an approval board, maintenance windows, freeze periods and a change calendar |
+| [Livrables](Livrables) | deliverables: technical architecture document, operations handbook, rollback procedure and change form, filled from the intervention and exported to PDF or Word |
 | [Exports de pilotage](Exports-de-pilotage) | steering exports: Excel workbook with pivot table and charts, PDF pack, PowerPoint slides, CSV |
 | [Thèmes des exports](Thèmes-des-exports) | themes for exported files: solid, gradient, band or diagonal backgrounds in your own colours, readable text guaranteed |
 | [Modèles PowerPoint](Modèles-PowerPoint) | import your company's own PowerPoint template (.potx or .pptx, macros rejected); exported presentations are built on its masters, logo and fonts |

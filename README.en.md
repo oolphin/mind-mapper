@@ -47,10 +47,10 @@ Built for integrators, infrastructure and network teams, IT departments and serv
 - 🗺️ **A map you can work with.** Phases, milestones and tasks as a mind map: drag, attach, draw a dependency, and Ctrl+Z undoes it all.
 - 🗂️ **One plan, seven ways to read it.** Map, tree, list, board, calendar, workload and timeline, with free reordering of tasks and a home page that tells you where to start.
 - ✅ **Checklists that hold up in the field.** Pasted from Excel, ticked on the map or in the tree, list, board and My tasks views, and even checked on their own (ping, port, web page, DNS).
-- 🕒 **Cut-over night under control.** Critical path, point of no return, rollback plan and a D-Day screen for time and progress.
+- 🕒 **Cut-over night under control.** Change request approved by the CAB, maintenance windows and freeze periods, critical path, point of no return, rollback plan and a D-Day screen for time and progress.
 - 🧭 **Thirty-eight diagrams.** PERT, planned vs actual Gantt, burndown, S-curve, Ishikawa, risk matrix, SWOT… all rebuilt from the map.
 - 📄 **Your Excel schedule becomes a map.** Excel, Word, PDF or CSV, with no outside service, and a preview to fix before creating.
-- 🧾 **The report, the sign-off and the steering committee in one click.** A PDF report in your colours for the client, acceptance per task, phase or intervention (with reserves) and its record to sign, and in every view an Excel (pivot table, summaries, charts), PDF or PowerPoint export for the steering committee.
+- 🧾 **The report, the sign-off and the steering committee in one click.** A PDF report in your colours for the client, the architecture document, operations handbook and rollback procedure filled from the intervention and delivered as PDF or Word, acceptance per task, phase or intervention (with reserves) and its record to sign, and in every view an Excel (pivot table, summaries, charts), PDF or PowerPoint export for the steering committee.
 - 💶 **Projects too, if you want.** Costs (budget, planned, actual, labour at hourly rates, forecast) and a project portfolio with health indicators, as optional modules: switched off, they leave no trace.
 - 🔒 **Serious about security.** Enforceable TOTP, brute-force protection, leaked passwords refused offline, unusual sign-in alerts, RADIUS for domain accounts, append-only audit log, weekly CVE scans, break-glass access for root on the server only.
 - 📦 **Up and running in minutes.** One file, three questions, no Docker, in English or French, light or dark.

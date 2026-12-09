@@ -32,6 +32,8 @@ La page du [dépôt](https://github.com/oolphin/mind-mapper) présente l'applica
 - **[Rapport et modèles](Rapport-et-modèles)** : rapport PDF et bibliothèque de modèles.
 - **[Couleurs](Couleurs)** : une couleur par phase, tâche ou intervention, reprise dans toutes les vues et les exports.
 - **[Recette](Recette)** : faire valider une tâche, une phase ou l'intervention, réserves à lever, procès-verbal en PDF.
+- **[Demandes de changement](Demandes-de-changement)** : circuit d'approbation avant intervention (CAB), fenêtres de maintenance, périodes de gel, calendrier des changements.
+- **[Livrables](Livrables)** : DAT, DEX, procédure de retour arrière et fiche de changement remplis par l'intervention, retouchés puis livrés en PDF ou Word.
 - **[Exports de pilotage](Exports-de-pilotage)** : classeur Excel avec tableaux croisés, dossier PDF et présentation PowerPoint pour un comité.
 - **[Thèmes des exports](Thèmes-des-exports)** : fond uni, dégradé, bandeau ou diagonale, aux couleurs de son choix, pour la présentation, le PDF, le classeur et le rapport.
 - **[Modèles PowerPoint](Modèles-PowerPoint)** : le modèle .potx ou .pptx de la société importé tel quel, et les présentations construites dessus (masques, logo, polices).

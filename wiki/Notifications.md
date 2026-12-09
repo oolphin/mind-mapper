@@ -1,6 +1,6 @@
 <img src="https://raw.githubusercontent.com/oolphin/mind-mapper/main/docs/captures/clair/notifications.png" alt="Cloche ouverte avec deux notifications : une tâche terminée et une tâche bloquée">
 
-Sept événements donnent lieu à une notification :
+Huit événements donnent lieu à une notification :
 
 - on vous affecte à une tâche (ou on vous en nomme responsable) ;
 - une tâche dont la vôtre dépend vient d'être terminée, avec ce qui reste à attendre ou « vous pouvez démarrer » ;
@@ -8,7 +8,8 @@ Sept événements donnent lieu à une notification :
 - une recette est demandée, tranchée, rouverte ou a vu sa dernière réserve levée (voir [Recette](Recette)) ;
 - quelqu'un vous mentionne avec @ dans un commentaire ;
 - un commentaire est ajouté sur une tâche qui vous est confiée (voir [Commentaires](Commentaires)) ;
-- votre compte vient de se connecter depuis une adresse jamais vue (voir [Sécurité](Sécurité)).
+- votre compte vient de se connecter depuis une adresse jamais vue (voir [Sécurité](Sécurité)) ;
+- une demande de changement est soumise à votre avis, ou la décision tombe sur une demande que vous suivez (voir [Demandes de changement](Demandes-de-changement)).
 
 Les [rapports planifiés](Rapports-planifiés) passent aussi par la cloche et par ces canaux.
 

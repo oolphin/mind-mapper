@@ -3117,4 +3117,5 @@ export const EN: Record<string, string> = {
   "Activer mon service": "Enable my service",
   "Dessin sur la carte : aide extérieure à la reconnaissance": "Drawing on the map: outside recognition help",
   "Le service n'a pas pu lire le dessin : {e}. L'analyse intégrée reste affichée.": "The service could not read the drawing: {e}. The built-in analysis stays on screen.",
+  "Encre du thème": "Theme ink",
 };

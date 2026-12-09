@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { type AccountSecurity, api, ApiError, type Blocked, type SecurityEvent } from "../api";
+import { type AccountSecurity, api, ApiError, type Blocked, type Lockout, type SecurityEvent } from "../api";
 import { fmtDateTime, t } from "../i18n";
 
 const LABELS: Record<string, string> = {
   login: "Connexion",
   login_failed: "Échec de connexion",
   login_locked: "Identifiant bloqué",
+  account_locked: "Compte verrouillé jusqu'à déblocage",
+  lockout_policy: "Règles de verrouillage modifiées",
+  logs_settings: "Réglages des journaux modifiés",
+  logs_export: "Journaux exportés",
+  syslog_test: "Test d'envoi syslog",
   ip_blocked: "Adresse IP bloquée",
   reauth_failed: "Mot de passe ressaisi incorrect",
   unblock: "Blocage levé",
@@ -33,8 +38,9 @@ const LABELS: Record<string, string> = {
   radius_unreachable: "Serveur RADIUS injoignable",
   radius_role: "Rôle changé par le groupe RADIUS",
 };
+export const SECURITY_LABELS = LABELS;
 const ALERT = new Set([
-  "login_failed", "login_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass",
+  "login_failed", "login_locked", "account_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass",
   "login_new_ip", "radius_unreachable",
 ]);
 
@@ -111,6 +117,82 @@ function AccountPolicy({ value, mfaActive }: { value: AccountSecurity; mfaActive
   );
 }
 
+/** Verrouillage des comptes : seuil, durée, progression, verrouillage permanent, alerte aux administrateurs. */
+function LockoutPolicy({ value, mfaActive }: { value: Lockout; mfaActive: boolean }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<Lockout>(value);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => setForm(value), [value]);
+  const save = useMutation({
+    mutationFn: (v: { lockout: Lockout; password: string; otp: string | null }) => api.saveLockout(v.lockout, v.password, v.otp),
+    onSuccess: () => { setMsg({ ok: true, text: t("Règles de verrouillage enregistrées.") }); qc.invalidateQueries({ queryKey: ["security"] }); },
+    onError: (e: Error) => setMsg({ ok: false, text: e instanceof ApiError ? (e.problems[0] ?? e.message) : e.message }),
+  });
+  const num = (k: keyof Lockout, min: number, max: number) => (
+    <input type="number" min={min} max={max} value={form[k] as number}
+      onChange={(e) => setForm((f) => ({ ...f, [k]: Math.min(max, Math.max(min, Number(e.target.value) || min)) }))} />
+  );
+  // Exemple de progression, pour que la règle se lise sans calcul
+  const steps: string[] = [];
+  for (let i = 0, m = form.lock_minutes; i < 4; i++, m = Math.min(m * 2, form.max_minutes)) {
+    if (form.permanent_after && i >= form.permanent_after) { steps.push(t("verrouillé")); break; }
+    steps.push(m >= 60 ? `${Math.round((m / 60) * 10) / 10} h` : `${m} min`);
+    if (!form.progressive) break;
+  }
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    save.mutate({ lockout: form, password: String(f.get("password") ?? ""), otp: mfaActive ? String(f.get("otp") ?? "") : null });
+  }
+
+  return (
+    <form className="stackv" onSubmit={submit}>
+      <h3>{t("Verrouillage des comptes")}</h3>
+      <div className="row wrap">
+        <label>{t("Échecs avant blocage")}{num("max_failures", 3, 50)}</label>
+        <label>{t("Durée du premier blocage (min)")}{num("lock_minutes", 1, 1440)}</label>
+        <label>{t("Durée maximale (min)")}{num("max_minutes", 1, 10080)}</label>
+      </div>
+      <label className="row">
+        <input type="checkbox" checked={form.progressive} onChange={(e) => setForm((f) => ({ ...f, progressive: e.target.checked }))} />
+        {t("Doubler la durée à chaque nouvelle série d'échecs")}
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={form.permanent_after > 0}
+          onChange={(e) => setForm((f) => ({ ...f, permanent_after: e.target.checked ? Math.max(1, f.permanent_after || 3) : 0 }))} />
+        {t("Verrouiller jusqu'à déblocage par un administrateur")}
+      </label>
+      {form.permanent_after > 0 && (
+        <label>{t("Après combien de séries d'échecs")}{num("permanent_after", 1, 20)}</label>
+      )}
+      <p className="note">
+        {t("Progression : {steps}. Un identifiant qui n'existe pas est traité exactement comme un vrai, pour ne pas révéler quels comptes existent.", { steps: steps.join(" → ") })}
+      </p>
+      <div className="row wrap">
+        <label>{t("Échecs par adresse IP")}{num("ip_max_failures", 5, 1000)}</label>
+        <label>{t("Sur une fenêtre de (min)")}{num("ip_window_minutes", 1, 1440)}</label>
+        <label>{t("Blocage de l'adresse (min)")}{num("ip_lock_minutes", 1, 10080)}</label>
+      </div>
+      <label className="row">
+        <input type="checkbox" checked={form.notify_admins} onChange={(e) => setForm((f) => ({ ...f, notify_admins: e.target.checked }))} />
+        {t("Prévenir les administrateurs à chaque verrouillage (cloche, et mail ou Teams selon leurs préférences)")}
+      </label>
+      <p className="note">
+        {t("S'applique à toutes les voies de connexion : mot de passe local, comptes du domaine (la demande ne part pas vers RADIUS tant que l'identifiant est bloqué), code TOTP après le SSO et ressaisies du mot de passe. Un verrouillage permanent bloque aussi le SSO. Sur le serveur, sudo mind-mapper-secours le lève pour un administrateur.")}
+      </p>
+      <div className="row">
+        <label>{t("Mot de passe")}<input name="password" type="password" autoComplete="current-password" required /></label>
+        {mfaActive && (
+          <label>{t("Code")}<input name="otp" inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" required /></label>
+        )}
+      </div>
+      {msg && <p className={msg.ok ? "ok" : "err"} role="status">{msg.text}</p>}
+      <div><button className="btn" disabled={save.isPending}>{t("Enregistrer le verrouillage")}</button></div>
+    </form>
+  );
+}
+
 const minutes = (s: number) => `${Math.max(1, Math.ceil(s / 60))} min`;
 
 function detail(e: SecurityEvent): string {
@@ -130,20 +212,42 @@ export function Security({ mfaActive = false }: { mfaActive?: boolean }) {
 
   if (sec.isPending) return <div className="card"><p>{t("Chargement…")}</p></div>;
   if (sec.error) return <div className="card"><p className="err">{sec.error.message}</p></div>;
-  const { policy: p, accounts, blocked_emails, blocked_ips, events, admins_without_mfa, totp_encrypted, totp_plain_count } = sec.data;
+  const { policy: p, accounts, lockout, blocked_emails, blocked_ips, events, admins_without_mfa, totp_encrypted, totp_plain_count } = sec.data;
 
   const list = (items: Blocked[], kind: "email" | "ip") =>
     items.length === 0 ? <p className="note">{t("Aucun.")}</p> : (
-      <ul>
-        {items.map((b) => (
-          <li key={b.value} className="row">
-            <code>{b.value}</code> {t("encore {time}", { time: minutes(b.seconds) })}
-            <button className="btn ghost sm" disabled={unblock.isPending} onClick={() => unblock.mutate({ kind, value: b.value })}>
-              {t("Débloquer")}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{kind === "email" ? t("Identifiant") : t("Adresse")}</th>
+              {kind === "email" && <th>{t("Compte")}</th>}
+              <th>{t("État")}</th>
+              {kind === "email" && <th>{t("Échecs")}</th>}
+              {kind === "email" && <th>{t("Dernière adresse")}</th>}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((b) => (
+              <tr key={b.value}>
+                <td><code>{b.value}</code></td>
+                {kind === "email" && <td>{b.account ?? <span className="note">{t("aucun compte")}</span>}</td>}
+                <td className={b.permanent ? "err" : undefined}>
+                  {b.permanent ? t("verrouillé jusqu'à déblocage") : t("encore {time}", { time: minutes(b.seconds) })}
+                </td>
+                {kind === "email" && <td>{b.failures ?? "—"}</td>}
+                {kind === "email" && <td>{b.last_ip ?? "—"}</td>}
+                <td>
+                  <button className="btn ghost sm" disabled={unblock.isPending} onClick={() => unblock.mutate({ kind, value: b.value })}>
+                    {kind === "email" ? t("Déverrouiller") : t("Débloquer")}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     );
 
   return (
@@ -165,6 +269,11 @@ export function Security({ mfaActive = false }: { mfaActive?: boolean }) {
         </p>
       )}
       <AccountPolicy value={accounts} mfaActive={mfaActive} />
+      <h3>{t("Comptes et identifiants verrouillés")}</h3>
+      {list(blocked_emails, "email")}
+      <h3>{t("Adresses IP bloquées")}</h3>
+      {list(blocked_ips, "ip")}
+      <LockoutPolicy value={lockout} mfaActive={mfaActive} />
       <details>
         <summary>{t("Politique en vigueur")}</summary>
         <ul className="note">
@@ -183,13 +292,10 @@ export function Security({ mfaActive = false }: { mfaActive?: boolean }) {
             })}
           </li>
         </ul>
-        <p className="note">{t("Ces valeurs se règlent dans /etc/mind-mapper/api.env (variables MM_LOGIN_*, MM_SESSION_*, MM_API_RATE_PER_MINUTE).")}</p>
+        <p className="note">{t("Le verrouillage se règle ci-dessus. Les sessions et le débit de l'API se règlent dans /etc/mind-mapper/api.env (variables MM_SESSION_*, MM_API_RATE_PER_MINUTE).")}</p>
       </details>
-      <h3>{t("Identifiants bloqués")}</h3>
-      {list(blocked_emails, "email")}
-      <h3>{t("Adresses IP bloquées")}</h3>
-      {list(blocked_ips, "ip")}
       <h3>{t("Derniers événements")}</h3>
+      <p className="note">{t("L'historique complet, avec recherche et export, est dans l'onglet Journaux.")}</p>
       <div className="scroll">
         <table>
           <thead><tr><th>{t("Date")}</th><th>{t("Événement")}</th><th>{t("Compte")}</th><th>{t("Adresse")}</th><th>{t("Détail")}</th></tr></thead>

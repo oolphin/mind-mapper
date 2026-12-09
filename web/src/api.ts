@@ -321,14 +321,51 @@ export type CertPart = "cert" | "chain" | "fullchain";
 export interface TlsUploadBody {
   certificate?: string; private_key?: string; chain?: string; key_password?: string; pfx?: string; pfx_password?: string;
 }
-export interface Blocked { value: string; seconds: number }
+export interface Blocked {
+  value: string; seconds: number;
+  /** Verrouillé jusqu'à l'intervention d'un administrateur */
+  permanent?: boolean; failures?: number; last_ip?: string | null; since?: string | null;
+  /** Nom du compte qui porte cet identifiant, vide si aucun compte ne correspond */
+  account?: string | null;
+}
+/** Verrouillage des comptes après des échecs de connexion (écran Sécurité). */
+export interface Lockout {
+  max_failures: number; lock_minutes: number; progressive: boolean; max_minutes: number; permanent_after: number;
+  ip_max_failures: number; ip_window_minutes: number; ip_lock_minutes: number; notify_admins: boolean;
+}
+export type LogSource = "audit" | "logins" | "security" | "errors" | "system";
+export type SystemUnit = "api" | "proxy" | "tls" | "backup" | "database";
+export interface LogEntry {
+  id: number | string; at: string; level: string; event: string; who: string | null; ip: string | null;
+  agent: string | null; message: string; detail: Record<string, unknown> | unknown[] | string | null;
+}
+export interface LogPage { entries: LogEntry[]; next_before: number | null }
+export interface SyslogConfig {
+  enabled: boolean; host: string; port: number; protocol: "udp" | "tcp" | "tls"; format: "rfc5424" | "cef" | "json";
+  facility: number; sources: ("audit" | "logins" | "errors")[]; ca_pem: string;
+}
+export interface LogSettings { audit_days: number; logins_days: number; errors_days: number; syslog: SyslogConfig }
+export interface LogSummary {
+  last_24h: { failed: number; blocked: number; locks: number; errors: number };
+  actions: string[]; settings: LogSettings; system_sources: SystemUnit[];
+}
+/** Filtres de l'onglet Journaux, envoyés tels quels en paramètres d'adresse. */
+export interface LogQuery {
+  since?: string; until?: string; q?: string; who?: string; ip?: string; event?: string; level?: string;
+  before_id?: number; limit?: number; unit?: SystemUnit; lines?: number;
+}
+const logParams = (f: LogQuery) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  return q.toString();
+};
 export interface SecurityEvent { at: string; action: string; ip: string | null; who: string | null; detail: Record<string, unknown> | null }
 export interface AccountSecurity {
   min_length: number; hibp_online: boolean; banned_words: string[];
   mfa_admins: boolean; mfa_everyone: boolean; alert_new_ip: boolean;
 }
 export interface SecurityOverview {
-  policy: Record<string, number>; accounts: AccountSecurity;
+  policy: Record<string, number>; accounts: AccountSecurity; lockout: Lockout;
   blocked_emails: Blocked[]; blocked_ips: Blocked[]; events: SecurityEvent[]; admins_without_mfa: string[];
   totp_encrypted: boolean; totp_plain_count: number;
 }
@@ -983,6 +1020,16 @@ export const api = {
     call<{ state: string }>("POST", "/admin/tls/export-key", body),
   fetchKeyExport: () => downloadFile("/admin/tls/export-key", "mind-mapper.pfx"),
   security: () => call<SecurityOverview>("GET", "/admin/security"),
+  saveLockout: (lockout: Lockout, password: string, otp: string | null) =>
+    call<Lockout>("PUT", "/admin/security/lockout", { lockout, password, otp }),
+  logSummary: () => call<LogSummary>("GET", "/admin/logs/summary"),
+  logs: (source: LogSource, f: LogQuery) => call<LogPage>("GET", `/admin/logs/${source}?${logParams(f)}`),
+  exportLogs: (source: LogSource, format: "csv" | "json", f: LogQuery) =>
+    downloadFile(`/admin/logs/${source}/export?${logParams({ ...f, before_id: undefined, limit: undefined, format } as LogQuery)}`,
+      `journaux-${source}.${format}`),
+  saveLogSettings: (logs: LogSettings, password: string, otp: string | null) =>
+    call<LogSettings>("PUT", "/admin/logs/settings", { logs, password, otp }),
+  testSyslog: (cfg: SyslogConfig) => call<{ ok: boolean; message: string }>("POST", "/admin/logs/syslog/test", cfg),
   unblock: (kind: "email" | "ip", value: string) => call<void>("POST", "/admin/security/unblock", { kind, value }),
   saveAccountPolicy: (accounts: AccountSecurity, password: string, otp: string | null) =>
     call<AccountSecurity>("PUT", "/admin/security/accounts", { accounts, password, otp }),

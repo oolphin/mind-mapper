@@ -1,14 +1,16 @@
+import asyncio
 import io
 import secrets
 from datetime import UTC, datetime, timedelta
 
 import pyotp
 import segno
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, bruteforce
+from .. import audit, bruteforce, custom, notify, passwords, secretbox
 from ..config import get_settings
 from ..db import get_db
 from ..deps import (
@@ -19,10 +21,19 @@ from ..deps import (
     current_user_enrolling,
     session_cookie_name,
 )
-from ..models import User, UserSession
+from ..models import AuditLog, User, UserSession
 from ..radius import settings as rsettings
 from ..schemas import LoginIn, LoginOut, MeOut, MfaCode, MfaSetupOut, PasswordChange, Reauth
-from ..security import expiry, hash_password, new_token, password_problems, totp_step, verify_password
+from ..security import (
+    expiry,
+    hash_password,
+    new_token,
+    password_problems,
+    seal_totp,
+    totp_is_sealed,
+    totp_step,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 GENERIC = "Identifiants invalides"
@@ -166,8 +177,70 @@ async def _radius_check(
     return user, True, ""
 
 
+NEW_IP_DAYS = 90
+
+
+async def _new_ip_alert(db: AsyncSession, outbox: notify.Outbox, user: User, ip: str | None, agent: str) -> None:
+    """Connexion depuis une adresse jamais vue pour ce compte ces 90 derniers jours : la personne
+    est prévenue (cloche, et mail ou Teams selon ses réglages) et l'événement est journalisé.
+
+    Rien pour la toute première connexion d'un compte : il n'y a pas encore d'adresse habituelle.
+    """
+    if not ip:
+        return
+    since = datetime.now(UTC) - timedelta(days=NEW_IP_DAYS)
+    base = select(AuditLog.id).where(AuditLog.user_id == user.id, AuditLog.action == "login", AuditLog.at >= since)
+    if (await db.execute(base.limit(1))).first() is None:
+        return
+    if (await db.execute(base.where(AuditLog.ip == ip).limit(1))).first() is not None:
+        return
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=ip,
+        action="login_new_ip",
+        object_type="user",
+        object_id=user.id,
+        after={"ip": ip, "browser": agent[:120]},
+    )
+    cfg = await outbox.config(db)
+    at = datetime.now(UTC).strftime("%d/%m/%Y %H:%M UTC")
+
+    def build(lang: str) -> notify.Message:
+        if lang == "en":
+            title = "New sign-in to your account"
+            body = (
+                f"Your account signed in from {ip} on {at} ({agent[:120] or 'unknown browser'}). "
+                "If it was not you, change your password now and close your other sessions from My account."
+            )
+        else:
+            title = "Nouvelle connexion à votre compte"
+            body = (
+                f"Votre compte s'est connecté depuis l'adresse {ip} le {at} ({agent[:120] or 'navigateur inconnu'}). "
+                "Si ce n'était pas vous, changez votre mot de passe tout de suite et fermez vos autres sessions "
+                "depuis Mon compte."
+            )
+        return notify.Message(event="security", title=title, body=body, link=notify.link(cfg))
+
+    await notify.emit(db, outbox, recipients={user.id}, actor_id=None, build=build)
+
+
+async def _account_policy(db: AsyncSession) -> custom.AccountSecurity:
+    return await custom.load(db, "account_security")
+
+
+def mfa_imposed(policy: custom.AccountSecurity, user: User) -> bool:
+    return policy.mfa_everyone or (policy.mfa_admins and user.is_admin)
+
+
 @router.post("/login", response_model=LoginOut)
-async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def login(
+    body: LoginIn,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     cfg = get_settings()
     ip = client_ip(request)
     email = bruteforce.normalize(body.email)
@@ -205,6 +278,16 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     user.last_login_at = now
     if step is not None:
         user.mfa_last_step = step
+    # Secret TOTP enregistré avant le chiffrement en base : chiffré au passage.
+    if user.mfa_secret and not totp_is_sealed(user.mfa_secret) and secretbox.available():
+        user.mfa_secret = seal_totp(user.mfa_secret)
+    policy = await _account_policy(db)
+    if mfa_imposed(policy, user) and not user.mfa_secret:
+        user.must_enroll_mfa = True
+    agent = (request.headers.get("user-agent") or "")[:300]
+    outbox = notify.Outbox()
+    if policy.alert_new_ip:
+        await _new_ip_alert(db, outbox, user, ip, agent)
     # Sessions expirées effacées, et pas plus de max_sessions_per_user sessions ouvertes par compte.
     await db.execute(delete(UserSession).where(UserSession.expires_at < now))
     open_sessions = (
@@ -232,6 +315,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
             expires_at=expiry(cfg.session_ttl_hours),
             last_seen_at=now,
             ip=ip,
+            user_agent=agent or None,
         )
     )
     await audit.record(
@@ -244,6 +328,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
         after={"source": "radius"} if radius else None,
     )
     await db.commit()
+    background.add_task(outbox.flush)
 
     response.set_cookie(
         session_cookie_name(),
@@ -359,7 +444,14 @@ async def change_password(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mot de passe actuel incorrect")
     if body.new_password == body.current_password:
         raise HTTPException(422, {"problems": ["différent du mot de passe actuel"]})
-    problems = password_problems(body.new_password, user.email)
+    policy = await _account_policy(db)
+    problems = password_problems(
+        body.new_password, user.email, min_length=policy.min_length, banned_words=tuple(policy.banned_words)
+    )
+    if not problems and policy.hibp_online:
+        seen = await asyncio.to_thread(passwords.pwned_count, body.new_password)
+        if seen:
+            problems.append(f"connu des attaquants : vu {seen} fois dans des fuites de données (Have I Been Pwned)")
     if problems:
         raise HTTPException(422, {"problems": problems})
 
@@ -389,7 +481,7 @@ async def mfa_setup(
         raise HTTPException(status.HTTP_409_CONFLICT, "La double authentification est déjà active")
     await reauthenticate(db, request, user, body.password, None)
     secret = pyotp.random_base32(32)
-    user.mfa_pending = secret
+    user.mfa_pending = seal_totp(secret)
     await db.commit()
     issuer = "Mind Mapper"
     uri = pyotp.TOTP(secret).provisioning_uri(name=user.email or "", issuer_name=issuer)
@@ -433,3 +525,82 @@ async def mfa_disable(
     )
     await db.commit()
     return user
+
+
+# --- Mes sessions --------------------------------------------------------------------------
+
+
+class SessionOut(BaseModel):
+    id: str
+    current: bool
+    ip: str | None
+    user_agent: str | None
+    created_at: datetime
+    last_seen_at: datetime | None
+    expires_at: datetime
+
+
+def _sid(token_hash: str) -> str:
+    """Identifiant public d'une session : début de l'empreinte du jeton, jamais le jeton."""
+    return token_hash[:16]
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+async def my_sessions(
+    sess: UserSession = Depends(current_session),
+    user: User = Depends(current_user_enrolling),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sessions ouvertes du compte, la plus récente d'abord : adresse, navigateur, dernière activité."""
+    rows = (
+        (
+            await db.execute(
+                select(UserSession)
+                .where(UserSession.user_id == user.id, UserSession.expires_at > datetime.now(UTC))
+                .order_by(UserSession.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        SessionOut(
+            id=_sid(r.token_hash),
+            current=r.token_hash == sess.token_hash,
+            ip=r.ip,
+            user_agent=r.user_agent,
+            created_at=r.created_at,
+            last_seen_at=r.last_seen_at,
+            expires_at=r.expires_at,
+        )
+        for r in rows
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+async def close_session(
+    session_id: str,
+    request: Request,
+    sess: UserSession = Depends(current_session),
+    user: User = Depends(current_user_enrolling),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ferme une autre session du compte (appareil perdu, poste partagé). « others » les ferme toutes."""
+    q = delete(UserSession).where(UserSession.user_id == user.id, UserSession.token_hash != sess.token_hash)
+    if session_id != "others":
+        if len(session_id) != 16 or not all(c in "0123456789abcdef" for c in session_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable")
+        q = q.where(UserSession.token_hash.startswith(session_id))
+    res = await db.execute(q)
+    if session_id != "others" and not res.rowcount:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session introuvable")
+    await audit.record(
+        db,
+        user_id=user.id,
+        ip=client_ip(request),
+        action="sessions_closed",
+        object_type="user",
+        object_id=user.id,
+        after={"count": res.rowcount or 0},
+    )
+    await db.commit()

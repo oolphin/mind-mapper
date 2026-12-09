@@ -1,0 +1,27 @@
+# Propositions automatiques de mise à jour des dépendances, une fois par semaine.
+# Chaque proposition passe par la CI complète (tests, installation sur 5 distributions) avant fusion.
+# cooldown : une version tout juste publiée attend quelques jours avant d'être proposée, le temps
+# qu'un paquet piégé (attaque de la chaîne d'approvisionnement) soit repéré et retiré. Les correctifs
+# de sécurité ne sont pas concernés et arrivent tout de suite.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /api
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    labels: [dépendances]
+    cooldown: { default-days: 7 }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    labels: [dépendances]
+    cooldown: { default-days: 7 }
+    groups:
+      outils:
+        dependency-type: development
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    labels: [dépendances]
+    cooldown: { default-days: 7 }

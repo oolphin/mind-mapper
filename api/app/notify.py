@@ -8,7 +8,14 @@ Trois événements :
 
 - assigned : on vous ajoute à une tâche ;
 - dependency_done : une tâche dont la vôtre dépend vient d'être terminée ;
-- blocked : une tâche est signalée bloquée (prévient les chefs de projet).
+- blocked : une tâche est signalée bloquée (prévient les chefs de projet) ;
+- acceptance : recette demandée ou tranchée ;
+- mention : quelqu'un vous cite (@) dans un commentaire ;
+- comment : nouveau commentaire sur une tâche qui vous est confiée ;
+- security : connexion à votre compte depuis une adresse jamais vue (voir routers/auth.py).
+
+Les rapports planifiés (app/scheduled.py) passent aussi par ici pour l'envoi, avec des
+pièces jointes pour le mail.
 
 L'envoi externe part après la réponse HTTP (tâche de fond) : un serveur mail lent ou un
 webhook injoignable ne ralentit jamais l'écran. Un échec est écrit dans le journal du service.
@@ -20,6 +27,7 @@ appeler par le serveur une adresse interne. Les redirections ne sont pas suivies
 """
 
 import asyncio
+import http.client
 import ipaddress
 import json
 import logging
@@ -33,7 +41,6 @@ from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from typing import Literal
-from urllib import request as urlrequest
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
@@ -44,8 +51,8 @@ from .models import AppSetting, Notification, NotifyPref, ProjectMember, Project
 
 log = logging.getLogger("mind_mapper.notify")
 
-EVENTS = ("assigned", "dependency_done", "blocked", "acceptance")
-Event = Literal["assigned", "dependency_done", "blocked", "acceptance"]
+EVENTS = ("assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security")
+Event = Literal["assigned", "dependency_done", "blocked", "acceptance", "mention", "comment", "security"]
 SETTING_KEY = "notifications"
 TIMEOUT = 10
 
@@ -70,6 +77,8 @@ class Config(BaseModel):
     allow_private: bool = False
     # Adresse de l'application, pour mettre un lien dans les messages (vide : pas de lien)
     public_url: str = Field(default="", max_length=300)
+    # Rapports planifiés : envoi permis à des adresses mail sans compte (client, direction…)
+    report_external: bool = False
     smtp: Smtp = Smtp()
 
 
@@ -99,13 +108,18 @@ def _ip_problem(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip.is_reserved:
         return "adresse locale refusée"
-    if ip.is_private and not allow_private:
+    # is_global plutôt que is_private : couvre aussi 100.64.0.0/10 (CGNAT), 198.18.0.0/15, 192.0.0.0/24…
+    if not ip.is_global and not allow_private:
         return "adresse du réseau privé refusée (à autoriser par l'administrateur)"
     return None
 
 
-def check_url(url: str, *, allow_private: bool, https_only: bool, resolve: bool = True) -> None:
-    """Lève UnsafeTarget si l'adresse ne peut pas recevoir de webhook."""
+def check_url(url: str, *, allow_private: bool, https_only: bool, resolve: bool = True) -> str | None:
+    """Lève UnsafeTarget si l'adresse ne peut pas recevoir de webhook.
+
+    Renvoie l'adresse IP vérifiée, à laquelle l'envoi doit se connecter (None si resolve=False) :
+    le nom n'est pas résolu une seconde fois au moment de l'envoi, donc un DNS qui changerait
+    de réponse entre-temps (DNS rebinding) ne peut pas rediriger la requête vers une adresse interne."""
     parts = urlsplit(url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
         raise UnsafeTarget("adresse invalide")
@@ -122,19 +136,23 @@ def check_url(url: str, *, allow_private: bool, https_only: bool, resolve: bool 
         problem = _ip_problem(literal, allow_private)
         if problem:
             raise UnsafeTarget(problem)
-        return
+        return str(literal)
     if host == "localhost" or host.endswith(".localhost"):
         raise UnsafeTarget("adresse locale refusée")
     if not resolve:
-        return
+        return None
     try:
-        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80))
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as e:
         raise UnsafeTarget("nom introuvable") from e
+    if not infos:
+        raise UnsafeTarget("nom introuvable")
     for info in infos:
-        problem = _ip_problem(ipaddress.ip_address(info[4][0]), allow_private)
+        problem = _ip_problem(ipaddress.ip_address(str(info[4][0]).split("%")[0]), allow_private)
         if problem:
             raise UnsafeTarget(problem)
+    return str(infos[0][4][0]).split("%")[0]
 
 
 # --- Messages ---------------------------------------------------------------------------------
@@ -156,11 +174,20 @@ class Message:
 
 
 @dataclass
+class Attachment:
+    filename: str
+    mime: str
+    content: bytes
+
+
+@dataclass
 class Delivery:
     channel: Literal["email", "teams", "webhook"]
     target: str
     message: Message
     display_name: str = ""
+    # Mail seulement : Teams et les webhooks reçoivent le lien vers l'application
+    attachments: list[Attachment] = field(default_factory=list)
 
 
 LABELS = {
@@ -222,25 +249,55 @@ def webhook_payload(m: Message) -> dict:
     }
 
 
-class _NoRedirect(urlrequest.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+class _PinnedHTTP(http.client.HTTPConnection):
+    """Connexion HTTP vers une adresse IP déjà vérifiée, l'en-tête Host gardant le nom."""
+
+    def __init__(self, host: str, port: int | None, address: str, timeout: float) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._address = address
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._address, self.port), self.timeout)
 
 
-_opener = urlrequest.build_opener(_NoRedirect)
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """Même chose en HTTPS : le certificat est vérifié pour le nom demandé (SNI), pas pour l'IP."""
+
+    def __init__(self, host: str, port: int | None, address: str, timeout: float) -> None:
+        self._ctx = ssl.create_default_context()
+        super().__init__(host, port, timeout=timeout, context=self._ctx)
+        self._address = address
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self._address, self.port), self.timeout)
+        self.sock = self._ctx.wrap_socket(raw, server_hostname=self.host)
 
 
-def _post_json(url: str, payload: dict) -> None:
+def _post_json(url: str, payload: dict, address: str) -> None:
+    """POST JSON vers l'adresse IP vérifiée par check_url. Les redirections ne sont pas suivies
+    (http.client ne les suit jamais) : une réponse 3xx compte comme un échec."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    cls = _PinnedHTTPS if parts.scheme == "https" else _PinnedHTTP
+    conn = cls(host, parts.port, address, TIMEOUT)
+    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     data = json.dumps(payload, ensure_ascii=False).encode()
-    req = urlrequest.Request(  # noqa: S310 - schéma vérifié par check_url juste avant
-        url, data=data, method="POST", headers={"Content-Type": "application/json", "User-Agent": "mind-mapper"}
-    )
-    with _opener.open(req, timeout=TIMEOUT) as res:
+    try:
+        conn.request(
+            "POST",
+            path,
+            body=data,
+            headers={"Content-Type": "application/json", "User-Agent": "mind-mapper", "Host": parts.netloc},
+        )
+        res = conn.getresponse()
+        res.read(65536)
         if res.status >= 300:
             raise OSError(f"HTTP {res.status}")
+    finally:
+        conn.close()
 
 
-def _send_mail(cfg: Smtp, to: str, name: str, m: Message) -> None:
+def _send_mail(cfg: Smtp, to: str, name: str, m: Message, attachments: list[Attachment] | None = None) -> None:
     msg = EmailMessage()
     msg["Subject"] = f"[Mind Mapper] {m.title}"
     msg["From"] = cfg.sender
@@ -255,6 +312,9 @@ def _send_mail(cfg: Smtp, to: str, name: str, m: Message) -> None:
         lines += ["", m.link]
     lines += ["", "--", _l(m, "footer")]
     msg.set_content("\n".join(lines))
+    for a in attachments or []:
+        maintype, _, subtype = a.mime.partition("/")
+        msg.add_attachment(a.content, maintype=maintype, subtype=subtype.split(";")[0], filename=a.filename)
     context = ssl.create_default_context()
     if cfg.security == "ssl":
         server: smtplib.SMTP = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=TIMEOUT, context=context)
@@ -273,10 +333,11 @@ def send_one(cfg: Config, d: Delivery) -> None:
     if d.channel == "email":
         if not cfg.smtp.host or not cfg.smtp.sender:
             raise OSError("serveur mail non configuré")
-        _send_mail(cfg.smtp, d.target, d.display_name, d.message)
+        _send_mail(cfg.smtp, d.target, d.display_name, d.message, d.attachments)
         return
-    check_url(d.target, allow_private=cfg.allow_private, https_only=d.channel == "teams")
-    _post_json(d.target, teams_payload(d.message) if d.channel == "teams" else webhook_payload(d.message))
+    address = check_url(d.target, allow_private=cfg.allow_private, https_only=d.channel == "teams")
+    payload = teams_payload(d.message) if d.channel == "teams" else webhook_payload(d.message)
+    _post_json(d.target, payload, address or "")
 
 
 async def deliver(cfg: Config, deliveries: list[Delivery]) -> list[tuple[Delivery, str | None]]:

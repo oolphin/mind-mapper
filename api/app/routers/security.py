@@ -5,14 +5,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, bruteforce
+from .. import audit, bruteforce, custom, secretbox
 from ..config import get_settings
 from ..db import get_db
 from ..deps import client_ip, require_admin
 from ..models import AuditLog, User
+from .auth import reauthenticate
 
 router = APIRouter(prefix="/admin/security", tags=["admin"])
 
@@ -52,6 +53,9 @@ EVENTS = (
     "portal_access",
     "portal_revoke",
     "portal_login_failed",
+    "login_new_ip",
+    "sessions_closed",
+    "security_policy",
 )
 
 
@@ -83,10 +87,22 @@ class Policy(BaseModel):
 
 class SecurityOut(BaseModel):
     policy: Policy
+    accounts: custom.AccountSecurity
     blocked_emails: list[Blocked]
     blocked_ips: list[Blocked]
     events: list[Event]
     admins_without_mfa: list[str]
+    # Secrets TOTP chiffrés en base : False si MM_SECRET_KEY manque en production
+    totp_encrypted: bool
+    totp_plain_count: int
+
+
+class AccountPolicyIn(BaseModel):
+    """Nouvelle politique des comptes, avec le mot de passe (et le code TOTP) de l'administrateur."""
+
+    accounts: custom.AccountSecurity
+    password: str = Field(min_length=1, max_length=256)
+    otp: str | None = Field(default=None, max_length=12)
 
 
 class Unblock(BaseModel):
@@ -121,8 +137,14 @@ async def overview(_: User = Depends(require_admin), db: AsyncSession = Depends(
         .scalars()
         .all()
     )
+    plain = (
+        await db.execute(select(func.count()).where(User.mfa_secret.is_not(None), User.mfa_secret.not_like("v1:%")))
+    ).scalar_one()
     return SecurityOut(
         policy=Policy(**{k: getattr(cfg, k) for k in Policy.model_fields}),
+        accounts=await custom.load(db, "account_security"),
+        totp_encrypted=secretbox.available(),
+        totp_plain_count=plain,
         blocked_emails=blocked["emails"],
         blocked_ips=blocked["ips"],
         events=[Event(at=a.at, action=a.action, ip=a.ip, who=email, detail=a.after) for a, email in rows],
@@ -151,3 +173,35 @@ async def unblock(
         after={body.kind: body.value},
     )
     await db.commit()
+
+
+@router.put("/accounts", response_model=custom.AccountSecurity)
+async def save_account_policy(
+    body: AccountPolicyIn, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Politique des comptes. Ressaisie du mot de passe : assouplir la sécurité ne doit pas être
+    à la portée de quelqu'un qui a seulement trouvé une session ouverte."""
+    await reauthenticate(db, request, admin, body.password, body.otp)
+    before = await custom.load(db, "account_security")
+    value = body.accounts
+    await custom.save(db, "account_security", value)
+    # Double authentification imposée : les comptes concernés la configurent dès leur prochaine
+    # requête, sans attendre de se reconnecter.
+    target = None
+    if value.mfa_everyone:
+        target = select(User.id).where(User.mfa_secret.is_(None), User.has_login.is_(True))
+    elif value.mfa_admins:
+        target = select(User.id).where(User.mfa_secret.is_(None), User.is_admin.is_(True))
+    if target is not None:
+        await db.execute(update(User).where(User.id.in_(target)).values(must_enroll_mfa=True))
+    await audit.record(
+        db,
+        user_id=admin.id,
+        ip=client_ip(request),
+        action="security_policy",
+        object_type="server",
+        before=before.model_dump(),
+        after=value.model_dump(),
+    )
+    await db.commit()
+    return value

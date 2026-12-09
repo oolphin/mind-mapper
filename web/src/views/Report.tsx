@@ -4,6 +4,7 @@ import { api, ApiError, type ReportData, STATUS_LABEL, type Status } from "../ap
 import { fmtDateTime, lang, t } from "../i18n";
 import { COST_STATE_LABEL, formatMoney } from "../costs";
 import { chosenThemeKey } from "../components/ExportMenu";
+import { ScheduledReports } from "./ScheduledReports";
 
 const STATUSES: Status[] = ["a_faire", "en_cours", "termine", "bloque"];
 
@@ -143,6 +144,8 @@ export function Report({ projectId }: { projectId: string }) {
       )}
 
       <ReportForm data={d} projectId={projectId} onSaved={(r) => qc.setQueryData(["report", projectId], r)} />
+
+      <ScheduledReports projectId={projectId} />
 
       <div className="card stackv">
         <div className="row between">

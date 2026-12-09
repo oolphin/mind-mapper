@@ -174,6 +174,8 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(45))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Navigateur annoncé à la connexion, pour que la personne reconnaisse ses appareils
+    user_agent: Mapped[str | None] = mapped_column(String(300))
     user: Mapped[User] = relationship(lazy="joined")
 
 
@@ -816,3 +818,101 @@ class AuditLog(Base):
     object_id: Mapped[str | None] = mapped_column(String(64))
     before: Mapped[dict | None] = mapped_column(Json)
     after: Mapped[dict | None] = mapped_column(Json)
+
+
+# --- Rapports planifiés, commentaires, agenda --------------------------------------
+
+
+class ScheduledReport(Timestamped, Base):
+    """Point d'avancement envoyé tout seul (chaque jour, semaine ou mois) aux destinataires choisis.
+
+    Le contenu est recalculé à chaque envoi : résumé dans le corps du message, et les fichiers
+    d'export voulus en pièces jointes du mail. Voir app/scheduled.py.
+    """
+
+    __tablename__ = "scheduled_report"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # daily, weekly, monthly
+    frequency: Mapped[str] = mapped_column(String(8), default="weekly")
+    # Lundi = 0 (hebdomadaire) ; jour du mois de 1 à 28 (mensuel)
+    weekday: Mapped[int] = mapped_column(Integer, default=0)
+    monthday: Mapped[int] = mapped_column(Integer, default=1)
+    hour: Mapped[int] = mapped_column(Integer, default=8)
+    minute: Mapped[int] = mapped_column(Integer, default=0)
+    timezone: Mapped[str] = mapped_column(String(64), default="Europe/Paris")
+    # Jours ouvrés seulement (quotidien) : pas d'envoi le samedi ni le dimanche
+    workdays: Mapped[bool] = mapped_column(Boolean, default=True)
+    lang: Mapped[str] = mapped_column(String(2), default="fr")
+    # {"sections": [...], "formats": [...]} (voir scheduled.SECTIONS et FORMATS)
+    content: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Clé d'un thème des exports, ou modele:<id> ; vide = choix par défaut de la Personnalisation
+    theme: Mapped[str | None] = mapped_column(String(60))
+    # {"users": [ids], "roles": [...], "emails": [...], "teams_url": str|None, "webhook_url": str|None}
+    recipients: Mapped[dict] = mapped_column(JSON, default=dict)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # ok, partiel, echec
+    last_status: Mapped[str | None] = mapped_column(String(8))
+    last_detail: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+
+
+class NodeComment(Base):
+    """Commentaire sur une tâche, avec mentions @ et pièces jointes.
+
+    node_id n'a pas de clé étrangère : une tâche mise à la corbeille puis restaurée garde le même
+    identifiant, et retrouve donc ses commentaires. Ils partent quand la corbeille est vidée.
+    """
+
+    __tablename__ = "node_comment"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    body: Mapped[str] = mapped_column(Text, default="")
+    # Comptes mentionnés (identifiants), prévenus à la publication
+    mentions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attachments: Mapped[list["CommentAttachment"]] = relationship(
+        cascade="all, delete-orphan", order_by="CommentAttachment.created_at", lazy="selectin"
+    )
+
+
+class CommentAttachment(Base):
+    """Fichier joint à un commentaire. Gardé en base (sauvegardé avec elle), jamais sur le disque."""
+
+    __tablename__ = "comment_attachment"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    comment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("node_comment.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(200))
+    # Type reconnu au contrôle (jamais celui annoncé par le navigateur)
+    mime: Mapped[str] = mapped_column(String(120))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CalendarFeed(Base):
+    """Abonnement d'agenda (ICS) d'une personne : ses tâches, ou toute une intervention.
+
+    Le jeton est dans l'adresse (les agendas ne savent pas ouvrir de session) : seule son
+    empreinte est gardée. Le révoquer, c'est supprimer la ligne.
+    """
+
+    __tablename__ = "calendar_feed"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # mine : mes tâches dans toutes mes interventions ; project : une intervention entière
+    scope: Mapped[str] = mapped_column(String(8), default="mine")
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(80))
+    # {"tasks": bool, "milestones": bool, "done": bool, "window": bool}
+    options: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -21,7 +21,8 @@ from .transfer import MAX_BYTES as DOCUMENT_MAX
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 # Routes qui reçoivent un fichier : leur limite est vérifiée par la route elle-même.
 LARGE = re.compile(
-    r"^/api/(projects/(analyse|import|[0-9a-f-]{36}/(addressing/import|portal/documents))|admin/export-templates(/[0-9a-f-]{36}/file)?)$"
+    r"^/api/(projects/(analyse|import|[0-9a-f-]{36}/addressing/import|[0-9a-f-]{36}/portal/documents|[0-9a-f-]{36}/comments/[0-9a-f-]{36}/attachments)"
+    r"|admin/export-templates(/[0-9a-f-]{36}/file)?)$"
 )
 
 

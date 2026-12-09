@@ -2,6 +2,8 @@ import os
 
 os.environ["MM_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["MM_COOKIE_SECURE"] = "false"
+# Les rapports planifiés sont déclenchés à la main dans les tests (scheduled.tick).
+os.environ["MM_SCHEDULER"] = "false"
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

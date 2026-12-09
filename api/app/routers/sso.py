@@ -15,11 +15,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from .. import audit, bruteforce, secretbox
 from ..config import get_settings
@@ -257,8 +258,9 @@ async def _finish(
         _set_cookie(resp, MFA_COOKIE, token, int(MFA_TTL.total_seconds()), cross_site=False)
         return resp
     resp = _back("/")
-    await open_session(db, user, ip, p.id, resp)
+    outbox = await open_session(db, user, request, ip, p.id, resp)
     await db.commit()
+    resp.background = BackgroundTask(outbox.flush)
     return resp
 
 
@@ -353,7 +355,13 @@ class MfaIn(BaseModel):
 
 
 @router.post("/mfa", status_code=204)
-async def sso_mfa(body: MfaIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def sso_mfa(
+    body: MfaIn,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     """Code TOTP après une connexion SSO réussie, pour un compte qui a la double authentification."""
     token = request.cookies.get(_cookie(MFA_COOKIE))
     flow = await db.get(SsoFlow, token_digest(token)) if token and len(token) <= 128 else None
@@ -392,9 +400,10 @@ async def sso_mfa(body: MfaIn, request: Request, response: Response, db: AsyncSe
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code incorrect")
     flow.used_at = datetime.now(UTC)
     user.mfa_last_step = step
-    await open_session(db, user, ip, flow.provider, response)
+    outbox = await open_session(db, user, request, ip, flow.provider, response)
     _drop_cookie(response, MFA_COOKIE)
     await db.commit()
+    background.add_task(outbox.flush)
 
 
 # --- Administration ---------------------------------------------------------------------------

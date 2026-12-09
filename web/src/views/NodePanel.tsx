@@ -7,6 +7,7 @@ import {
 } from "../api";
 import { fmtDateTime, t } from "../i18n";
 import { AcceptanceCard } from "../components/Acceptance";
+import { Comments } from "../components/Comments";
 import { ColorButton } from "../components/ColorPicker";
 import { PasteList } from "../components/PasteList";
 import { ProgressRing } from "../components/ProgressRing";
@@ -546,6 +547,7 @@ export function NodePanel({ projectId, node, all, progress, onSelect, canEdit, c
       <NodeCosts projectId={projectId} node={node} hasChildren={all.some((n) => n.parent_id === node.id)} canEdit={canEdit} onError={onError} />
       <Checklist projectId={projectId} node={node} canEdit={canEdit} canCheck={canCheck} onError={onError} actions={actions} />
       <AcceptanceCard key={node.id} projectId={projectId} nodeId={node.id} kind={node.kind} status={node.status} />
+      <Comments key={`c-${node.id}`} projectId={projectId} nodeId={node.id} />
       <button className="btn" onClick={() => add.mutate()}>{t("Ajouter une sous-tâche")}</button>
       <button className="btn danger" onClick={confirmDelete} disabled={remove.isPending}>{t("Supprimer")}</button>
     </aside>

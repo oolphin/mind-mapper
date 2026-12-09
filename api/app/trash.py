@@ -24,6 +24,7 @@ from .models import (
     ChecklistItem,
     Incident,
     NodeAssignee,
+    NodeComment,
     NodeDependency,
     NodeKind,
     NodeStatus,
@@ -354,6 +355,11 @@ async def purge_expired(db: AsyncSession) -> int:
     )
     for pid in old:
         await purge_project(db, pid)
+    # Commentaires des tâches qui partent pour de bon (ils attendaient une restauration).
+    payloads = (await db.execute(select(NodeTrash.payload).where(NodeTrash.deleted_at < cutoff))).scalars().all()
+    gone = [uuid.UUID(n["id"]) for p in payloads for n in (p or {}).get("nodes", []) if n.get("id")]
+    if gone:
+        await db.execute(delete(NodeComment).where(NodeComment.node_id.in_(gone)))
     res = await db.execute(delete(NodeTrash).where(NodeTrash.deleted_at < cutoff))
     count = len(old) + (res.rowcount or 0)
     if count:

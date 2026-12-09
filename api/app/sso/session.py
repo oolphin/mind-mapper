@@ -1,21 +1,26 @@
 """Ouverture de la session après une connexion SSO réussie : mêmes règles que la connexion
-par mot de passe (nombre de sessions par compte, durée, cookie __Host-, jeton CSRF)."""
+par mot de passe (nombre de sessions par compte, durée, cookie __Host-, jeton CSRF, politique
+de double authentification, alerte de connexion depuis une nouvelle adresse)."""
 
 import secrets
 from datetime import UTC, datetime
 
-from fastapi import Response
+from fastapi import Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, bruteforce
+from .. import audit, bruteforce, notify, secretbox
 from ..config import get_settings
 from ..deps import session_cookie_name
 from ..models import User, UserSession
-from ..security import expiry, new_token
+from ..routers.auth import _account_policy, _new_ip_alert, mfa_imposed
+from ..security import expiry, new_token, seal_totp, totp_is_sealed
 
 
-async def open_session(db: AsyncSession, user: User, ip: str | None, provider: str, response: Response) -> None:
+async def open_session(
+    db: AsyncSession, user: User, request: Request, ip: str | None, provider: str, response: Response
+) -> notify.Outbox:
+    """Ouvre la session et renvoie les avis à envoyer une fois la transaction validée."""
     cfg = get_settings()
     now = datetime.now(UTC)
     if user.email:
@@ -23,6 +28,15 @@ async def open_session(db: AsyncSession, user: User, ip: str | None, provider: s
     user.failed_logins = 0
     user.locked_until = None
     user.last_login_at = now
+    if user.mfa_secret and not totp_is_sealed(user.mfa_secret) and secretbox.available():
+        user.mfa_secret = seal_totp(user.mfa_secret)
+    policy = await _account_policy(db)
+    if mfa_imposed(policy, user) and not user.mfa_secret:
+        user.must_enroll_mfa = True
+    agent = (request.headers.get("user-agent") or "")[:300]
+    outbox = notify.Outbox()
+    if policy.alert_new_ip:
+        await _new_ip_alert(db, outbox, user, ip, agent)
     await db.execute(delete(UserSession).where(UserSession.expires_at < now))
     open_sessions = (
         (
@@ -47,6 +61,7 @@ async def open_session(db: AsyncSession, user: User, ip: str | None, provider: s
             expires_at=expiry(cfg.session_ttl_hours),
             last_seen_at=now,
             ip=ip,
+            user_agent=agent or None,
         )
     )
     await audit.record(
@@ -67,3 +82,4 @@ async def open_session(db: AsyncSession, user: User, ip: str | None, provider: s
         max_age=cfg.session_ttl_hours * 3600,
         path="/",
     )
+    return outbox

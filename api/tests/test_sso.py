@@ -21,9 +21,10 @@ from lxml import etree
 from signxml import XMLSigner
 from sqlalchemy import select
 
+from app import custom
 from app.db import get_db
 from app.main import app
-from app.models import AppSetting, AuditLog, SsoIdentity, Team, TeamMember, User
+from app.models import AppSetting, AuditLog, SsoIdentity, Team, TeamMember, User, UserSession
 from app.sso import http as sso_http
 from app.sso import oidc, saml
 
@@ -304,6 +305,24 @@ async def test_double_authentification_apres_sso(ctx, fake_oidc):
         # Même code rejoué : refusé (pas de second passage)
         again = await browser.post("/api/auth/sso/mfa", json={"otp": pyotp.TOTP(secret).now()})
         assert again.status_code == 401
+    await gen.aclose()
+
+
+async def test_politique_des_comptes_et_session_tracee(ctx, fake_oidc):
+    """La politique « double authentification pour tous » vaut aussi après le SSO, et la session
+    garde le navigateur comme pour une connexion par mot de passe."""
+    await save_config([oidc_provider()])
+    gen, db = await db_session()
+    await custom.save(db, "account_security", custom.AccountSecurity(mfa_everyone=True))
+    await db.commit()
+    async with web() as browser:
+        browser.headers["User-Agent"] = "Navigateur de test"
+        r = await oidc_login(fake_oidc, browser)
+        assert r.headers["location"] == "/"
+    user = (await db.execute(select(User).where(User.email == "jeanne@corp.fr"))).scalar_one()
+    assert user.must_enroll_mfa is True
+    sess = (await db.execute(select(UserSession).where(UserSession.user_id == user.id))).scalar_one()
+    assert sess.user_agent == "Navigateur de test"
     await gen.aclose()
 
 

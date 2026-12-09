@@ -174,6 +174,8 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(45))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Navigateur annoncé à la connexion, pour que la personne reconnaisse ses appareils
+    user_agent: Mapped[str | None] = mapped_column(String(300))
     user: Mapped[User] = relationship(lazy="joined")
 
 

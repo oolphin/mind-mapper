@@ -18,6 +18,8 @@ from typing import Literal
 from defusedxml import ElementTree as ET  # noqa: N817
 
 MAX_UNZIPPED = 200 * 1024 * 1024
+MAX_ENTRIES = 5000
+MAX_RATIO = 200
 MAX_ROWS = 20000
 MAX_COLS = 60
 MAX_PDF_PAGES = 400
@@ -118,9 +120,17 @@ def _decode(data: bytes) -> str:
 
 
 def _zip(data: bytes) -> zipfile.ZipFile:
+    """Archive Office ou OpenDocument, refusée si elle ressemble à une bombe de décompression :
+    trop de fichiers, trop gros une fois décompressée, ou un taux de compression anormal."""
     z = zipfile.ZipFile(io.BytesIO(data))
-    if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
+    entries = z.infolist()
+    if len(entries) > MAX_ENTRIES:
+        raise ReadError("archive anormale (trop de fichiers)")
+    if sum(i.file_size for i in entries) > MAX_UNZIPPED:
         raise ReadError("archive trop volumineuse une fois décompressée")
+    for i in entries:
+        if i.file_size > 1024 * 1024 and i.file_size > MAX_RATIO * max(i.compress_size, 1):
+            raise ReadError("archive anormale (taux de compression suspect)")
     return z
 
 

@@ -985,6 +985,14 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 UMask=0077
+# Ni /proc des autres processus, ni mémoire partagée, ni trousseau du noyau, ni fichier core
+# (un core contiendrait sessions et secrets en mémoire).
+ProtectProc=invisible
+PrivateIPC=yes
+RemoveIPC=yes
+KeyringMode=private
+LimitCORE=0
+TasksMax=512
 ReadWritePaths=/var/lib/mind-mapper
 
 [Install]
@@ -1098,11 +1106,15 @@ EOF
       echo 'limit_req_zone $binary_remote_addr zone=mm_login:10m rate=10r/m;'
       echo 'limit_req_zone $binary_remote_addr zone=mm_api:10m rate=20r/s;'
       echo 'limit_req_status 429;'
+      # Connexions simultanées par adresse
+      echo 'limit_conn_zone $binary_remote_addr zone=mm_conn:10m;'
+      echo 'limit_conn_status 429;'
       if [[ $PORT == 443 ]]; then
         cat <<EOF
 server {
     listen 80;
     server_name $DOMAIN;
+    server_tokens off;
     return 301 https://\$host\$request_uri;
 }
 EOF
@@ -1115,12 +1127,21 @@ server {
     # Certificat géré depuis l'interface (onglet Serveur)
     include /etc/nginx/mind-mapper-tls.conf;
     ssl_protocols TLSv1.2 TLSv1.3;
+    # TLS 1.2 : uniquement des suites AEAD avec échange de clé éphémère (profil « intermediate »
+    # de Mozilla). TLS 1.3 n'a que des suites sûres et n'est pas concerné par ce réglage.
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
     ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:mm_tls:10m;
+    ssl_session_timeout 1d;
     ssl_session_tickets off;
     server_tokens off;
     client_max_body_size 25m;
     client_body_timeout 30s;
     client_header_timeout 15s;
+    send_timeout 30s;
+    keepalive_timeout 30s;
+    large_client_header_buffers 4 16k;
+    limit_conn mm_conn 50;
 
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
     add_header Content-Security-Policy "$CSP" always;
@@ -1148,6 +1169,11 @@ server {
         # navigateur ne doit pas permettre de contourner les blocages par adresse.
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    # Fichiers cachés (.git, .env…) jamais servis, même déposés par erreur dans le dossier web
+    location ~ /\. {
+        return 404;
     }
 
     location / {
@@ -1399,9 +1425,21 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 ExecStart=$PREFIX/bin/mind-mapper-tls apply
+# Service root : il doit écrire la configuration du proxy, SELinux et le pare-feu, donc pas de
+# ProtectSystem ni de ProtectKernelTunables. Le reste est fermé.
 PrivateTmp=true
 ProtectHome=true
 NoNewPrivileges=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+LimitCORE=0
 EOF
 
 cat > /etc/systemd/system/mind-mapper-backup.timer <<'EOF'

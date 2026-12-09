@@ -188,6 +188,14 @@ def networks(values: list[str]) -> list[Network]:
     return out
 
 
+# Préfixe minimal d'un réseau du plan d'adressage pour qu'il serve aux vérifications.
+MIN_PROJECT_PREFIX = {4: 8, 6: 32}
+
+
+def narrow_enough(net: Network) -> bool:
+    return net.prefixlen >= MIN_PROJECT_PREFIX[net.version]
+
+
 def allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, nets: list[Network]) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped

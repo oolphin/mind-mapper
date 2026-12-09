@@ -1,0 +1,21 @@
+# Propositions automatiques de mise à jour des dépendances, une fois par semaine.
+# Chaque proposition passe par la CI complète (tests, installation sur 5 distributions) avant fusion.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /api
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    labels: [dépendances]
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    labels: [dépendances]
+    groups:
+      outils:
+        dependency-type: development
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    labels: [dépendances]

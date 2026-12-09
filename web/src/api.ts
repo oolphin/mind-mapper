@@ -317,9 +317,18 @@ export interface TlsUploadBody {
 }
 export interface Blocked { value: string; seconds: number }
 export interface SecurityEvent { at: string; action: string; ip: string | null; who: string | null; detail: Record<string, unknown> | null }
+export interface AccountSecurity {
+  min_length: number; hibp_online: boolean; banned_words: string[];
+  mfa_admins: boolean; mfa_everyone: boolean; alert_new_ip: boolean;
+}
 export interface SecurityOverview {
-  policy: Record<string, number>;
+  policy: Record<string, number>; accounts: AccountSecurity;
   blocked_emails: Blocked[]; blocked_ips: Blocked[]; events: SecurityEvent[]; admins_without_mfa: string[];
+  totp_encrypted: boolean; totp_plain_count: number;
+}
+export interface MySession {
+  id: string; current: boolean; ip: string | null; user_agent: string | null;
+  created_at: string; last_seen_at: string | null; expires_at: string;
 }
 
 /** Envoie un fichier d'export tel quel ; check=true vérifie sans rien créer. */
@@ -420,7 +429,7 @@ export interface LiveBoard {
 }
 export type LiveAction = "start" | "done" | "block" | "unblock" | "reopen";
 
-export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance";
+export type NotifyEvent = "assigned" | "dependency_done" | "blocked" | "acceptance" | "security";
 export interface AppNotification {
   id: string; event: NotifyEvent | "test"; title: string; body: string | null; project_id: string | null;
   project_code: string | null; node_id: string | null; created_at: string; read: boolean;
@@ -695,6 +704,10 @@ export const api = {
   fetchKeyExport: () => downloadFile("/admin/tls/export-key", "mind-mapper.pfx"),
   security: () => call<SecurityOverview>("GET", "/admin/security"),
   unblock: (kind: "email" | "ip", value: string) => call<void>("POST", "/admin/security/unblock", { kind, value }),
+  saveAccountPolicy: (accounts: AccountSecurity, password: string, otp: string | null) =>
+    call<AccountSecurity>("PUT", "/admin/security/accounts", { accounts, password, otp }),
+  mySessions: () => call<MySession[]>("GET", "/auth/sessions"),
+  closeSession: (id: string | "others") => call<void>("DELETE", `/auth/sessions/${encodeURIComponent(id)}`),
   resetMfa: (id: string) => call<Account>("POST", `/admin/users/${id}/reset-mfa`),
   mfaSetup: (password: string) => call<{ secret: string; uri: string; qr_svg: string }>("POST", "/auth/mfa/setup", { password }),
   mfaEnable: (otp: string) => call<Me>("POST", "/auth/mfa/enable", { otp }),

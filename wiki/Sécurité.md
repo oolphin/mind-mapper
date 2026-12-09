@@ -16,11 +16,50 @@ Derrière nginx, une deuxième barrière limite la page de connexion à 10 requ�
 
 **Où voir et lever un blocage.** Onglet Serveur, carte Sécurité : identifiants et adresses bloqués avec le temps restant, bouton Débloquer, et les 200 derniers événements de sécurité (échecs, blocages, changements de mot de passe, TOTP, certificats). Dans l'onglet Comptes, le bouton Déverrouiller fait la même chose pour un compte.
 
+## Mots de passe
+
+Douze caractères au minimum, et au moins trois types de caractères parmi minuscules, majuscules, chiffres et symboles. Ça ne suffit pas à lui seul : « Soleil2025! » coche toutes les cases et tombe pourtant en quelques secondes, parce que les outils de cassage commencent par les mots courants suivis d'une année et d'un point d'exclamation.
+
+Chaque nouveau mot de passe est donc comparé à deux listes livrées avec l'application, sans aucun accès à Internet :
+
+- environ 73 000 mots de passe de 12 caractères et plus, vus tels quels dans les grandes fuites ;
+- environ 55 000 mots qui servent de base aux mots de passe les plus courants (prénoms, villes, « azerty », « motdepasse »…). Avant la comparaison, on retire les chiffres et symboles du début et de la fin, et on défait les substitutions habituelles : 0 pour o, @ pour a, 3 pour e, 1 pour i, $ pour s. « P@ssw0rd-1234 », « Marseille13!! » et « 4zerty-2024!! » sont refusés. Une vraie phrase de passe comme « Ma-chèvre-grimpe-au-toit-7 » passe sans problème.
+
+Le nom de l'application et l'identifiant de la personne sont refusés aussi, ainsi que les mots que l'administrateur ajoute dans la politique des comptes (nom de la société, des sites, du produit).
+
+En option, l'administrateur peut demander une vérification de plus auprès de [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Seuls les 5 premiers caractères de l'empreinte SHA-1 du mot de passe partent sur Internet, le service renvoie toutes les empreintes qui commencent pareil et la comparaison se fait sur le serveur. Ni le mot de passe ni son empreinte complète ne sortent. Si le service ne répond pas, le changement de mot de passe n'est pas bloqué : le contrôle hors ligne a déjà eu lieu.
+
+Il n'y a pas d'expiration périodique des mots de passe. Les recommandations actuelles de l'ANSSI et du NIST vont dans ce sens : forcer un changement tous les 90 jours pousse vers « Printemps2026! » puis « Ete2026! ». On change un mot de passe quand on a une raison de le faire.
+
+La liste se reconstruit avec `api/scripts/liste_mots_de_passe.py`, à partir des listes publiques de [SecLists](https://github.com/danielmiessler/SecLists) (licence MIT).
+
+## Politique des comptes
+
+Dans l'onglet Serveur, la carte Sécurité commence par la politique des comptes. L'administrateur y règle :
+
+- la longueur minimale des mots de passe (12 au moins) ;
+- les mots interdits dans les mots de passe ;
+- la vérification auprès de Have I Been Pwned ;
+- la double authentification imposée aux administrateurs, ou à tous les comptes ;
+- l'alerte de connexion depuis une adresse inhabituelle (active par défaut).
+
+Enregistrer demande de ressaisir son mot de passe, et son code TOTP s'il est actif : assouplir la sécurité ne doit pas être possible à quelqu'un qui a seulement trouvé une session ouverte. Chaque changement est inscrit au journal avec l'avant et l'après.
+
+Quand la double authentification devient obligatoire, les comptes concernés qui ne l'ont pas encore doivent la configurer dès leur prochaine action, sans attendre de se reconnecter. Décocher la case ensuite ne retire pas l'obligation à ceux qui l'ont déjà reçue : il faut alors qu'ils l'activent, ou qu'un administrateur passe par l'accès de secours.
+
+## Mes sessions et connexions inhabituelles
+
+En cliquant sur son nom en haut à droite, chacun voit la liste des appareils connectés à son compte : navigateur, système, adresse IP, date d'ouverture et dernière activité. Un bouton ferme une session précise, un autre ferme toutes les autres d'un coup. C'est le bon réflexe après avoir oublié de se déconnecter sur un poste partagé.
+
+Quand un compte se connecte depuis une adresse IP qu'il n'a pas utilisée ces 90 derniers jours, la personne reçoit une notification dans la cloche, et par mail ou Teams si elle a choisi ces canaux. Le message donne l'adresse, l'heure et le navigateur, et rappelle quoi faire si ce n'était pas elle. L'événement apparaît aussi dans la carte Sécurité. La toute première connexion d'un compte ne déclenche rien, puisqu'il n'a pas encore d'adresse habituelle.
+
 ## Double authentification
 
 Chaque utilisateur l'active lui-même en cliquant sur son nom en haut à droite : il ressaisit son mot de passe, scanne le QR code avec son application (FreeOTP, Aegis, KeePassXC, Google Authenticator…) et confirme avec un premier code. Un code déjà utilisé est refusé, même s'il est encore dans sa fenêtre de validité.
 
 Le premier administrateur, celui que crée l'installation, n'a pas le choix : juste après avoir remplacé son mot de passe provisoire, il doit configurer la double authentification avant d'accéder à quoi que ce soit. L'API refuse toute autre action (`mfa_enrollment_required`) tant que ce n'est pas fait. L'accès de secours (`mind-mapper-secours`) remet cette obligation si le compte n'a plus de TOTP actif.
+
+Le secret TOTP de chaque compte est chiffré dans la base avec `MM_SECRET_KEY`, la même clé que le secret RADIUS. Une sauvegarde de la base égarée, ou une lecture de la base par un autre moyen, ne suffit donc pas à générer les codes. Les secrets enregistrés avant cette protection sont chiffrés par la mise à jour, ou à la connexion suivante de leur titulaire. Si `MM_SECRET_KEY` venait à changer, les secrets deviendraient illisibles et chacun devrait réactiver sa double authentification : gardez `/etc/mind-mapper/api.env` dans vos sauvegardes.
 
 La carte Sécurité affiche en rouge la liste des administrateurs qui ne l'ont pas encore activée. Si quelqu'un perd son téléphone, un administrateur peut retirer la double authentification de son compte depuis l'onglet Comptes ; ses sessions sont fermées au passage.
 
@@ -49,8 +88,11 @@ Après la mise à jour qui introduit le préfixe `__Host-`, chacun doit se recon
 - Limite de débit générale : 600 requêtes par minute et par adresse, pour chaque processus de l'API.
 - Toutes les requêtes SQL passent par l'ORM avec des paramètres liés. Aucune chaîne SQL n'est construite à partir d'une saisie.
 - L'API n'exécute aucune commande système. Le service root `mind-mapper-tls` lit dans la demande une action prise dans une liste fixe et, pour le port, un nombre ; le mot de passe d'un export de clé lui parvient dans un fichier, jamais en argument de commande.
-- Les documents importés sont lus en mémoire : archives Office bornées une fois décompressées, XML lu sans entités externes (defusedxml), nombre de lignes, colonnes et pages plafonné.
-- Notifications sortantes (Teams, webhook) : l'adresse est vérifiée à l'enregistrement puis, résolution DNS comprise, avant chaque envoi. Le serveur lui-même (127.0.0.1, ::1, localhost), le link-local (dont 169.254.169.254) et le multicast sont toujours refusés, le réseau privé seulement sur autorisation de l'administrateur. HTTPS obligatoire hors réseau local, pas d'identifiants dans l'adresse, redirections non suivies, délai de 10 secondes. Le mot de passe SMTP n'est jamais renvoyé par l'API, et le journal du service n'écrit que l'hôte d'une adresse de webhook. Ces canaux sont fermés par défaut.
+- Les documents importés sont lus en mémoire : archives Office bornées une fois décompressées (200 Mo, 5 000 fichiers, et refus d'un taux de compression supérieur à 200 pour 1, signe d'une bombe de décompression), XML lu sans entités externes (defusedxml), nombre de lignes, colonnes et pages plafonné.
+- Les modèles PowerPoint importés passent un contrôle plus strict encore : pas de macro, pas d'ActiveX, pas de lien vers un contenu extérieur, aucune DTD dans le XML.
+- Exports Excel et CSV : un titre de tâche qui commence par `=`, `+`, `-` ou `@` reste du texte. Sans ça, un titre comme `=HYPERLINK("http://…")` deviendrait une formule active à l'ouverture du classeur (injection de formule). Les seules formules du classeur sont celles que Mind Mapper écrit lui-même pour les totaux et le tableau croisé.
+- Rapport PDF : le moteur ne charge que les images intégrées au document. Aucune adresse réseau, aucun fichier du serveur ne peut être lu par ce biais.
+- Notifications sortantes (Teams, webhook) : l'adresse est vérifiée à l'enregistrement puis, résolution DNS comprise, avant chaque envoi. L'envoi se connecte ensuite à l'adresse IP qui vient d'être contrôlée, sans résoudre le nom une seconde fois : un DNS qui changerait de réponse entre les deux (DNS rebinding) ne peut pas détourner la requête vers une machine interne. Le certificat HTTPS est vérifié pour le nom demandé. Le serveur lui-même (127.0.0.1, ::1, localhost), le link-local (dont 169.254.169.254) et le multicast sont toujours refusés ; le réseau privé, et toutes les plages non publiques comme 100.64.0.0/10, seulement sur autorisation de l'administrateur. HTTPS obligatoire hors réseau local, pas d'identifiants dans l'adresse, redirections non suivies, délai de 10 secondes. Le mot de passe SMTP n'est jamais renvoyé par l'API, et le journal du service n'écrit que l'hôte d'une adresse de webhook. Ces canaux sont fermés par défaut.
 - L'interface affiche tout en texte : React échappe le contenu, aucun HTML fourni par un utilisateur n'est injecté dans la page, et la politique de sécurité du contenu (CSP) n'autorise que les scripts servis par Mind Mapper.
 
 ## Vérifications automatiques
@@ -59,6 +101,7 @@ Les vérifications des check-lists (ping, port TCP, page web, DNS) partent du se
 
 - **Pas de commande système.** Le ping passe par une socket ICMP « datagramme », celle que le noyau Linux ouvre à un utilisateur sans privilège ; le reste par les sockets de Python. Aucun shell, aucun `/bin/ping`, aucune saisie qui finit en argument de commande. La cible est validée avant tout : une adresse IP ou un nom d'hôte au format RFC 1123, rien d'autre.
 - **Seulement les réseaux de l'intervention.** La cible est résolue, puis chaque adresse obtenue doit appartenir à un réseau du plan d'adressage de l'intervention (ancien ou nouveau) ou à un réseau ajouté par l'administrateur. Si un nom renvoie une seule adresse en dehors, tout est refusé. Le refus est expliqué à l'écran et aucun paquet ne part.
+- **Pas de réseau fourre-tout dans le plan d'adressage.** Le plan d'adressage est écrit par le chef de projet. Un réseau plus large qu'un /8 en IPv4 (ou un /32 en IPv6), comme 0.0.0.0/1, n'est pas pris en compte pour les vérifications : il ouvrirait tout le réseau, voire Internet. L'administrateur peut toujours ajouter lui-même un grand réseau dans les réglages s'il en a vraiment besoin.
 - **Toujours refusé**, même si l'administrateur l'ajoute : la boucle locale (127.0.0.0/8, ::1), le lien local (169.254.0.0/16, donc l'adresse de métadonnées des clouds, et fe80::/10), le multicast, les adresses réservées et non spécifiées, y compris écrites en IPv6 (::ffff:127.0.0.1). Un réseau /0 est refusé dans les réglages.
 - **Pas de détournement par le DNS.** La connexion se fait vers l'adresse qui a été contrôlée, jamais vers un nom résolu une seconde fois. Les pages web ne suivent pas les redirections et seule la ligne de statut est lue. Pour HTTPS, le certificat est vérifié ; s'il n'est pas reconnu, le résultat le dit (« certificat non reconnu ») mais la vérification de disponibilité reste valable.
 - **Débit et durée bornés.** 30 vérifications par personne et par minute par défaut, délai d'attente de 3 secondes, 8 vérifications simultanées au plus par processus. Au-delà, l'API répond 429.
@@ -68,6 +111,70 @@ Les vérifications des check-lists (ping, port TCP, page web, DNS) partent du se
 Tout se règle dans **Personnalisation > Vérifications automatiques** : activation, réseaux du plan d'adressage pris d'office ou non, réseaux en plus (un CIDR par ligne), débit et délai.
 
 Pour le ping, le noyau doit autoriser le groupe du service dans `net.ipv4.ping_group_range`. La plupart des distributions l'ouvrent déjà à tout le monde ; sinon l'installateur ajoute le groupe `mindmapper` dans `/etc/sysctl.d/60-mind-mapper-ping.conf` (retiré à la désinstallation). Sans cela, les vérifications par ping disent « ping ICMP non autorisé pour le service », les autres marchent.
+
+## Serveur et proxy
+
+L'installateur applique ces réglages, et les remet à chaque mise à jour :
+
+- **TLS.** TLS 1.2 et 1.3 uniquement. En TLS 1.2, seules les suites avec échange de clé éphémère et chiffrement authentifié sont proposées (ECDHE avec AES-GCM ou ChaCha20), ce qui correspond au profil « intermediate » de Mozilla. Pas de ticket de session, cache de session partagé.
+- **nginx.** Version masquée, y compris sur le port 80. Délais courts pour l'envoi des en-têtes et du corps (contre les connexions lentes volontaires), 50 connexions simultanées au plus par adresse, fichiers cachés (`.git`, `.env`…) jamais servis.
+- **API.** Compte système sans droits, écoute sur 127.0.0.1 seulement. Le service systemd ferme tout ce qui ne sert pas : système de fichiers en lecture seule sauf `/var/lib/mind-mapper`, pas de `/home`, pas de périphériques, aucune capacité, appels système filtrés, processus des autres comptes invisibles, pas de mémoire partagée ni de trousseau du noyau, pas de fichier core (il contiendrait des sessions en mémoire).
+- **Service des certificats.** Il tourne en root parce qu'il doit écrire la configuration du proxy, de SELinux et du pare-feu, mais sans accès à `/home`, sans modules ni journaux du noyau, sans changement d'horloge, et sans pouvoir acquérir de nouveaux privilèges.
+
+La note A ou A+ sur [SSL Labs](https://www.ssllabs.com/ssltest/) est atteignable dès que le certificat est signé par une autorité reconnue et que le serveur est joignable depuis Internet. Pour un serveur interne, `testssl.sh` donne le même diagnostic en local.
+
+## Surveillance des dépendances et des CVE
+
+Une bibliothèque sûre aujourd'hui peut recevoir une CVE la semaine prochaine sans que le code de Mind Mapper change. Deux mécanismes s'en occupent :
+
+- **À chaque modification**, la CI lance Ruff, Bandit, Semgrep, pip-audit, npm audit et Trivy. Une PR qui introduit une dépendance vulnérable ne passe pas.
+- **Chaque lundi matin**, le workflow « Sécurité » refait l'inventaire de ce qu'une installation neuve poserait ce jour-là, et le passe à pip-audit (bases PyPA et OSV), OSV-Scanner, npm audit, Trivy, puis gitleaks sur tout l'historique du dépôt pour repérer un secret qui aurait été publié par erreur. Il se lance aussi à la main depuis l'onglet Actions de GitHub.
+
+Dependabot propose chaque semaine les mises à jour des bibliothèques Python et npm, et chaque mois celles des actions GitHub. Chaque proposition passe par la CI complète, installation sur les cinq distributions comprise.
+
+Les versions minimales des bibliothèques sensibles (Starlette, h11, cryptography, pypdf, Pillow, fontTools) sont fixées au-dessus des derniers correctifs de sécurité connus. Même avec un vieux cache pip, l'installation ne peut pas retomber sur une version vulnérable.
+
+Pour vérifier un serveur déjà installé :
+
+```
+sudo -u mindmapper /opt/mind-mapper/venv/bin/pip install pip-audit
+sudo -u mindmapper /opt/mind-mapper/venv/bin/pip-audit
+```
+
+La mise à jour se fait comme d'habitude en relançant le fichier d'installation de la dernière version : il sauvegarde la base, installe les nouvelles versions et revient en arrière si un pas échoue.
+
+## Audit de décembre 2026
+
+Un audit complet a été mené en décembre 2026 : relecture du code selon l'OWASP Top 10 et l'ASVS (contrôle d'accès par objet, injections, SSRF, fichiers importés, CSRF, en-têtes, cookies, journalisation), scan des dépendances Python et npm, recherche de secrets dans tout l'historique, revue de l'installateur. Ce qui a été trouvé, par gravité :
+
+**Élevée**
+
+- Injection de formule dans l'export Excel : un titre de tâche commençant par `=` devenait une formule à l'ouverture du classeur. Corrigé, les titres restent du texte.
+
+**Moyenne**
+
+- Webhooks et Teams : le nom était résolu une fois pour le contrôle, une seconde fois pour l'envoi. Un DNS complice pouvait faire passer la requête vers une adresse interne entre les deux. Corrigé, l'envoi se connecte à l'adresse contrôlée.
+- Webhooks : les plages non publiques qui ne sont pas « privées » au sens strict (100.64.0.0/10, 198.18.0.0/15…) étaient acceptées sans l'autorisation de l'administrateur. Corrigé.
+- Vérifications automatiques : un chef de projet pouvait écrire un réseau très large dans son plan d'adressage (0.0.0.0/1) et s'en servir pour sonder n'importe quelle adresse. Corrigé, ces réseaux ne comptent plus.
+- Secrets TOTP en clair dans la base. Corrigé, ils sont chiffrés.
+- Contrôle des mots de passe limité à quelques mots de passe évidents. Remplacé par la comparaison hors ligne décrite plus haut.
+
+**Faible**
+
+- Archives Office importées : pas de limite sur le nombre de fichiers ni sur le taux de compression. Ajoutées.
+- nginx : suites TLS 1.2 laissées aux valeurs par défaut de la distribution, version affichée sur le port 80. Corrigé.
+- Durcissement systemd complété pour l'API et pour le service des certificats.
+- Pas de scan planifié des dépendances. Ajouté, avec Dependabot.
+
+**Ajouts**
+
+- Politique des comptes réglable depuis l'interface, double authentification imposable.
+- « Mes sessions » et fermeture des sessions à distance.
+- Alerte de connexion depuis une adresse inhabituelle.
+
+**Rien à signaler** sur le contrôle d'accès (chaque route vérifie que l'objet appartient bien à l'intervention de l'URL), les injections SQL (aucune requête construite à la main), les commandes système (aucune), le XSS (aucun HTML injecté, CSP stricte), la CSRF, les cookies, la limitation de débit et le journal d'audit. Aucune dépendance vulnérable connue au moment de l'audit, aucun secret dans l'historique du dépôt.
+
+Pistes pour la suite : clés d'accès matérielles et passkeys (WebAuthn), en plus ou à la place du TOTP.
 
 ## Régler les seuils
 

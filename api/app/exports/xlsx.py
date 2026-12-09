@@ -123,7 +123,17 @@ def _structured(col: str) -> str:
 
 def build(ds: Dataset) -> bytes:
     out = io.BytesIO()
-    wb = xlsxwriter.Workbook(out, {"in_memory": True, "default_date_format": "dd/mm/yyyy hh:mm"})
+    # strings_to_formulas à False : un titre de tâche « =HYPERLINK(...) » ou « =cmd|'/C calc'!A0 » reste
+    # du texte (injection de formule). Les formules du classeur passent par write_formula, explicitement.
+    wb = xlsxwriter.Workbook(
+        out,
+        {
+            "in_memory": True,
+            "default_date_format": "dd/mm/yyyy hh:mm",
+            "strings_to_formulas": False,
+            "strings_to_urls": False,
+        },
+    )
     p = ds.project
     wb.set_properties(
         {

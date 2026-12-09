@@ -52,7 +52,7 @@ Pensé pour les intégrateurs, les équipes infra et réseau, les DSI et les pre
 - 📄 **Votre planning Excel devient une carte.** Excel, Word, PDF ou CSV, sans service extérieur, avec un aperçu à corriger avant de créer.
 - 🧾 **Le rapport, la recette et le comité en un clic.** Un rapport PDF à vos couleurs pour le client, une recette par tâche, phase ou intervention (réserves comprises) avec son procès-verbal à signer, et dans chaque vue un export Excel (tableau croisé dynamique, synthèses, graphiques), PDF ou PowerPoint pour le comité de pilotage, construit si besoin sur le modèle PowerPoint de votre société.
 - 💶 **Des projets aussi, si vous voulez.** Coûts (budget, prévu, réel, main-d'œuvre au taux horaire, prévision) et portefeuille de projets avec leur santé, en modules à activer : coupés, ils ne laissent aucune trace.
-- 🔒 **Sérieux sur la sécurité.** TOTP, anti force brute, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, accès de secours réservé à root sur le serveur.
+- 🔒 **Sérieux sur la sécurité.** TOTP imposable, anti force brute, mots de passe divulgués refusés hors ligne, alerte de connexion inhabituelle, RADIUS pour les comptes du domaine, journal d'audit en ajout seul, scans CVE chaque semaine, accès de secours réservé à root sur le serveur.
 - 📦 **Installé en quelques minutes.** Un seul fichier, trois questions, sans Docker, en français ou en anglais, clair ou sombre.
 
 La liste complète est dans le wiki : **[Fonctionnalités](https://github.com/oolphin/mind-mapper/wiki/Fonctionnalités)**.

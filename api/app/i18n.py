@@ -29,6 +29,18 @@ MESSAGES: dict[str, str] = {
     "Module portefeuille désactivé": "Portfolio module disabled",
     "Les coûts de cette intervention sont réservés aux chefs de projet": "Costs of this intervention are for project leads only",
     "devise non proposée": "currency not offered",
+    # Sécurité des comptes
+    "Session introuvable": "Session not found",
+    "au moins {n} caractères": "at least {n} characters",
+    "figure dans les listes de mots de passe divulgués": "appears in lists of leaked passwords",
+    "construit sur un mot trop courant (les chiffres et symboles autour ne suffisent pas)": (
+        "built on a very common word (digits and symbols around it are not enough)"
+    ),
+    "contient le nom de l'application ou de l'organisation": "contains the name of the application or organisation",
+    "connu des attaquants : vu {n} fois dans des fuites de données (Have I Been Pwned)": (
+        "known to attackers: seen {n} times in data breaches (Have I Been Pwned)"
+    ),
+    "60 caractères au plus par mot interdit": "60 characters at most per banned word",
     # Recette
     "Recette introuvable": "Acceptance not found",
     "Réserve introuvable": "Reservation not found",

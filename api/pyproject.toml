@@ -5,9 +5,14 @@ description = "API de Mind Mapper : planification et suivi d'interventions d'inf
 authors = [{ name = "Guy SOW / LAB-INF0", email = "contact@thetekitpro.fr" }]
 license = "AGPL-3.0-only"
 requires-python = ">=3.12"
+# Versions minimales relevées au-dessus des correctifs de sécurité connus (CVE) : une installation
+# ne peut pas retomber sur une version vulnérable, même avec un cache pip ancien. La CI vérifie
+# en plus chaque semaine les versions réellement installées (pip-audit, OSV).
 dependencies = [
   "fastapi>=0.115",
+  "starlette>=0.49.1",          # CVE-2025-54121, CVE-2025-62727 (déni de service)
   "uvicorn[standard]>=0.32",
+  "h11>=0.16.0",                # CVE-2025-43859 (découpage de requête)
   "pydantic>=2.9",
   "pydantic-settings>=2.6",
   "sqlalchemy[asyncio]>=2.0.36",
@@ -15,12 +20,15 @@ dependencies = [
   "alembic>=1.14",
   "argon2-cffi>=23.1",
   "pyotp>=2.9",
-  "cryptography>=44",
+  "cryptography>=44.0.1",       # CVE-2024-12797 (OpenSSL embarqué)
   "openpyxl>=3.1",
-  "pypdf>=5.1",
+  "pypdf>=6.1.3",               # plusieurs dénis de service sur PDF piégé corrigés en 2025
   "defusedxml>=0.7",
   "segno>=1.6",
   "weasyprint>=66",
+  "pillow>=11.3.0",             # CVE-2025-48379 (dépassement de tampon, images DDS)
+  "fonttools>=4.60.2",          # CVE-2025-66034 (écriture de fichier par fichier de police piégé)
+  "lxml>=5.3",
   "XlsxWriter>=3.2",
   "python-pptx>=1.0",
 ]
@@ -34,6 +42,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["data/*.gz"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

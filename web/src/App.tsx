@@ -20,6 +20,7 @@ import { SsoAdmin } from "./views/SsoAdmin";
 import { PortalAdmin } from "./views/PortalAdmin";
 import { NotifySettings } from "./views/NotifySettings";
 import { CalendarFeeds } from "./views/CalendarFeeds";
+import { InkEnginePersonal } from "./views/draw/InkEngineAdmin";
 import { FromDocument } from "./views/FromDocument";
 import { ImportProject } from "./views/ImportProject";
 import { Accounts } from "./views/Accounts";
@@ -328,6 +329,7 @@ export function App() {
             {!me.data.must_change_password && <MySessions />}
             <NotifySettings />
             <CalendarFeeds />
+            <InkEnginePersonal />
           </div>
         )}
       </main>

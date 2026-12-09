@@ -17,7 +17,8 @@ import { api, type InkSampleData, type PlanNode } from "../../api";
 import { Icon } from "../../components/Icon";
 import { lang, t } from "../../i18n";
 import { analyze as analyzeNow, type Analysis, splitText, type Tile } from "../../ink/analyze";
-import { readWithBrowser, browserRecognizer, renderPng } from "../../ink/engines";
+import { readWithBrowser, browserRecognizer, renderDrawing, renderPng } from "../../ink/engines";
+import { fromDrawing } from "../../ink/external";
 import { type Box, center, type Pt, type Stroke } from "../../ink/geometry";
 import { builtinTemplates, groupLines, textHeight, userTemplates, type WordGuess } from "../../ink/handwriting";
 import { lexicon, wordsOf } from "../../ink/lexicon";
@@ -27,16 +28,18 @@ import type { Done, Job } from "../../ink/worker";
 import type { MapActions } from "../../mapActions";
 import { InkTraining } from "./InkTraining";
 
-const COLORS = ["#1f2937", "#e11d48", "#2563eb", "#059669", "#d97706"];
+// "" : l'encre du thème (foncée en clair, claire en sombre), gardée comme telle sur la carte.
+const COLORS = ["", "#e11d48", "#2563eb", "#059669", "#d97706"];
 const WIDTHS = [2, 3.5, 6];
 const PAUSE_MS = 750;
 type Tool = "pen" | "eraser" | "pan";
-type Engine = "local" | "browser" | "server";
+type Engine = "local" | "browser" | "server" | "server-full" | "personal" | "personal-full";
+const sigOf = (list: readonly Stroke[]) => list.map((s) => s.id).join(",");
 
 let strokeSeq = 0;
 const newId = () => `k${Date.now().toString(36)}${(++strokeSeq).toString(36)}`;
 
-const KIND_COLOR: Record<string, string> = { phase: "#7c3aed", tache: "#2563eb", jalon: "#d97706", note: "#059669", tableau: "#0891b2" };
+const KIND_COLOR: Record<string, string> = { phase: "#7c3aed", tache: "#2563eb", jalon: "#d97706", note: "#059669", tableau: "#0891b2", dessin: "#64748b" };
 
 function pathOf(pts: readonly Pt[]): string {
   if (!pts.length) return "";
@@ -93,6 +96,9 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
   const zoomAtDraw = useRef(vp.zoom);
   const samples = useQuery({ queryKey: ["ink-samples"], queryFn: api.inkSamples, staleTime: 60_000 });
   const engineState = useQuery({ queryKey: ["ink-engine"], queryFn: api.inkEngineState, staleTime: 60_000 });
+  const usable = (e: Engine) => e === "local" || (e === "browser" && browserOk)
+    || (e.startsWith("server") && !!engineState.data?.enabled) || (e.startsWith("personal") && !!engineState.data?.personal);
+  const active: Engine = usable(engine) ? engine : "local";
   const lng = lang();
 
   useEffect(() => { void browserRecognizer(lng).then((r) => setBrowserOk(!!r)); }, [lng]);
@@ -116,6 +122,8 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
 
   // --- Analyse, quelques instants après le dernier trait -------------------------------------
   const jobId = useRef(0);
+  const localRead = useRef<Analysis | null>(null);
+  const fromService = useRef(false);
   const draftRef = useRef<Draft | null>(null);
   draftRef.current = draft;
   useEffect(() => {
@@ -128,6 +136,10 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
       };
       const done = (a: Analysis) => {
         if (id !== jobId.current) return;
+        // Le service a déjà lu exactement ces traits : sa lecture reste affichée.
+        localRead.current = a;
+        if (engineRef.current.endsWith("-full") && fullRead.current === `${engineRef.current}:${sigOf(strokes)}`) { setBusy(false); return; }
+        fromService.current = false;
         setAnalysis(a);
         setDraft(draftFrom(a, draftRef.current ?? undefined));
         setBusy(false);
@@ -150,22 +162,22 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
   // --- Relecture par un autre moteur (navigateur ou renforcé) -------------------------------
   const refined = useRef(new Set<string>());
   useEffect(() => {
-    if (!analysis || !draft || engine === "local") return;
+    if (!analysis || !draft || active === "local" || active.endsWith("-full")) return;
     const byId = new Map(strokes.map((s) => [s.id, s]));
     let stop = false;
     (async () => {
       for (const it of draft.items) {
-        const key = `${engine}:${it.key}`;
+        const key = `${active}:${it.key}`;
         if (stop || it.edited || refined.current.has(key) || it.kind === "tableau") continue;
         const text = it.source.textStrokes.map((id) => byId.get(id)).filter((s): s is Stroke => !!s);
         if (!text.length) continue;
         refined.current.add(key);
         try {
           let lines: string[] | null = null;
-          if (engine === "browser") lines = await readWithBrowser(groupLines(text), lng);
+          if (active === "browser") lines = await readWithBrowser(groupLines(text), lng);
           else {
             const png = renderPng(text, textHeight(text));
-            if (png) lines = (await api.readInk(projectId, png)).lines;
+            if (png) lines = (await api.readInk(projectId, png, active === "personal" ? "personal" : "server")).lines;
           }
           if (!lines || stop) continue;
           const { title, checklist } = splitText(lines);
@@ -180,7 +192,44 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
       }
     })();
     return () => { stop = true; };
-  }, [analysis, engine]);
+  }, [analysis, active]);
+
+  // --- Tout le dessin lu par un service extérieur (installation ou compte personnel) ---------
+  const fullRead = useRef("");
+  const engineRef = useRef(active);
+  engineRef.current = active;
+  // Retour à une lecture locale : l'analyse intégrée revient à l'écran.
+  useEffect(() => {
+    if (active.endsWith("-full") || !fromService.current || !localRead.current) return;
+    fromService.current = false;
+    setAnalysis(localRead.current);
+    setDraft(draftFrom(localRead.current, draftRef.current ?? undefined));
+  }, [active]);
+  useEffect(() => {
+    if (!active.endsWith("-full") || !strokes.length || !analysis) return;
+    const sig = `${active}:${sigOf(strokes)}`;
+    if (fullRead.current === sig) return;
+    const frame = renderDrawing(strokes);
+    if (!frame) return;
+    fullRead.current = sig;
+    const snapshot = strokes;
+    let stop = false;
+    setBusy(true);
+    api.readInk(projectId, frame.png, active.startsWith("personal") ? "personal" : "server", "drawing")
+      .then((r) => {
+        if (stop || !r.drawing) return;
+        const a = fromDrawing(r.drawing, frame.frame, snapshot);
+        fromService.current = true;
+        setAnalysis(a);
+        setDraft(draftFrom(a, draftRef.current ?? undefined));
+      })
+      .catch((e: unknown) => {
+        fullRead.current = "";
+        if (!stop) onMessage(t("Le service n'a pas pu lire le dessin : {e}. L'analyse intégrée reste affichée.", { e: e instanceof Error ? e.message : String(e) }));
+      })
+      .finally(() => { if (!stop) setBusy(false); });
+    return () => { stop = true; };
+  }, [analysis, active]);
 
   // --- Saisie des traits ---------------------------------------------------------------------
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -214,7 +263,7 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
     const p = toFlow(e);
     if (tool === "eraser" || e.button === 5) { eraseAt(p); return; }
     zoomAtDraw.current = vp.zoom;
-    setCurrent({ id: newId(), pts: [{ ...p, t: e.timeStamp }], color, width: width / vp.zoom });
+    setCurrent({ id: newId(), pts: [{ ...p, t: e.timeStamp }], ...(color ? { color } : {}), width: width / vp.zoom });
   }
 
   function move(e: RPointerEvent<HTMLDivElement>) {
@@ -370,7 +419,10 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
 
   // --- Affichage ---------------------------------------------------------------------------------
   const z = vp.zoom;
-  const nodeItems = draft?.items.filter((i) => i.include && i.kind !== "note") ?? [];
+  const nodeItems = draft?.items.filter((i) => i.include && i.kind !== "note" && i.kind !== "dessin") ?? [];
+  // Les traits qui touchent un dessin gardé tel quel ne relient rien : inutile de les lister.
+  const drawn = new Set(draft?.items.filter((i) => i.kind === "dessin").map((i) => i.id) ?? []);
+  const visibleLinks = draft?.links.filter((l) => l.kind !== "parent" && !drawn.has(l.from) && !drawn.has(l.to)) ?? [];
   const itemBox = (ref: string): Box | null => {
     if (ref.startsWith("tile:")) return tiles().find((x) => x.id === ref.slice(5))?.box ?? null;
     return draft?.items.find((i) => i.id === ref)?.box ?? null;
@@ -389,7 +441,7 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
         <svg className="drawsvg" aria-hidden="true">
           <g transform={`translate(${vp.x} ${vp.y}) scale(${z})`}>
             {all.map((s) => (
-              <path key={s.id} d={pathOf(s.pts)} stroke={s.color ?? COLORS[0]} strokeWidth={s.width ?? 2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              <path key={s.id} d={pathOf(s.pts)} stroke={s.color || "currentColor"} strokeWidth={s.width ?? 2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
             ))}
             {draft && draft.links.filter((l) => l.include && l.kind !== "none").map((l) => {
               const a = itemBox(l.from), b = itemBox(l.to);
@@ -402,7 +454,7 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                 <rect x={i.box.x - 6 / z} y={i.box.y - 6 / z} width={i.box.w + 12 / z} height={i.box.h + 12 / z}
                   rx={i.kind === "note" ? 16 / z : 6 / z} stroke={KIND_COLOR[i.kind]} strokeWidth={1.5 / z} strokeDasharray={`${6 / z} ${4 / z}`} fill="none" />
                 <text x={i.box.x - 6 / z} y={i.box.y - 10 / z} fontSize={12 / z} fill={KIND_COLOR[i.kind]}>
-                  {kindLabel(i.kind)}{i.title ? ` · ${i.title}` : ""}
+                  {i.kind === "dessin" && i.source.figure === "pyramide" ? t("Pyramide") : kindLabel(i.kind)}{i.title ? ` · ${i.title}` : ""}
                 </text>
               </g>
             ))}
@@ -418,8 +470,9 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
           title={t("Déplacer la vue (ou maintenez Espace, ou deux doigts)")} aria-label={t("Déplacer la vue")}><Icon name="hand" /></button>
         <span className="tsep" aria-hidden="true" />
         {COLORS.map((c) => (
-          <button key={c} className={`swatch${color === c ? " on" : ""}`} data-color={c} aria-pressed={color === c} aria-label={t("Couleur {c}", { c })}
-            ref={(el) => { if (el) el.style.setProperty("--sw", c); }} onClick={() => { setColor(c); setTool("pen"); }} />
+          <button key={c || "ink"} className={`swatch${color === c ? " on" : ""}${c ? "" : " ink"}`} data-color={c} aria-pressed={color === c}
+            aria-label={c ? t("Couleur {c}", { c }) : t("Encre du thème")}
+            ref={(el) => { if (el && c) el.style.setProperty("--sw", c); }} onClick={() => { setColor(c); setTool("pen"); }} />
         ))}
         <select className="drawwidth" aria-label={t("Épaisseur")} value={width} onChange={(e) => setWidth(Number(e.target.value))}>
           {WIDTHS.map((w, i) => <option key={w} value={w}>{[t("Fin"), t("Moyen"), t("Épais")][i]}</option>)}
@@ -450,13 +503,19 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
               aria-label={t("Réduire l'aperçu pour dessiner dessous")} title={t("Réduire l'aperçu pour dessiner dessous")}><Icon name="caret" /></button>}
           </div>
           <label className="row small">
-            {t("Écriture lue par")}
-            <select value={engine} onChange={(e) => { refined.current.clear(); setEngine(e.target.value as Engine); }}>
+            {t("Lecture par")}
+            <select value={usable(engine) ? engine : "local"} onChange={(e) => { refined.current.clear(); fullRead.current = ""; setEngine(e.target.value as Engine); }}>
               <option value="local">{t("le moteur intégré (hors ligne)")}</option>
-              {browserOk && <option value="browser">{t("le navigateur (sur l'appareil)")}</option>}
-              {engineState.data?.enabled && <option value="server">{t("le moteur renforcé de l'installation")}</option>}
+              {browserOk && <option value="browser">{t("le navigateur, pour l'écriture (sur l'appareil)")}</option>}
+              {engineState.data?.enabled && <option value="server">{t("le moteur de l'installation, pour l'écriture")}</option>}
+              {engineState.data?.enabled && <option value="server-full">{t("le moteur de l'installation, pour tout le dessin")}</option>}
+              {engineState.data?.personal && <option value="personal">{t("mon service, pour l'écriture")}</option>}
+              {engineState.data?.personal && <option value="personal-full">{t("mon service, pour tout le dessin")}</option>}
             </select>
           </label>
+          {engineState.data?.personal_allowed && !engineState.data.personal && (
+            <p className="note small">{t("Besoin d'une lecture plus forte ? Branchez votre propre service (OpenAI, Claude, Gemini, Mistral…) dans Mon compte, rubrique « Mon service de reconnaissance ».")}</p>
+          )}
           {draft?.items.map((it) => (
             <div key={it.key} className={`drawitem${it.include ? "" : " off"}`} onMouseEnter={() => setHover(it.key)} onMouseLeave={() => setHover(null)}>
               <div className="row">
@@ -467,9 +526,13 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                   <option value="tache">{t("Tâche")}</option>
                   <option value="jalon">{t("Jalon")}</option>
                   <option value="note">{t("Bulle (idée, note)")}</option>
+                  <option value="dessin">{t("Dessin gardé tel quel")}</option>
                 </select>
                 {it.confidence < 0.5 && <span className="inkwarn" title={t("Écriture peu sûre : vérifiez le texte")}>{t("à vérifier")}</span>}
               </div>
+              {it.kind === "dessin" ? (
+                <p className="note small">{figureText(it)}</p>
+              ) : <>
               <input className="drawtitle" value={it.title} placeholder={it.kind === "tableau" ? t("Titre du tableau") : t("Titre")}
                 aria-label={t("Titre")} onChange={(e) => edit(it.key, { title: e.target.value })}
                 onBlur={(e) => { if (e.target.value !== it.source.title) learnFromTitle(it, e.target.value); }} />
@@ -499,12 +562,13 @@ export function DrawLayer({ projectId, nodes, actions, onClose, onMessage, onDon
                   </select>
                 </label>
               )}
+              </>}
             </div>
           ))}
-          {draft && draft.links.filter((l) => l.kind !== "parent").length > 0 && (
+          {draft && visibleLinks.length > 0 && (
             <div className="stackv small">
               <strong>{t("Liens")}</strong>
-              {draft.links.filter((l) => l.kind !== "parent").map((l) => (
+              {visibleLinks.map((l) => (
                 <label key={l.key} className="row">
                   <span className="grow">{t("« {a} » avant « {b} »", { a: titleOf(l.from), b: titleOf(l.to) })}</span>
                   <select value={l.include ? l.kind : "none"} onChange={(e) => {
@@ -561,8 +625,15 @@ function side(panelEl: HTMLElement | null | undefined, content: ReactNode, busy:
   return panelEl ? createPortal(box, panelEl) : box;
 }
 
+/** Ce qu'on a reconnu dans un croquis gardé tel quel. */
+function figureText(it: DraftItem): string {
+  const f = it.source.figure;
+  const what = f === "pyramide" ? t("Pyramide de {n} étages", { n: it.source.levels ?? 2 }) : f === "triangle" ? t("Triangle") : t("Croquis");
+  return t("{what} : gardé tel quel sur la carte. Choisissez un autre type pour en faire une tâche.", { what });
+}
+
 function kindLabel(k: string): string {
-  return ({ phase: t("Phase"), tache: t("Tâche"), jalon: t("Jalon"), note: t("Bulle"), tableau: t("Tableau") } as Record<string, string>)[k] ?? k;
+  return ({ phase: t("Phase"), tache: t("Tâche"), jalon: t("Jalon"), note: t("Bulle"), tableau: t("Tableau"), dessin: t("Dessin") } as Record<string, string>)[k] ?? k;
 }
 
 /** Tableau reconnu, modifiable case par case. */

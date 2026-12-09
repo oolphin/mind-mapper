@@ -12,13 +12,16 @@
 // Le résultat est une proposition : l'aperçu la montre, l'utilisateur la corrige, puis elle
 // est appliquée à la carte. Rien n'est écrit ici.
 import {
-  type Box, bbox, center, contains, coverage, diag, dist, distToBox, inflate, intersect, lineAngle, median, type Pt,
+  type Box, bbox, segDist, simplify, center, contains, coverage, diag, dist, distToBox, inflate, intersect, lineAngle, median, type Pt,
   type Stroke, unionBox,
 } from "./geometry.ts";
 import { groupLines, type LineGuess, readLine, type ReadOptions, textHeight } from "./handwriting.ts";
 import { classify, type ClosedKind, closedShape, features, type Head, type Shape } from "./shapes.ts";
 
-export type ItemKind = "phase" | "tache" | "jalon" | "note" | "tableau";
+export type ItemKind = "phase" | "tache" | "jalon" | "note" | "tableau" | "dessin";
+
+/** Croquis reconnus : gardés tels quels, avec un nom pour l'aperçu. */
+export type FigureKind = "croquis" | "pyramide" | "triangle";
 
 /** Ce qu'une proposition peut viser : un élément du dessin, ou une tuile existante (« tile:<id> »). */
 export type Ref = string;
@@ -26,7 +29,7 @@ export type Ref = string;
 export interface Item {
   id: string;
   /** Forme tracée autour du texte ; text = texte seul. */
-  shape: ClosedKind | "text" | "table";
+  shape: ClosedKind | "text" | "table" | "figure";
   box: Box;
   kind: ItemKind;
   title: string;
@@ -43,6 +46,10 @@ export interface Item {
   /** Tableau : lignes de cases, la première étant les en-têtes si header. */
   table?: { rows: string[][]; header: boolean; cells: string[][][] };
   keyPoint?: boolean;
+  /** Dessin gardé tel quel : ce qu'on y a reconnu. */
+  figure?: FigureKind;
+  /** Pyramide : nombre d'étages. */
+  levels?: number;
 }
 
 export type LinkKind = "parent" | "dep" | "none";
@@ -74,10 +81,10 @@ const GRID_LINE_MIN = 40;
 
 interface Info { s: Stroke; shape: Shape; box: Box; used: boolean }
 
-const isAxis = (a: Pt, b: Pt) => {
+const isAxis = (a: Pt, b: Pt, tol = 14) => {
   const ang = lineAngle(a, b);
-  if (ang < 12 || ang > 168) return "h";
-  if (Math.abs(ang - 90) < 12) return "v";
+  if (ang < tol || ang > 180 - tol) return "h";
+  if (Math.abs(ang - 90) < tol) return "v";
   return "";
 };
 
@@ -116,7 +123,9 @@ export function analyze(input: AnalyzeInput): Analysis {
     const inner = infos.filter((o) => o !== it && coverage(o.box, it.box) > 0.8 && diag(o.box) < 0.6 * diag(it.box));
     const lonely = !infos.some((o) => o !== it && distToBox(center(o.box), inflate(it.box, diag(it.box) * 0.6)) === 0 && diag(o.box) < diag(it.box) && !inner.includes(o));
     if (size >= SHAPE_MIN || inner.length > 0 || lonely) {
-      shapes.push({ kind: it.shape.kind, box: it.box, strokes: [it.s.id] });
+      // Une forme fermée mal définie (ni vrai losange, ni vrai triangle) reste un cadre.
+      const kind = (it.shape.kind === "diamond" || it.shape.kind === "triangle") && it.shape.score < 0.45 ? "rect" : it.shape.kind;
+      shapes.push({ kind, box: it.box, strokes: [it.s.id] });
       it.used = true;
     }
   }
@@ -158,14 +167,19 @@ export function analyze(input: AnalyzeInput): Analysis {
   }
   shapes.forEach((sh, i) => {
     if (sh.kind !== "rect") return;
-    const b = sh.box;
-    const tl = { x: b.x, y: b.y }, tr = { x: b.x + b.w, y: b.y }, bl = { x: b.x, y: b.y + b.h }, br = { x: b.x + b.w, y: b.y + b.h };
-    segs.push({ a: tl, b: tr, dir: "h", src: sh.strokes[0], shapeIndex: i }, { a: bl, b: br, dir: "h", src: sh.strokes[0], shapeIndex: i },
-      { a: tl, b: bl, dir: "v", src: sh.strokes[0], shapeIndex: i }, { a: tr, b: br, dir: "v", src: sh.strokes[0], shapeIndex: i });
+    // Les vrais côtés du cadre, pas sa boîte : un cadre tracé à la main est souvent de travers.
+    const pts = sh.strokes.flatMap((id) => byId.get(id)?.s.pts ?? []);
+    const corners = simplify(pts, 0.06 * diag(sh.box));
+    for (let k = 0; k + 1 < corners.length; k++) {
+      const a = corners[k], b = corners[k + 1];
+      const dir = isAxis(a, b, 18);
+      if (dir && dist(a, b) >= 0.4 * (dir === "h" ? sh.box.w : sh.box.h)) segs.push({ a, b, dir, src: sh.strokes[0], shapeIndex: i });
+    }
   });
-  const ext = px(10);
   const stretch = (s: Seg): [Pt, Pt] => {
     const d = dist(s.a, s.b) || 1;
+    // Un trait de grille tracé à la main s'arrête souvent un peu avant le cadre.
+    const ext = Math.max(px(10), 0.07 * d);
     const ux = (s.b.x - s.a.x) / d, uy = (s.b.y - s.a.y) / d;
     return [{ x: s.a.x - ux * ext, y: s.a.y - uy * ext }, { x: s.b.x + ux * ext, y: s.b.y + uy * ext }];
   };
@@ -220,6 +234,13 @@ export function analyze(input: AnalyzeInput): Analysis {
     const ys = cluster([box.y, box.y + box.h, ...hs.map((s) => (s.a.y + s.b.y) / 2)], tol);
     const xs = cluster([box.x, box.x + box.w, ...vs.map((s) => (s.a.x + s.b.x) / 2)], tol);
     if (ys.length < 3 || xs.length < 3) continue;
+    // Une vraie grille : chaque trait va presque d'un bord à l'autre, et le cadre est fermé.
+    const spanH = (sg: Seg) => Math.abs(sg.b.x - sg.a.x) >= 0.6 * box.w;
+    const spanV = (sg: Seg) => Math.abs(sg.b.y - sg.a.y) >= 0.6 * box.h;
+    if (!hs.every(spanH) || !vs.every(spanV)) continue;
+    const near = (v: number, w: number) => Math.abs(v - w) <= tol * 1.5;
+    if (!hs.some((sg) => near((sg.a.y + sg.b.y) / 2, box.y)) || !hs.some((sg) => near((sg.a.y + sg.b.y) / 2, box.y + box.h))
+      || !vs.some((sg) => near((sg.a.x + sg.b.x) / 2, box.x)) || !vs.some((sg) => near((sg.a.x + sg.b.x) / 2, box.x + box.w))) continue;
     ys[0] = box.y; ys[ys.length - 1] = box.y + box.h; xs[0] = box.x; xs[xs.length - 1] = box.x + box.w;
     const shapeIdx = new Set(g.filter((s) => s.shapeIndex !== undefined).map((s) => s.shapeIndex!));
     tableBoxes.push({ box, xs, ys, strokes: [...new Set(g.map((s) => s.src))], shapeIdx });
@@ -230,6 +251,77 @@ export function analyze(input: AnalyzeInput): Analysis {
     t.shapeIdx.forEach((i) => dropShapes.add(i));
   }
 
+  // 3 bis. Croquis : des traits qui se croisent en plein milieu (ailes d'un oiseau, avion,
+  // bonhomme) ne sont ni des cadres ni de l'écriture. On les garde comme dessin.
+  const figures: { strokes: Info[]; kind: FigureKind; levels?: number }[] = [];
+  const takeFigure = (members: Info[], kind: FigureKind, levels?: number) => {
+    for (const m of members) m.used = true;
+    const ids = new Set(members.map((m) => m.s.id));
+    for (let i = shapes.length - 1; i >= 0; i--) if (shapes[i].strokes.some((x) => ids.has(x))) dropShapes.add(i);
+    figures.push({ strokes: members, kind, levels });
+  };
+  // Pyramide : un triangle d'un trait, recoupé par des traits presque horizontaux d'un côté à l'autre.
+  shapes.forEach((sh, i) => {
+    if (sh.kind !== "triangle" || dropShapes.has(i)) return;
+    const tri = byId.get(sh.strokes[0])!;
+    const tol = Math.max(px(12), 0.08 * Math.max(sh.box.w, sh.box.h));
+    const floors = infos.filter((o) => !o.used && o.shape.kind === "line" && isAxis(o.shape.a, o.shape.b) === "h"
+      && contains(inflate(sh.box, tol), o.shape.a) && contains(inflate(sh.box, tol), o.shape.b)
+      && touchesStroke(o.shape.a, tri.s, tol) && touchesStroke(o.shape.b, tri.s, tol));
+    if (floors.length) takeFigure([tri, ...floors], "pyramide", floors.length + 1);
+  });
+  const big = (it: Info) => diag(it.box) * zoom >= SHAPE_MAYBE && diag(it.box) >= 1.8 * h0;
+  const pool = infos.filter((it) => !it.used || shapes.some((sh, i) => !dropShapes.has(i) && sh.strokes.length === 1 && sh.strokes[0] === it.s.id));
+  const simple = new Map(pool.map((it) => [it.s.id, simplify(it.s.pts, Math.max(px(1.5), 0.01 * diag(it.box)))]));
+  const crossing = (a: Info, b: Info) => {
+    if (!overlaps(inflate(a.box, 2), b.box)) return false;
+    const pa = simple.get(a.s.id)!, pb = simple.get(b.s.id)!;
+    const ta = Math.max(px(10), 0.12 * diag(a.box)), tb = Math.max(px(10), 0.12 * diag(b.box));
+    const ends = [pa[0], pa[pa.length - 1], pb[0], pb[pb.length - 1]];
+    for (let i = 0; i + 1 < pa.length; i++) {
+      for (let j = 0; j + 1 < pb.length; j++) {
+        const x = intersect(pa[i], pa[i + 1], pb[j], pb[j + 1]);
+        if (!x) continue;
+        // Un trait qui arrive sur un autre (flèche sur un cadre) ne le croise pas.
+        if (dist(x, ends[0]) > ta && dist(x, ends[1]) > ta && dist(x, ends[2]) > tb && dist(x, ends[3]) > tb) return true;
+      }
+    }
+    return false;
+  };
+  const parent = new Map(pool.map((it) => [it, it]));
+  const root = (it: Info): Info => { let r = it; while (parent.get(r) !== r) r = parent.get(r)!; return r; };
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) {
+      const a = pool[i], b = pool[j];
+      if (!big(a) && !big(b)) continue;
+      if (crossing(a, b)) parent.set(root(a), root(b));
+    }
+  }
+  const clusters = new Map<Info, Info[]>();
+  for (const it of pool) {
+    const r = root(it);
+    if (!clusters.has(r)) clusters.set(r, []);
+    clusters.get(r)!.push(it);
+  }
+  for (const members of clusters.values()) {
+    if (members.length < 2) continue;
+    // Deux traits droits qui se croisent : sans doute deux liens, pas un dessin.
+    if (members.length === 2 && members.every((m) => m.shape.kind === "line")) continue;
+    // Le reste du croquis : petits traits posés dedans (hublots, yeux) ou accrochés au bord (pattes).
+    let box = unionBox(members.map((m) => m.box));
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const o of infos) {
+        if (o.used || members.includes(o) || diag(o.box) > 0.6 * diag(box)) continue;
+        const inside = coverage(o.box, inflate(box, 0.05 * diag(box))) > 0.7;
+        const hooked = !inside && [o.s.pts[0], o.s.pts[o.s.pts.length - 1]].some((p) => members.some((m) => touchesStroke(p, m.s, px(6))))
+          && coverage(o.box, inflate(box, 0.25 * diag(box))) > 0.8;
+        if (inside || hooked) { members.push(o); box = unionBox([box, o.box]); grown = true; }
+      }
+    }
+    takeFigure(members, "croquis");
+  }
+
   // 4. Rectangles faits de plusieurs traits (deux équerres, quatre côtés…).
   const open = infos.filter((it) => !it.used && (it.shape.kind === "line" || it.shape.kind === "path") && headOf(it) === ""
     && diag(it.box) * zoom >= CONNECTOR_MIN * 0.6);
@@ -238,7 +330,7 @@ export function analyze(input: AnalyzeInput): Analysis {
     if (start.used) continue;
     const chain: Info[] = [start];
     let pts: Pt[] = [...start.s.pts];
-    const tolFor = (a: Info, b: Info) => Math.max(px(14), 0.18 * Math.min(diag(a.box), diag(b.box)));
+    const tolFor = (a: Info, b: Info) => Math.max(px(12), 0.1 * Math.min(diag(a.box), diag(b.box)));
     let closed = false;
     while (chain.length < 4) {
       const tail = pts[pts.length - 1];
@@ -259,7 +351,7 @@ export function analyze(input: AnalyzeInput): Analysis {
     const f = features(pts);
     if (diag(f.box) * zoom < SHAPE_MAYBE) continue;
     const c = closedShape(pts);
-    if (c.score < 0.3) continue;
+    if (c.score < 0.5) continue;
     shapes.push({ kind: c.kind, box: f.box, strokes: chain.map((x) => x.s.id) });
     for (const x of chain) x.used = true;
   }
@@ -320,7 +412,13 @@ export function analyze(input: AnalyzeInput): Analysis {
   const shapeItem = new Map<number, string>();
   keptShapes.forEach((sh, i) => {
     const text = inShape.get(i) ?? [];
-    const lines = read(text);
+    const lines = read(text).filter(credibleLine);
+    // Des traits dedans qui ne se lisent pas, ou un triangle vide : c'est un dessin, pas une tâche.
+    if ((text.length && !lines.length) || (sh.kind === "triangle" && !text.length)) {
+      const members = [...sh.strokes, ...text.map((t) => t.id)].map((id) => byId.get(id)!).filter(Boolean);
+      figures.push({ strokes: members, kind: sh.kind === "triangle" && !text.length ? "triangle" : "croquis" });
+      return;
+    }
     const { title, checklist } = splitText(lines.map((l) => l.text));
     const id = nid("f");
     shapeItem.set(i, id);
@@ -332,6 +430,15 @@ export function analyze(input: AnalyzeInput): Analysis {
     });
   });
 
+  // Croquis gardés tels quels.
+  for (const f of figures) {
+    const ids = f.strokes.map((m) => m.s.id);
+    items.push({
+      id: nid("d"), shape: "figure", box: unionBox(f.strokes.map((m) => m.box)), kind: "dessin", title: "", checklist: [],
+      lines: [], strokes: ids, textStrokes: [], confidence: 1, parent: null, figure: f.kind, levels: f.levels,
+    });
+  }
+
   // Tableaux, avec le texte de chaque case ; le titre est la ligne écrite juste au-dessus.
   tableBoxes.forEach((t, ti) => {
     const cellsMap = inCell.get(ti) ?? new Map<string, Stroke[]>();
@@ -341,7 +448,7 @@ export function analyze(input: AnalyzeInput): Analysis {
       const row: string[] = [], rowCells: string[][] = [];
       for (let c = 0; c < t.xs.length - 1; c++) {
         const st = cellsMap.get(`${r}:${c}`) ?? [];
-        const ls = read(st);
+        const ls = read(st).filter(credibleLine);
         lines.push(...ls);
         row.push(ls.map((l) => l.text).join(" ").trim());
         rowCells.push(st.map((s) => s.id));
@@ -378,7 +485,8 @@ export function analyze(input: AnalyzeInput): Analysis {
       && it.box.y - (b.box.y + b.box.h) < 2.2 * Math.max(b.box.h, h0)
       && Math.min(b.box.x + b.box.w, it.box.x + it.box.w) - Math.max(b.box.x, it.box.x) > 0);
     if (cap >= 0) {
-      const lines = blocks[cap].lines.map((l) => readLine(l, input));
+      const lines = blocks[cap].lines.map((l) => readLine(l, input)).filter(credibleLine);
+      if (!lines.length) continue;
       it.title = lines.map((l) => l.text).join(" ");
       it.lines.unshift(...lines);
       it.strokes.push(...blocks[cap].strokes.map((s) => s.id));
@@ -393,7 +501,9 @@ export function analyze(input: AnalyzeInput): Analysis {
     // Un « bloc » d'un seul petit trait isolé n'est pas du texte : on le garde en dessin.
     if (b.strokes.length === 1 && diag(b.box) * zoom < 12) { leftover.push(b.strokes[0].id); continue; }
     const lines = b.lines.map((l) => readLine(l, input));
-    const texts = lines.map((l) => l.text);
+    // Ce qui ne se lit pas comme des mots reste un dessin : on n'invente pas de texte.
+    if (!lines.some(credibleLine)) { leftover.push(...b.strokes.map((x) => x.id)); continue; }
+    const texts = lines.filter(credibleLine).map((l) => l.text);
     const { title, checklist } = splitText(texts);
     const words = texts.join(" ").split(/\s+/).filter(Boolean).length;
     items.push({
@@ -432,8 +542,13 @@ export function analyze(input: AnalyzeInput): Analysis {
     });
   }
   orient(items, links);
+  // Un trait qui touche un dessin gardé tel quel ne crée ni rattachement ni dépendance.
+  const drawings = new Set(items.filter((i) => i.kind === "dessin").map((i) => i.id));
+  for (const l of links) if (drawings.has(l.from) || drawings.has(l.to)) l.kind = "none";
+  for (const it of items) if (it.parent && drawings.has(it.parent)) it.parent = null;
 
   for (const it of infos) if (!it.used && !items.some((x) => x.strokes.includes(it.s.id)) && !leftover.includes(it.s.id)) leftover.push(it.s.id);
+  sketchLeftover(items, links, leftover, byId, zoom);
   // Traits rattachés comme pointes à un connecteur qui n'a rien relié.
   const box = all.length ? unionBox(all) : { x: 0, y: 0, w: 0, h: 0 };
   return { items, links, leftover: [...new Set(leftover)], box };
@@ -544,4 +659,81 @@ export function looksLikeHeader(rows: readonly string[][]): boolean {
 /** Hauteur d'écriture typique du dessin (pour les tests et l'aperçu). */
 export function inkHeight(strokes: readonly Stroke[]): number {
   return median(strokes.map((s) => bbox(s.pts).h));
+}
+
+/** Le point touche-t-il le tracé (à tol près) ? */
+function touchesStroke(p: Pt, s: Stroke, tol: number): boolean {
+  for (let i = 0; i + 1 < s.pts.length; i++) if (segDist(p, s.pts[i], s.pts[i + 1]) <= tol) return true;
+  return s.pts.length === 1 && dist(p, s.pts[0]) <= tol;
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+/** Un mot lu qu'on peut proposer : deux lettres ou chiffres au moins, ou un nombre, assez sûr. */
+export function credibleWord(w: { text: string; confidence: number }): boolean {
+  const core = w.text.replace(/[^\p{L}\p{N}]/gu, "");
+  if (/^\p{N}+$/u.test(core)) return w.confidence >= 0.55;
+  return core.length >= 2 && w.confidence >= 0.5;
+}
+
+/** Une ligne qu'on peut proposer : la plupart de ses mots se lisent. */
+export function credibleLine(l: LineGuess): boolean {
+  const ok = l.words.filter(credibleWord).length;
+  return ok > 0 && ok * 2 >= l.words.length;
+}
+
+/**
+ * Ce qui reste n'est pas jeté : les traits qui se touchent forment un croquis, avec les formes
+ * vides qu'ils touchent (un carré et son toit font une maison, pas une tâche sans titre).
+ */
+function sketchLeftover(items: Item[], links: Link[], leftover: string[], byId: Map<string, Info>, zoom: number): void {
+  const px = (n: number) => n / zoom;
+  const empty = (i: Item) => i.kind !== "tableau" && i.kind !== "dessin" && i.shape !== "text" && !i.title && !i.checklist.length;
+  type Node = { ids: string[]; box: Box; item?: Item };
+  const nodes: Node[] = [
+    ...leftover.map((id) => byId.get(id)).filter((x): x is Info => !!x).map((x) => ({ ids: [x.s.id], box: x.box })),
+    ...items.filter(empty).map((i) => ({ ids: i.strokes, box: i.box, item: i })),
+  ];
+  const strokesOf = (n: Node) => n.ids.map((id) => byId.get(id)?.s).filter((x): x is Stroke => !!x);
+  const touch = (a: Node, b: Node) => {
+    if (!overlapsBox(inflate(a.box, px(6)), b.box)) return false;
+    const sa = strokesOf(a), sb = strokesOf(b);
+    const tol = px(6);
+    const endsHit = (xs: Stroke[], ys: Stroke[]) => xs.some((x) => [x.pts[0], x.pts[x.pts.length - 1]].some((p) => ys.some((y) => touchesStroke(p, y, tol))));
+    return endsHit(sa, sb) || endsHit(sb, sa) || coverage(a.box, b.box) > 0.8 || coverage(b.box, a.box) > 0.8;
+  };
+  const up = nodes.map((_, i) => i);
+  const find = (i: number): number => (up[i] === i ? i : (up[i] = find(up[i])));
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    if (nodes[i].item && nodes[j].item) continue;
+    if (touch(nodes[i], nodes[j])) up[find(i)] = find(j);
+  }
+  const groups = new Map<number, Node[]>();
+  nodes.forEach((n, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r)!.push(n); });
+  let seq = 0;
+  for (const g of groups.values()) {
+    const loose = g.filter((n) => !n.item);
+    if (!loose.length) continue;
+    const box = unionBox(g.map((n) => n.box));
+    // Une poussière isolée reste un simple trait gardé ; un vrai tracé devient un croquis.
+    if (diag(box) * zoom < 40 && g.length < 3) continue;
+    const ids = g.flatMap((n) => n.ids);
+    const gone = new Set(g.filter((n) => n.item).map((n) => n.item!.id));
+    for (let i = items.length - 1; i >= 0; i--) if (gone.has(items[i].id)) items.splice(i, 1);
+    for (let i = links.length - 1; i >= 0; i--) {
+      if (gone.has(links[i].from) || gone.has(links[i].to)) { leftover.push(...links[i].strokes); links.splice(i, 1); }
+    }
+    for (const it of items) if (it.parent && gone.has(it.parent)) it.parent = null;
+    for (const id of ids) { const k = leftover.indexOf(id); if (k >= 0) leftover.splice(k, 1); }
+    items.push({
+      id: `r${++seq}`, shape: "figure", box, kind: "dessin", title: "", checklist: [], lines: [], strokes: ids,
+      textStrokes: [], confidence: 1, parent: null, figure: "croquis",
+    });
+  }
+}
+
+function overlapsBox(a: Box, b: Box): boolean {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 }

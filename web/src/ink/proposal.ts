@@ -58,7 +58,7 @@ export function draftFrom(a: Analysis, previous?: Draft): Draft {
       else if (child.parent === l.from) child.parent = null;
     }
   }
-  return { items, links, keep: previous?.keep ?? (a.leftover.length ? "leftover" : "none") };
+  return { items, links, keep: previous?.keep ?? "leftover" };
 }
 
 /** Un parent désigné par l'identifiant d'une ancienne analyse, retrouvé par ses traits. */
@@ -70,7 +70,7 @@ function remap(ref: Ref | null, prev: Draft, a: Analysis): Ref | null {
 }
 
 /** Les éléments qui deviendront des tuiles (ni bulles, ni exclus). */
-const isNode = (i: DraftItem) => i.include && i.kind !== "note";
+const isNode = (i: DraftItem) => i.include && i.kind !== "note" && i.kind !== "dessin";
 
 export interface BuildOptions {
   strokes: readonly Stroke[];
@@ -93,6 +93,12 @@ export function toSketchInput(d: Draft, o: BuildOptions): SketchInput {
   for (const it of d.items) {
     if (!it.include) continue;
     const lines = it.checklist.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (it.kind === "dessin") {
+      // Gardé tel quel : une annotation par croquis, qu'on peut ensuite déplacer seule.
+      const own = o.strokes.filter((st) => it.source.strokes.includes(st.id));
+      if (own.length) annotations.push(inkAnnotation(own));
+      continue;
+    }
     if (it.kind === "note") {
       const text = [it.title.trim(), ...lines].filter(Boolean).join("\n");
       if (!text) continue;
@@ -123,7 +129,13 @@ export function toSketchInput(d: Draft, o: BuildOptions): SketchInput {
     .filter((l) => l.include && l.kind === "dep")
     .map((l) => ({ before: resolve(l.from), after: resolve(l.to) }))
     .filter((x): x is { before: string; after: string } => !!x.before && !!x.after && x.before !== x.after);
-  const keep = d.keep === "all" ? o.strokes : d.keep === "leftover" ? o.strokes.filter((s) => o.leftover.includes(s.id)) : [];
+  // Traits déjà gardés dans un croquis : pas deux fois.
+  const inFigures = new Set(d.items.filter((i) => i.include && i.kind === "dessin").flatMap((i) => i.source.strokes));
+  // Liens qui ne créent rien (ignorés, ou qui touchent un dessin) : gardés avec le reste du dessin.
+  const unusedLinks = new Set(d.links.filter((l) => !l.include || l.kind === "none" || !resolve(l.from) || !resolve(l.to))
+    .flatMap((l) => l.key.split(",")));
+  const rest = (s: Stroke) => o.leftover.includes(s.id) || unusedLinks.has(s.id);
+  const keep = (d.keep === "all" ? o.strokes : d.keep === "leftover" ? o.strokes.filter(rest) : []).filter((s) => !inFigures.has(s.id));
   if (keep.length) annotations.push(inkAnnotation(keep));
   return { nodes, dependencies, annotations };
 }

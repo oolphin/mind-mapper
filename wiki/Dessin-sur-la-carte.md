@@ -13,13 +13,15 @@ Sur une intervention vide, la carte propose directement « Dessiner le plan à m
 | un losange | un jalon (point clé) |
 | un trait entre deux formes | un rattachement : la forme du haut, ou celle d'où partent plusieurs traits, devient la tâche maître |
 | une flèche d'une forme à une autre | une dépendance : « celle-ci avant celle-là » |
-| une grille (cadre recoupé par des traits) | un tableau : une tâche avec une check-list à colonnes, la première ligne sert d'en-tête si elle y ressemble |
+| une grille (cadre recoupé par des traits qui vont d'un bord à l'autre) | un tableau : une tâche avec une check-list à colonnes, la première ligne sert d'en-tête si elle y ressemble. Le cadre peut être un peu de travers ; des traits qui s'arrêtent au milieu ne font pas un tableau |
 | plusieurs lignes écrites dans un cadre | un titre (la première ligne) et une check-list (les suivantes), les puces et tirets sont retirés |
 | du texte libre, hors de toute forme | une note ; reliée à une forme par un trait, elle devient une tâche |
 | un trait qui arrive sur une tuile existante | la nouvelle forme est rattachée à cette tuile |
+| un triangle recoupé de traits d'un côté à l'autre | une pyramide, gardée telle quelle, avec son nombre d'étages |
+| un croquis : oiseau, avion, bonhomme, maison, tout ce dont les traits se croisent ou se touchent sans former un cadre | un dessin gardé tel quel sur la carte |
 | un gribouillis serré par-dessus des traits | une gomme : les traits recouverts sont effacés |
 
-Le reste (une flèche qui ne relie rien, un dessin qu'on ne sait pas lire) n'est pas perdu : on peut le garder tel quel sur la carte, comme annotation.
+Un dessin n'est jamais lu comme du texte : quand des traits ne ressemblent pas à des mots (une lettre isolée, des signes sans suite), l'application ne propose aucun titre et garde les traits comme dessin. Dans l'aperçu, chaque élément peut aussi être passé en « Dessin gardé tel quel », et un croquis peut à l'inverse devenir une tâche. Le reste (une flèche qui ne relie rien) n'est pas perdu non plus : on peut le garder sur la carte, comme annotation.
 
 ## L'aperçu avant de créer quoi que ce soit
 
@@ -58,11 +60,19 @@ La lecture se fait dans le navigateur, sans rien envoyer nulle part. Elle reconn
 
 **Ce qui marche moins bien.** L'écriture attachée (cursive) n'est pas lue correctement par le moteur intégré, et une écriture très penchée ou très serrée fait des erreurs. Le texte reste alors modifiable dans l'aperçu, avant toute création.
 
-**Pour aller plus loin, trois façons de faire mieux :**
+**Pour aller plus loin, quatre façons de faire mieux :**
 
 1. **Apprendre son écriture.** Le bouton « Apprendre » de la barre du calque ouvre une page où l'on écrit chaque lettre quelques fois. Ces modèles sont gardés dans votre compte et servent à toutes les lectures suivantes. Si la case « Apprendre de mes corrections » est cochée, un mot corrigé dans l'aperçu (une ou deux lettres de différence) enseigne aussi ses lettres.
-2. **Le moteur du navigateur.** Quand le navigateur sait lire l'écriture lui-même, sur l'appareil (c'est le cas de Chrome sur certains systèmes), il apparaît dans la liste « Écriture lue par ». Il gère l'écriture attachée.
-3. **Le moteur renforcé.** L'administrateur peut brancher, dans Personnalisation, rubrique « Dessin sur la carte : moteur renforcé d'écriture », un modèle capable de lire une image : de préférence hébergé chez vous avec Ollama, ou n'importe quel service compatible OpenAI. Il est **coupé d'origine**. Une fois activé, il n'est appelé que lorsqu'on le choisit dans l'aperçu : seule l'image des traits écrits lui est envoyée, jamais les autres données de l'intervention. Un bouton permet de l'essayer sur un mot dessiné avant de l'ouvrir à tous. La clé d'accès, s'il en faut une, est chiffrée sur le serveur et ne se relit pas.
+2. **Le moteur du navigateur.** Quand le navigateur sait lire l'écriture lui-même, sur l'appareil (c'est le cas de Chrome sur certains systèmes), il apparaît dans la liste « Lecture par ». Il gère l'écriture attachée.
+3. **Le moteur de l'installation.** L'administrateur peut brancher, dans Personnalisation, rubrique « Dessin sur la carte : aide extérieure à la reconnaissance », un modèle capable de lire une image : de préférence hébergé chez vous (Ollama, vLLM, LM Studio), ou un service en ligne (OpenAI, Anthropic, Google Gemini, Mistral, OpenRouter). Il est **coupé d'origine**.
+4. **Votre propre service.** Dans Mon compte, rubrique « Mon service de reconnaissance », chacun peut brancher son compte OpenAI, Anthropic (Claude), Google Gemini, Mistral ou OpenRouter avec sa clé d'API. Les appels sont facturés par ce service, sur votre compte. Une adresse libre (un Ollama à vous, un serveur compatible OpenAI) n'est proposée que si l'administrateur l'a permise : c'est le serveur de Mind Mapper qui l'appelle, il ne faut pas qu'un utilisateur puisse lui faire visiter le réseau interne. L'administrateur peut aussi fermer complètement les services personnels.
+
+Ces aides se choisissent dans la liste « Lecture par » de l'aperçu, de deux façons :
+
+- **pour l'écriture** : chaque texte reconnu est relu par le service, les formes restent analysées dans le navigateur ;
+- **pour tout le dessin** : l'image entière lui est envoyée, et c'est lui qui dit ce qui est une tâche, un tableau, une flèche ou un croquis. Sa lecture arrive dans le même aperçu, modifiable de la même façon ; revenir au moteur intégré remet l'analyse locale à l'écran.
+
+Seule l'image des traits est envoyée, jamais les autres données de l'intervention, et seulement quand on choisit le service dans l'aperçu. Chaque réglage a un bouton **Tester** : il vérifie que le service répond et que la clé est acceptée, puis, si l'on a tracé quelque chose dans la case d'essai (un mot, ou un petit plan), il montre ce que le service en a lu. Les clés d'accès sont chiffrées sur le serveur et ne se relisent jamais ; « Oublier ce service » efface tout.
 
 Quel que soit le moteur, c'est l'aperçu qui fait foi : rien n'arrive sur la carte sans être passé sous vos yeux.
 

@@ -832,12 +832,28 @@ export interface SketchInput {
 export interface SketchResult { nodes: Record<string, string>; dependencies: Dependency[]; annotations: string[] }
 /** Caractère appris : traits entre la ligne de tête (y = 0) et la ligne de base (y = 1). */
 export interface InkSampleData { ch: string; strokes: number[][] }
+export type InkEngineKind = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter";
 export interface InkEngineConfig {
-  enabled: boolean; kind: "ollama" | "openai"; url: string; model: string; timeout: number; has_key: boolean; can_store_key: boolean;
+  enabled: boolean; kind: InkEngineKind; url: string; model: string; timeout: number; has_key: boolean; can_store_key: boolean;
+  allow_personal: boolean; allow_personal_url: boolean;
 }
 export interface InkEngineInput {
-  enabled: boolean; kind: "ollama" | "openai"; url: string; model: string; timeout: number; api_key?: string | null;
+  enabled: boolean; kind: InkEngineKind; url: string; model: string; timeout: number; api_key?: string | null;
+  allow_personal?: boolean; allow_personal_url?: boolean;
 }
+export interface PersonalInkEngine {
+  enabled: boolean; kind: InkEngineKind; url: string; model: string; timeout: number; has_key: boolean; can_store_key: boolean;
+  allowed: boolean; url_allowed: boolean;
+}
+export interface InkEngineState { enabled: boolean; personal: boolean; personal_allowed: boolean; personal_url_allowed: boolean }
+/** Dessin lu par un service extérieur : éléments en pixels de l'image envoyée. */
+export interface DrawnElement {
+  id: string; type: "phase" | "tache" | "jalon" | "note" | "tableau" | "dessin"; title: string; checklist: string[];
+  rows: string[][]; box: [number, number, number, number];
+}
+export interface DrawnReading { elements: DrawnElement[]; links: { from: string; to: string; type: "parent" | "dep" }[] }
+export type InkReadMode = "text" | "drawing";
+export interface InkTestResult { ok: boolean; message: string; lines: string[]; drawing: DrawnReading | null; at: string }
 
 export const api = {
   annotations: (pid: string) => call<Annotation[]>("GET", `/projects/${pid}/annotations`),
@@ -846,14 +862,20 @@ export const api = {
     call<Annotation>("PATCH", `/projects/${pid}/annotations/${id}`, body),
   deleteAnnotation: (pid: string, id: string) => call<void>("DELETE", `/projects/${pid}/annotations/${id}`),
   applySketch: (pid: string, body: SketchInput) => call<SketchResult>("POST", `/projects/${pid}/sketch/apply`, body),
-  readInk: (pid: string, image: string) => call<{ lines: string[] }>("POST", `/projects/${pid}/sketch/read`, { image }),
-  inkEngineState: () => call<{ enabled: boolean }>("GET", "/me/ink-engine"),
+  readInk: (pid: string, image: string, engine: "server" | "personal" = "server", mode: InkReadMode = "text") =>
+    call<{ lines: string[]; drawing: DrawnReading | null }>("POST", `/projects/${pid}/sketch/read`, { image, engine, mode }),
+  inkEngineState: () => call<InkEngineState>("GET", "/me/ink-engine"),
+  personalInkEngine: () => call<PersonalInkEngine>("GET", "/me/ink-engine/personal"),
+  savePersonalInkEngine: (body: InkEngineInput) => call<PersonalInkEngine>("PUT", "/me/ink-engine/personal", body),
+  forgetPersonalInkEngine: () => call<void>("DELETE", "/me/ink-engine/personal"),
+  testPersonalInkEngine: (body: InkEngineInput & { image?: string | null; mode?: InkReadMode }) =>
+    call<InkTestResult>("POST", "/me/ink-engine/personal/test", body),
   inkSamples: () => call<{ samples: InkSampleData[] }>("GET", "/me/ink-samples"),
   saveInkSamples: (samples: InkSampleData[]) => call<{ samples: InkSampleData[] }>("PUT", "/me/ink-samples", { samples }),
   inkEngine: () => call<InkEngineConfig>("GET", "/admin/ink-engine"),
   saveInkEngine: (body: InkEngineInput) => call<InkEngineConfig>("PUT", "/admin/ink-engine", body),
-  testInkEngine: (body: InkEngineInput & { image?: string | null }) =>
-    call<{ ok: boolean; message: string; lines: string[]; at: string }>("POST", "/admin/ink-engine/test", body),
+  testInkEngine: (body: InkEngineInput & { image?: string | null; mode?: InkReadMode }) =>
+    call<InkTestResult>("POST", "/admin/ink-engine/test", body),
   availability: (start?: string, end?: string) => {
     const q = new URLSearchParams();
     if (start) q.set("start", start);

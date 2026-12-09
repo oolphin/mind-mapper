@@ -155,6 +155,8 @@ class User(Timestamped, Base):
     cost_rate: Mapped[float | None] = mapped_column(Money)
     # Caractères appris par « Apprendre mon écriture » (dessin sur la carte) : [{"ch", "strokes"}]
     ink_samples: Mapped[list | None] = mapped_column(Json)
+    # Service de reconnaissance personnel (clé chiffrée), voir ink_engine.py.
+    ink_engine: Mapped[dict | None] = mapped_column(Json)
 
     @property
     def mfa_enabled(self) -> bool:

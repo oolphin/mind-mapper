@@ -1,7 +1,7 @@
 """Demandes de changement (RFC), fenêtres de maintenance et de gel, livrables documentaires.
 
-Revision ID: 0025_changements_livrables
-Revises: 0024_modeles_powerpoint
+Revision ID: 0026_changements_livrables
+Revises: 0025_couts
 Create Date: 2026-12-08
 """
 
@@ -10,8 +10,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
-revision = "0025_changements_livrables"
-down_revision = "0024_modeles_powerpoint"
+revision = "0026_changements_livrables"
+down_revision = "0025_couts"
 branch_labels = None
 depends_on = None
 

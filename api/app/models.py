@@ -1082,7 +1082,7 @@ class AuditLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
     ip: Mapped[str | None] = mapped_column(String(45))
-    action: Mapped[str] = mapped_column(String(64), index=True)
+    action: Mapped[str] = mapped_column(String(64))
     object_type: Mapped[str] = mapped_column(String(64))
     object_id: Mapped[str | None] = mapped_column(String(64))
     before: Mapped[dict | None] = mapped_column(Json)

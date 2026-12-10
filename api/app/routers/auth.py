@@ -30,6 +30,7 @@ from ..security import (
     new_token,
     password_problems,
     seal_totp,
+    token_digest,
     totp_is_sealed,
     totp_step,
     verify_password,
@@ -394,6 +395,8 @@ async def login(
             last_seen_at=now,
             ip=ip,
             user_agent=agent or None,
+            auth_at=now,
+            auth_method="radius" if radius else "password",
         )
     )
     await audit.record(
@@ -451,13 +454,21 @@ async def _radius_reauth(db: AsyncSession, request: Request, user: User, passwor
 SSO_REAUTH_MINUTES = 10
 
 
-def sso_recent(user: User) -> bool:
-    """Compte SSO connecté depuis moins de dix minutes."""
-    last = user.last_login_at
+def sso_recent(sess: UserSession | None) -> bool:
+    """Session SSO authentifiée auprès du fournisseur depuis moins de dix minutes. Liée à la
+    session et non au compte : une autre session du même compte (volée, oubliée) n'en profite pas."""
+    last = sess.auth_at if sess is not None and sess.auth_method == "sso" else None
     if last is None:
         return False
     last = last if last.tzinfo else last.replace(tzinfo=UTC)
     return datetime.now(UTC) - last < timedelta(minutes=SSO_REAUTH_MINUTES)
+
+
+async def _request_session(db: AsyncSession, request: Request) -> UserSession | None:
+    token = request.cookies.get(session_cookie_name())
+    if not token or len(token) > 128:
+        return None
+    return await db.get(UserSession, token_digest(token))
 
 
 async def reauthenticate(db: AsyncSession, request: Request, user: User, password: str, otp: str | None) -> None:
@@ -469,11 +480,14 @@ async def reauthenticate(db: AsyncSession, request: Request, user: User, passwor
     wait = await bruteforce.wait(db, email, ip)
     if wait:
         raise too_many(wait)
+    sess = await _request_session(db, request)
+    if sess is not None and sess.user_id != user.id:
+        sess = None
     if user.auth_source == "radius":
         ok = await _radius_reauth(db, request, user, password)
     elif user.auth_source == "sso":
         # Pas de mot de passe ici : une connexion SSO récente tient lieu de vérification.
-        if not sso_recent(user):
+        if not sso_recent(sess):
             raise HTTPException(status.HTTP_409_CONFLICT, "sso_reauth_required")
         ok = True
     else:
@@ -491,6 +505,26 @@ async def reauthenticate(db: AsyncSession, request: Request, user: User, passwor
         raise HTTPException(status.HTTP_400_BAD_REQUEST, msg)
     if step is not None:
         user.mfa_last_step = step
+    if sess is not None and user.auth_source != "sso":
+        # Identité vérifiée de nouveau : le mode administrateur renforcé repart pour dix minutes.
+        sess.auth_at = datetime.now(UTC)
+
+
+@router.post("/reauth", status_code=204)
+async def reauth(
+    body: Reauth,
+    request: Request,
+    _: UserSession = Depends(current_session),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ressaisie du mot de passe (et du code TOTP) demandée par l'interface avant une modification
+    sensible (réponse 403 « reauth_required »)."""
+    await reauthenticate(db, request, user, body.password, body.otp)
+    await audit.record(
+        db, user_id=user.id, ip=client_ip(request), action="reauth", object_type="user", object_id=user.id
+    )
+    await db.commit()
 
 
 @router.post("/password", response_model=LoginOut)
@@ -634,7 +668,12 @@ async def my_sessions(
         (
             await db.execute(
                 select(UserSession)
-                .where(UserSession.user_id == user.id, UserSession.expires_at > datetime.now(UTC))
+                .where(
+                    UserSession.user_id == user.id,
+                    UserSession.expires_at > datetime.now(UTC),
+                    # Ancien jeton d'une session renouvelée : c'est la même session, pas une autre
+                    UserSession.replaced_at.is_(None),
+                )
                 .order_by(UserSession.created_at.desc())
             )
         )
@@ -647,7 +686,7 @@ async def my_sessions(
             current=r.token_hash == sess.token_hash,
             ip=r.ip,
             user_agent=r.user_agent,
-            created_at=r.created_at,
+            created_at=r.auth_at or r.created_at,
             last_seen_at=r.last_seen_at,
             expires_at=r.expires_at,
         )

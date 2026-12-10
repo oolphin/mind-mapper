@@ -79,10 +79,12 @@ def designated(acc: Acceptance) -> set[uuid.UUID]:
 
 async def deciders(db: AsyncSession, acc: Acceptance) -> set[uuid.UUID]:
     """Comptes qui peuvent trancher cette recette (hors administrateur)."""
-    chosen = designated(acc)
+    # Celui qui demande la recette ne la valide jamais lui-même, même désigné.
+    mine = {acc.requested_by} if acc.requested_by else set()
+    chosen = designated(acc) - mine
     if chosen:
         return chosen
-    return await leads(db, acc.project_id) - ({acc.requested_by} if acc.requested_by else set())
+    return await leads(db, acc.project_id) - mine
 
 
 async def can_decide(db: AsyncSession, acc: Acceptance, user: User) -> bool:

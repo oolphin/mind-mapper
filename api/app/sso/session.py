@@ -69,6 +69,8 @@ async def open_session(
             last_seen_at=now,
             ip=ip,
             user_agent=agent or None,
+            auth_at=now,
+            auth_method="sso",
         )
     )
     await audit.record(

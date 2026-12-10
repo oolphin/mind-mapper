@@ -65,7 +65,15 @@ async def test_equipe_donne_acces_a_ses_interventions(ctx):
     me_tech = await _me(tech)
     r = await ext.put(f"/api/teams/{team['id']}/members", json={"user_id": me_tech}, headers=he)
     assert r.status_code == 200
-    detail = r.json()
+    # Un compte qui se connecte reçoit une invitation : il n'est membre qu'après l'avoir acceptée
+    assert [i["display_name"] for i in r.json()["invitations"]] == ["tech"]
+    assert "tech" not in {m["display_name"] for m in r.json()["member_list"]}
+    invites = (await tech.get("/api/me/team-invitations")).json()
+    assert [(i["team_name"], i["invited_by"]) for i in invites] == [("Réseau Lyon", "externe")]
+    r = await tech.post(f"/api/teams/{team['id']}/invitations/accept", headers={"X-CSRF-Token": csrf_t})
+    assert r.status_code == 200, r.text
+    detail = (await ext.get(f"/api/teams/{team['id']}")).json()
+    assert detail["invitations"] == []
     assert {m["display_name"]: m["role"] for m in detail["member_list"]} == {
         "externe": "manager",
         "Paul Presta": "membre",
@@ -173,7 +181,7 @@ async def test_fiche_d_un_membre_selon_le_lien(ctx):
     chef, csrf = await login("chef")
     h = {"X-CSRF-Token": csrf}
     _, child, _ = await _tree(chef, csrf, pid)
-    tech, _ = await login("tech")
+    tech, csrf_t = await login("tech")
     me_tech = await _me(tech)
     await chef.put(f"/api/projects/{pid}/nodes/{child['id']}/assignees/{me_tech}", json={"is_lead": True}, headers=h)
 
@@ -194,6 +202,9 @@ async def test_fiche_d_un_membre_selon_le_lien(ctx):
     # Devenu son manager : il voit tout, même l'intervention où il n'a pas accès
     team = await _team(ext, csrf_e, "Support")
     await ext.put(f"/api/teams/{team['id']}/members", json={"user_id": me_tech}, headers={"X-CSRF-Token": csrf_e})
+    # Tant que l'invitation n'est pas acceptée, il ne voit rien de plus
+    assert (await ext.get(f"/api/people/{me_tech}")).status_code == 404
+    await tech.post(f"/api/teams/{team['id']}/invitations/accept", headers={"X-CSRF-Token": csrf_t})
     card = (await ext.get(f"/api/people/{me_tech}")).json()
     assert card["access"] == "full" and card["email"] == "tech@exemple.fr"
     assert [(p["code"], p["can_open"]) for p in card["projects"]] == [("LYO-REIP", False)]
@@ -220,9 +231,10 @@ async def test_fiche_d_un_membre_selon_le_lien(ctx):
 async def test_accueil_montre_mon_equipe(ctx):
     ext, csrf_e = await login("externe")
     team = await _team(ext, csrf_e, "Exploitation")
-    tech, _ = await login("tech")
+    tech, csrf_t = await login("tech")
     me_tech = await _me(tech)
     await ext.put(f"/api/teams/{team['id']}/members", json={"user_id": me_tech}, headers={"X-CSRF-Token": csrf_e})
+    await tech.post(f"/api/teams/{team['id']}/invitations/accept", headers={"X-CSRF-Token": csrf_t})
     params = {"start": "2026-12-07T00:00:00+01:00", "end": "2026-12-14T00:00:00+01:00"}
     people = (await ext.get("/api/me/home", params=params)).json()["people"]
     assert [(p["display_name"], p["managed"], p["teams"], p["has_login"]) for p in people] == [

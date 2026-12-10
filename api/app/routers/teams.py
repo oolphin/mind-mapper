@@ -15,12 +15,13 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from .. import audit, teams
+from .. import audit, notify, teams
 from ..db import get_db
 from ..deps import admin_bypass, client_ip, current_user, require
 from ..models import (
@@ -34,6 +35,7 @@ from ..models import (
     ProjectRole,
     ProjectTeam,
     Team,
+    TeamInvitation,
     TeamMember,
     TeamRole,
     User,
@@ -143,10 +145,22 @@ class TaskRow(BaseModel):
     can_open: bool
 
 
+class InvitationOut(BaseModel):
+    team_id: uuid.UUID
+    team_name: str
+    user_id: uuid.UUID
+    display_name: str
+    role: str
+    invited_by: str | None
+    created_at: datetime
+
+
 class TeamDetail(TeamSummary):
     member_list: list[TeamMemberOut]
     project_list: list[TeamProject]
     tasks: list[TaskRow]
+    # Invitations en attente (visibles des managers de l'équipe)
+    invitations: list[InvitationOut] = []
 
 
 class ProjectTeamIn(BaseModel):
@@ -422,7 +436,99 @@ async def team_detail(team_id: uuid.UUID, user: User = Depends(current_user), db
     ]
     shared = set((await db.execute(select(NodeTeam.node_id).where(NodeTeam.team_id == team.id))).scalars().all())
     tasks = await _tasks(db, shared, roles, bypass)
-    return TeamDetail(**summary.model_dump(), member_list=member_list, project_list=project_list, tasks=tasks)
+    invitations = await _invitations(db, team_id=team.id) if await _can_manage(db, team, user) else []
+    return TeamDetail(
+        **summary.model_dump(),
+        member_list=member_list,
+        project_list=project_list,
+        tasks=tasks,
+        invitations=invitations,
+    )
+
+
+async def _invitations(
+    db: AsyncSession, *, team_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None
+) -> list[InvitationOut]:
+    inviter = aliased(User)
+    q = (
+        select(TeamInvitation, Team.name, User.display_name, inviter.display_name)
+        .join(Team, Team.id == TeamInvitation.team_id)
+        .join(User, User.id == TeamInvitation.user_id)
+        .outerjoin(inviter, inviter.id == TeamInvitation.invited_by)
+        .where(User.deleted_at.is_(None))
+        .order_by(TeamInvitation.created_at)
+    )
+    if team_id is not None:
+        q = q.where(TeamInvitation.team_id == team_id)
+    if user_id is not None:
+        q = q.where(TeamInvitation.user_id == user_id)
+    return [
+        InvitationOut(
+            team_id=inv.team_id,
+            team_name=name,
+            user_id=inv.user_id,
+            display_name=who,
+            role=inv.role,
+            invited_by=by,
+            created_at=inv.created_at,
+        )
+        for inv, name, who, by in (await db.execute(q)).all()
+    ]
+
+
+async def _notify_invitation(db: AsyncSession, outbox: notify.Outbox, team: Team, person: User, by: User) -> None:
+    cfg = await outbox.config(db)
+
+    def build(lang: str) -> notify.Message:
+        if lang == "en":
+            title = f"Invitation to the team {team.name}"
+            body = f"{by.display_name} invites you to join the team {team.name}. Accept or decline it in Teams."
+        else:
+            title = f"Invitation dans l'équipe {team.name}"
+            body = f"{by.display_name} vous invite dans l'équipe {team.name}. Acceptez ou refusez dans Équipes."
+        return notify.Message(event="security", title=title, body=body, link=notify.link(cfg))
+
+    await notify.emit(db, outbox, recipients={person.id}, actor_id=by.id, build=build)
+
+
+@router.get("/me/team-invitations", response_model=list[InvitationOut])
+async def my_invitations(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return await _invitations(db, user_id=user.id)
+
+
+@router.post("/teams/{team_id}/invitations/accept", response_model=TeamDetail)
+async def accept_invitation(
+    team_id: uuid.UUID, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    """La personne invitée accepte : elle devient membre (ou manager) de l'équipe."""
+    inv = await db.get(TeamInvitation, (team_id, user.id))
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invitation introuvable")
+    if await db.get(TeamMember, (team_id, user.id)) is None:
+        db.add(TeamMember(team_id=team_id, user_id=user.id, role=inv.role))
+    await db.delete(inv)
+    await _record(db, request, user, "team_join", team_id, after={"user_id": str(user.id), "role": inv.role})
+    await db.commit()
+    return await team_detail(team_id, user, db)
+
+
+@router.delete("/teams/{team_id}/invitations/{user_id}", status_code=204)
+async def drop_invitation(
+    team_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Refus par la personne invitée, ou retrait par un manager de l'équipe."""
+    inv = await db.get(TeamInvitation, (team_id, user_id))
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invitation introuvable")
+    if user_id != user.id and not await _can_manage(db, await _team(db, team_id), user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Réservé aux managers de l'équipe")
+    await db.delete(inv)
+    await _record(db, request, user, "team_invitation_drop", team_id, before={"user_id": str(user_id)})
+    await db.commit()
 
 
 @router.patch("/teams/{team_id}", response_model=TeamSummary)
@@ -465,6 +571,7 @@ async def delete_team(
     await db.execute(delete(NodeTeam).where(NodeTeam.team_id == team.id))
     await db.execute(delete(ProjectTeam).where(ProjectTeam.team_id == team.id))
     await db.execute(delete(TeamMember).where(TeamMember.team_id == team.id))
+    await db.execute(delete(TeamInvitation).where(TeamInvitation.team_id == team.id))
     await _record(db, request, user, "team_delete", team.id, before={"name": team.name})
     await db.delete(team)
     await db.commit()
@@ -484,6 +591,7 @@ async def upsert_team_member(
     team_id: uuid.UUID,
     body: TeamMemberIn,
     request: Request,
+    background: BackgroundTasks,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -500,7 +608,31 @@ async def upsert_team_member(
     if row is not None and row.role == TeamRole.manager and body.role != TeamRole.manager:
         if await _managers_left(db, team.id, person.id) == 0:
             raise HTTPException(status.HTTP_409_CONFLICT, "Il doit rester au moins un manager dans l'équipe")
+    if row is None and person.has_login and person.id != user.id and not user.is_admin:
+        # Un compte qui se connecte n'est pas enrôlé d'office : le manager aurait la main sur
+        # ses temps, ses absences et sa fiche. La personne accepte l'invitation elle-même.
+        inv = await db.get(TeamInvitation, (team.id, person.id))
+        if inv is None:
+            db.add(TeamInvitation(team_id=team.id, user_id=person.id, role=body.role, invited_by=user.id))
+        else:
+            inv.role = body.role
+        await _record(
+            db,
+            request,
+            user,
+            "team_invite",
+            team.id,
+            after={"user_id": str(person.id), "name": person.display_name, "role": body.role},
+        )
+        outbox = notify.Outbox()
+        await _notify_invitation(db, outbox, team, person, user)
+        await db.commit()
+        background.add_task(outbox.flush)
+        return await team_detail(team.id, user, db)
     if row is None:
+        await db.execute(
+            delete(TeamInvitation).where(TeamInvitation.team_id == team.id, TeamInvitation.user_id == person.id)
+        )
         db.add(TeamMember(team_id=team.id, user_id=person.id, role=body.role))
     else:
         row.role = body.role

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import logs as app_logs
-from . import scheduled
+from . import scheduled, sessions
 from .config import get_settings
 from .db import SessionLocal
 from .deps import client_ip
@@ -135,6 +135,11 @@ async def security_headers(request: Request, call_next):
         h["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     if cfg.cookie_secure:
         h["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    renewed = getattr(request.state, "mm_new_session", None)
+    if renewed:
+        # Jeton de session renouvelé pendant la requête (app/sessions.py) : posé sur toute
+        # réponse, y compris une erreur, pour que le navigateur ne garde pas l'ancien.
+        sessions.set_cookie(response, *renewed)
     return response
 
 

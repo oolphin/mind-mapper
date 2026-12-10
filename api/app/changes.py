@@ -103,7 +103,9 @@ class Board:
 
 
 async def board(db: AsyncSession, ch: ChangeRequest, policy: custom.ChangePolicy | None = None) -> Board:
-    chosen = designated(ch)
+    # Le demandeur ne s'approuve jamais lui-même, même désigné avant ce contrôle.
+    mine = {ch.requested_by} if ch.requested_by else set()
+    chosen = designated(ch) - mine
     if ch.category == "urgent":
         needed_fixed = 1
     else:
@@ -111,7 +113,6 @@ async def board(db: AsyncSession, ch: ChangeRequest, policy: custom.ChangePolicy
     if chosen:
         return Board(chosen, needed_fixed or len(chosen), "designes")
     policy = policy or await custom.load(db, "changes")
-    mine = {ch.requested_by} if ch.requested_by else set()
     cab = await active_accounts(db, _uuids(policy.cab)) - mine
     if cab:
         return Board(cab, needed_fixed or min(policy.quorum, len(cab)), "cab")

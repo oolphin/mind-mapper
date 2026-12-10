@@ -9,12 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, secretbox
 from ..db import get_db
-from ..deps import client_ip, require_admin
+from ..deps import client_ip, require_admin, sudo
 from ..models import User
 from ..radius import client
 from ..radius import settings as rs
 
-router = APIRouter(prefix="/admin/radius", tags=["admin"])
+router = APIRouter(prefix="/admin/radius", tags=["admin"], dependencies=[Depends(sudo)])
 
 HOST = r"^[A-Za-z0-9.:\-\[\]]+$"
 

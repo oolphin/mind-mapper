@@ -684,7 +684,11 @@ if read -r ping_lo ping_hi < /proc/sys/net/ipv4/ping_group_range 2>/dev/null \
     || warn "ping_group_range non modifiable ici : les vérifications par ping seront refusées, les autres marchent"
 fi
 install -d -m 755 "$PREFIX"
-install -d -o mindmapper -g mindmapper -m 750 /var/lib/mind-mapper
+# Dossier d'état à root : le compte du service n'écrit que dans ses sous-dossiers. Il ne peut
+# donc pas remplacer tls/ ou journaux/ par un lien vers un dossier système que les services
+# root (certificats, journaux) traiteraient ensuite.
+install -d -o root -g mindmapper -m 750 /var/lib/mind-mapper
+install -d -o mindmapper -g mindmapper -m 700 /var/lib/mind-mapper/cache
 install -d -o postgres -g postgres -m 700 /var/backups/mind-mapper
 install -d -o root -g mindmapper -m 750 "$ETC"
 
@@ -1050,6 +1054,24 @@ STATE=/var/lib/mind-mapper/tls
 SSL=/etc/ssl/mind-mapper
 CUSTOM=$SSL/custom
 REQ=$STATE/request.json
+# Le dossier d'échange appartient au compte du service : root n'y suit jamais un lien.
+# Lecture : dd iflag=nofollow vers une copie privée. Écriture : fichier neuf créé en exclusif
+# (noclobber), donné à mindmapper sans suivre de lien (chown -h), puis renommé à sa place.
+[[ -d $STATE && ! -L $STATE ]] || { echo "dossier $STATE absent ou remplacé par un lien" >&2; exit 1; }
+WORK="$(mktemp -d)"
+take() {  # take NOM : copie privée d'un fichier déposé par l'API (refuse un lien), chemin sur stdout
+  local dst="$WORK/$1"
+  rm -f "$dst"
+  dd if="$STATE/$1" of="$dst" iflag=nofollow bs=64k count=64 status=none 2>/dev/null || return 1
+  printf '%s' "$dst"
+}
+safe_write() {  # safe_write NOM MASQUE : stdin vers $STATE/NOM, lisible par l'API
+  local tmp
+  tmp="$STATE/.ecrit.$(od -An -N8 -tx8 /dev/urandom | tr -d ' ')"
+  ( umask "$2"; set -o noclobber; cat > "$tmp" ) || return 1
+  chown -h mindmapper:mindmapper "$tmp"
+  mv -f -T "$tmp" "$STATE/$1"
+}
 get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; }
 PROXY="$(get MM_PROXY)"
 DOMAIN="$(get MM_DOMAIN)"
@@ -1235,10 +1257,8 @@ write_snippet() {
 
 publish_current() {  # partie publique, lue par l'API pour l'afficher et l'exporter
   if [[ -f $CUSTOM/fullchain.pem ]]; then
-    openssl x509 -in "$CUSTOM/fullchain.pem" -out "$STATE/current.pem"
-    install -m 640 -o mindmapper -g mindmapper "$CUSTOM/fullchain.pem" "$STATE/current-chain.pem"
-    chown mindmapper:mindmapper "$STATE/current.pem"
-    chmod 640 "$STATE/current.pem"
+    openssl x509 -in "$CUSTOM/fullchain.pem" | safe_write current.pem 027
+    safe_write current-chain.pem 027 < "$CUSTOM/fullchain.pem"
   else
     rm -f "$STATE/current.pem" "$STATE/current-chain.pem"
   fi
@@ -1250,11 +1270,10 @@ proxy_check() {
 proxy_reload() { systemctl reload "$PROXY" 2>/dev/null || systemctl restart "$PROXY"; }
 
 report() {  # report true|false "message"
-  local msg=${2//\"/\'}
-  printf '{"ok": %s, "message": "%s", "at": "%s"}\n' "$1" "$msg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE/status.json.tmp"
-  chown mindmapper:mindmapper "$STATE/status.json.tmp"
-  chmod 640 "$STATE/status.json.tmp"
-  mv -f "$STATE/status.json.tmp" "$STATE/status.json"
+  local msg=${2//\\/}
+  msg=${msg//\"/\'}
+  msg="$(tr -d '\000-\037' <<<"$msg")"
+  printf '{"ok": %s, "message": "%s", "at": "%s"}\n' "$1" "$msg" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | safe_write status.json 027
 }
 
 case "${1:-}" in
@@ -1265,10 +1284,11 @@ case "${1:-}" in
 esac
 
 [[ -f $REQ ]] || exit 0
-action="$(sed -n 's/.*"action": *"\([a-z]*\)".*/\1/p' "$REQ")"
+req="$(take request.json)" || req=/dev/null
+action="$(sed -n 's/.*"action": *"\([a-z]*\)".*/\1/p' "$req")"
 backup="$(mktemp -d)"
 [[ -d $CUSTOM ]] && cp -a "$CUSTOM" "$backup/custom"
-finish() { rm -f "$REQ" "$STATE/fullchain.pem" "$STATE/privkey.pem" "$STATE/export.pass" "$STATE/export.p12.tmp"; rm -rf "$backup" "$CUSTOM.new"; }
+finish() { rm -f "$REQ" "$STATE/fullchain.pem" "$STATE/privkey.pem" "$STATE/export.pass" "$STATE/export.p12.tmp"; rm -rf "$backup" "$CUSTOM.new" "$WORK"; }
 restore() {
   rm -rf "$CUSTOM"
   if [[ -d $backup/custom ]]; then cp -a "$backup/custom" "$CUSTOM"; fi
@@ -1367,19 +1387,17 @@ change_port() {
 # Le mot de passe du fichier est lu dans export.pass (droits 600, effacé aussitôt), jamais
 # passé en argument : il n'apparaît ni dans la liste des processus ni dans les journaux.
 export_key() {
-  local pass=$STATE/export.pass out=$STATE/export.p12
+  local pass
   [[ -f $CUSTOM/privkey.pem && -f $CUSTOM/fullchain.pem ]] || fail "Aucun certificat déposé : rien à exporter"
-  [[ -s $pass && ! -L $pass ]] || fail "Mot de passe d'export manquant"
-  [[ "$(stat -c %U "$pass")" == mindmapper ]] || fail "Demande d'export refusée (fichier inattendu)"
-  rm -f "$out" "$out.tmp"
+  [[ "$(stat -c %U "$STATE/export.pass" 2>/dev/null)" == mindmapper ]] || fail "Demande d'export refusée (fichier inattendu)"
+  pass="$(take export.pass)" && [[ -s $pass ]] || fail "Mot de passe d'export manquant"
+  rm -f "$STATE/export.p12"
   openssl pkcs12 -export -in "$CUSTOM/fullchain.pem" -inkey "$CUSTOM/privkey.pem" \
     -name "${DOMAIN:-mind-mapper}" -passout "file:$pass" \
-    -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -iter 600000 -out "$out.tmp" 2>/dev/null \
+    -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -iter 600000 -out "$WORK/export.p12" 2>/dev/null \
     || fail "openssl n'a pas pu fabriquer le fichier PFX"
-  rm -f "$pass"
-  chown mindmapper:mindmapper "$out.tmp"
-  chmod 600 "$out.tmp"
-  mv -f "$out.tmp" "$out"
+  rm -f "$STATE/export.pass" "$pass"
+  safe_write export.p12 077 < "$WORK/export.p12"
   report true "Clé privée exportée dans un fichier PFX chiffré, à télécharger dans les 5 minutes"
   finish
   exit 0
@@ -1388,7 +1406,9 @@ export_key() {
 case "$action" in
   export) export_key ;;
   custom)
-    c=$STATE/fullchain.pem k=$STATE/privkey.pem
+    # Copies privées : ce qui est vérifié est exactement ce qui est installé.
+    c="$(take fullchain.pem)" || fail "Certificat illisible"
+    k="$(take privkey.pem)" || fail "Clé privée illisible ou protégée par un mot de passe"
     openssl x509 -in "$c" -noout 2>/dev/null || fail "Certificat illisible"
     openssl pkey -in "$k" -noout -passin pass: 2>/dev/null || fail "Clé privée illisible ou protégée par un mot de passe"
     [[ "$(openssl x509 -in "$c" -noout -pubkey)" == "$(openssl pkey -in "$k" -pubout)" ]] \
@@ -1410,7 +1430,7 @@ case "$action" in
     rm -rf "$CUSTOM"
     msg="Retour au certificat interne"
     ;;
-  port) change_port "$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$REQ")" ;;
+  port) change_port "$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$req")" ;;
   *) fail "Demande inconnue" ;;
 esac
 if command -v restorecon >/dev/null; then restorecon -R "$SSL" 2>/dev/null || true; fi
@@ -1449,6 +1469,7 @@ ExecStart=$PREFIX/bin/mind-mapper-tls apply
 # Service root : il doit écrire la configuration du proxy, SELinux et le pare-feu, donc pas de
 # ProtectSystem ni de ProtectKernelTunables. Le reste est fermé.
 PrivateTmp=true
+PrivateDevices=true
 ProtectHome=true
 NoNewPrivileges=true
 ProtectKernelModules=true
@@ -1480,16 +1501,19 @@ ENV_FILE=/etc/mind-mapper/api.env
 PROXY="$(sed -n 's/^MM_PROXY=//p' "$ENV_FILE" 2>/dev/null | tail -1 | tr -d "'\"")"
 FIELDS=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER
 
+[[ -d $DIR && ! -L $DIR ]] || exit 1
+
 answer() {  # answer ID : écrit la réponse (stdin) de façon atomique, lisible par l'API
+  # Fichier neuf créé en exclusif (noclobber refuse aussi un lien), mode 600 dès la création,
+  # donné à mindmapper sans suivre de lien : le dossier appartient au compte du service.
   local tmp
-  tmp="$(mktemp "$DIR/.reponse.XXXXXX")" || return 1
-  cat > "$tmp"
-  chown mindmapper:mindmapper "$tmp"
-  chmod 600 "$tmp"
-  mv -f "$tmp" "$DIR/reponse-$1.json"
+  tmp="$DIR/.reponse.$(od -An -N8 -tx8 /dev/urandom | tr -d ' ')"
+  ( set -o noclobber; cat > "$tmp" ) || return 1
+  chown -h mindmapper:mindmapper "$tmp"
+  mv -f -T "$tmp" "$DIR/reponse-$1.json"
 }
 
-field() { sed -n "s/^$1=//p" "$2" | head -1; }
+field() { dd if="$2" iflag=nofollow bs=4k count=1 status=none 2>/dev/null | sed -n "s/^$1=//p" | head -1; }
 
 shopt -s nullglob
 for req in "$DIR"/demande-*.json; do
@@ -1549,6 +1573,7 @@ ExecStart=$PREFIX/bin/mind-mapper-journaux
 ProtectSystem=strict
 ReadWritePaths=/var/lib/mind-mapper/journaux
 PrivateTmp=true
+PrivateDevices=true
 ProtectHome=true
 NoNewPrivileges=true
 PrivateNetwork=true

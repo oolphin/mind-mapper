@@ -43,9 +43,11 @@ def normalize(email: str) -> str:
     return (email or "").strip().lower()[:254]
 
 
-async def _since_reset(db: AsyncSession, column, value, floor: datetime) -> datetime:
+async def _since_reset(
+    db: AsyncSession, column, value, floor: datetime, results: tuple[str, ...] = ("ok", "reset")
+) -> datetime:
     q = select(func.max(LoginAttempt.at)).where(
-        column == value, LoginAttempt.result.in_(("ok", "reset")), LoginAttempt.at >= floor
+        column == value, LoginAttempt.result.in_(results), LoginAttempt.at >= floor
     )
     last = (await db.execute(q)).scalar_one_or_none()
     return max(_aware(last), floor) if last else floor
@@ -94,7 +96,9 @@ async def ip_wait(
     now = now or datetime.now(UTC)
     window = timedelta(minutes=pol.ip_window_minutes)
     lock = timedelta(minutes=pol.ip_lock_minutes)
-    since = await _since_reset(db, LoginAttempt.ip, ip, now - window - lock)
+    # Seul un déblocage par l'administrateur remet le compteur de l'adresse à zéro : une connexion
+    # réussie à son propre compte ne doit pas permettre d'enchaîner les essais sur ceux des autres.
+    since = await _since_reset(db, LoginAttempt.ip, ip, now - window - lock, ("reset",))
     _, last = await _failures(db, LoginAttempt.ip, ip, since)
     if last is None:
         return 0

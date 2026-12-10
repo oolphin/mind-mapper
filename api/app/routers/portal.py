@@ -22,7 +22,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import acceptance as rules
@@ -311,6 +311,7 @@ async def patch_access(
         if body.password and len(body.password) < 12:
             raise HTTPException(422, "Mot de passe du portail : 12 caractères au moins")
         a.password_hash = hash_password(body.password) if body.password else None
+        a.session_version = (a.session_version or 0) + 1
         a.failed, a.locked_until = 0, None
     await audit.record(
         db,
@@ -533,7 +534,13 @@ async def _guest(request: Request, db: AsyncSession = Depends(get_db)) -> Portal
     info = json.loads(data)
     a = await db.get(PortalAccess, uuid.UUID(info["a"]))
     # Lien renouvelé depuis : l'ancienne session tombe avec l'ancien jeton
-    if a is None or not _active(a) or a.token_hash != info.get("h"):
+    if (
+        a is None
+        or not _active(a)
+        or a.token_hash != info.get("h")
+        # Mot de passe changé, déconnexion : les cookies déjà remis ne valent plus rien
+        or info.get("v", 0) != (a.session_version or 0)
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Accès au portail expiré ou retiré")
     project = await db.get(Project, a.project_id)
     if project is None or project.deleted_at is not None:
@@ -575,9 +582,24 @@ async def open_portal(body: SessionIn, request: Request, response: Response, db:
         if not body.password:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"code": "password_required"})
         if not verify_password(body.password, a.password_hash):
-            a.failed = (a.failed or 0) + 1
-            if a.failed >= MAX_FAILURES:
-                a.locked_until, a.failed = _now() + LOCK, 0
+            # Compteur incrémenté en base en une seule requête : des essais lancés en parallèle
+            # ne passent pas entre deux lectures.
+            failed = (
+                await db.execute(
+                    update(PortalAccess)
+                    .where(PortalAccess.id == a.id)
+                    .values(failed=func.coalesce(PortalAccess.failed, 0) + 1)
+                    .returning(PortalAccess.failed)
+                    .execution_options(synchronize_session=False)
+                )
+            ).scalar_one()
+            if failed >= MAX_FAILURES:
+                await db.execute(
+                    update(PortalAccess)
+                    .where(PortalAccess.id == a.id)
+                    .values(locked_until=_now() + LOCK, failed=0)
+                    .execution_options(synchronize_session=False)
+                )
             await bruteforce.record(db, f"portal:{a.id}", ip, "failed", source="portal")
             await audit.record(
                 db,
@@ -604,7 +626,7 @@ async def open_portal(body: SessionIn, request: Request, response: Response, db:
         after={"access": str(a.id), "name": a.name},
     )
     await db.commit()
-    cookie = secretbox.encrypt(json.dumps({"a": str(a.id), "h": a.token_hash}), PURPOSE)
+    cookie = secretbox.encrypt(json.dumps({"a": str(a.id), "h": a.token_hash, "v": a.session_version or 0}), PURPOSE)
     response.set_cookie(
         _cookie(),
         cookie,
@@ -625,7 +647,20 @@ async def open_portal(body: SessionIn, request: Request, response: Response, db:
 
 
 @guest.post("/logout", status_code=204)
-async def close_portal(response: Response):
+async def close_portal(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    """Déconnexion : le cookie est effacé et toutes les sessions ouvertes avec ce lien sont
+    closes (une copie du cookie ne sert plus)."""
+    raw = request.cookies.get(_cookie())
+    data = secretbox.decrypt(raw or "", PURPOSE, ttl=SESSION_HOURS * 3600) if raw and len(raw) < 1000 else None
+    if data:
+        try:
+            info = json.loads(data)
+            a = await db.get(PortalAccess, uuid.UUID(info["a"]))
+        except (ValueError, KeyError, TypeError):
+            a = None
+        if a is not None and a.token_hash == info.get("h") and info.get("v", 0) == (a.session_version or 0):
+            a.session_version = (a.session_version or 0) + 1
+            await db.commit()
     response.delete_cookie(_cookie(), path="/", secure=get_settings().cookie_secure, httponly=True)
 
 

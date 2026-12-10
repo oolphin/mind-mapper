@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, notify
 from ..db import get_db
-from ..deps import client_ip, current_user, require_admin
+from ..deps import client_ip, current_user, require_admin, sudo
 from ..models import Notification, NotifyPref, Project, User
 from ..schemas import Email
 
 me = APIRouter(prefix="/me", tags=["notifications"])
-admin = APIRouter(prefix="/admin/notifications", tags=["admin"])
+admin = APIRouter(prefix="/admin/notifications", tags=["admin"], dependencies=[Depends(sudo)])
 
 KEEP_DAYS = 60
 MAX_LIST = 50

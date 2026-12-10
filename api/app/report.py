@@ -370,6 +370,17 @@ JOURNAL: dict[tuple[str, str], tuple[str, str]] = {
 }
 
 
+def css_text(value: str) -> str:
+    """Texte placé dans une chaîne CSS (content: "…") : tout ce qui n'est pas lettre, chiffre ou
+    ponctuation courante devient un échappement CSS. Un nom d'application ou un code
+    d'intervention ne peut ainsi ni fermer la chaîne, ni la balise <style>, ni ajouter de règle."""
+    safe = set(" ·-_.,'()/:&+#%@")
+    out = []
+    for c in value.replace("\n", " ")[:300]:
+        out.append(c if c.isalnum() or c in safe else f"\\{ord(c):x} ")
+    return "".join(out)
+
+
 def tr(lang: str, key: str, **values: Any) -> str:
     text = TEXT.get(lang, TEXT["fr"]).get(key, key)
     return text.format(**values) if values else text
@@ -886,7 +897,7 @@ def _render(
     w = out.append
     footer = f"{app_name} · {p['code']} · {tr(lang, 'pv_title' if only_pv else 'title')}"
     css = (
-        CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
+        CSS.replace("{footer}", css_text(footer))
         .replace("{page}", tr(lang, "page"))
         .replace("{of}", tr(lang, "of"))
         .replace("{font}", look.font_css)

@@ -130,6 +130,10 @@ def routes_to_radius(cfg: Config, identifier: str, user: User | None) -> bool:
         return user.auth_source == "radius"
     if not cfg.enabled:
         return False
+    if cfg.user_format != "as_typed" and len(cfg.domains) != 1:
+        # Le domaine est retiré avant l'envoi : sans un domaine unique, alice@a.fr et alice@b.fr
+        # seraient le même compte de l'annuaire. Pas de création de compte dans ce cas.
+        return False
     return not cfg.domains or domain_of(identifier) in cfg.domains
 
 

@@ -22,11 +22,22 @@ On voit la fiche de quelqu'un quand on a un lien avec lui :
 import uuid
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
-from .models import NodeAssignee, PlanNode, Project, ProjectMember, ProjectRole, ProjectTeam, TeamMember, TeamRole, User
+from .models import (
+    NodeAssignee,
+    PlanNode,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    ProjectTeam,
+    TeamInvitation,
+    TeamMember,
+    TeamRole,
+    User,
+)
 
 
 def admin_bypass(user: User) -> bool:
@@ -128,3 +139,13 @@ async def person_access(db: AsyncSession, viewer: User, person_id: uuid.UUID) ->
     if viewer_projects & await person_projects(db, person_id):
         return "shared"
     return None
+
+
+async def memberships_to_invitations(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Un intervenant sans connexion devient un compte (SSO) : ses équipes, choisies par des
+    managers sans son accord, deviennent des invitations qu'il accepte ou non."""
+    rows = (await db.execute(select(TeamMember).where(TeamMember.user_id == user_id))).scalars().all()
+    for row in rows:
+        if await db.get(TeamInvitation, (row.team_id, user_id)) is None:
+            db.add(TeamInvitation(team_id=row.team_id, user_id=user_id, role=row.role))
+    await db.execute(delete(TeamMember).where(TeamMember.user_id == user_id))

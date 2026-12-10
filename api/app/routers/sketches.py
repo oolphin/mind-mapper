@@ -25,13 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, ink_engine, secretbox
 from ..db import get_db
-from ..deps import client_ip, current_user, require, require_admin
+from ..deps import client_ip, current_user, require, require_admin, sudo
 from ..models import ChecklistItem, MapAnnotation, NodeDependency, NodeKind, PlanNode, User
 from ..security import Action
 
 router = APIRouter(prefix="/projects", tags=["dessin"])
 me = APIRouter(prefix="/me", tags=["dessin"])
-admin = APIRouter(prefix="/admin/ink-engine", tags=["admin"])
+admin = APIRouter(prefix="/admin/ink-engine", tags=["admin"], dependencies=[Depends(sudo)])
 
 MAX_ANNOTATIONS = 300
 MAX_POINTS = 60_000

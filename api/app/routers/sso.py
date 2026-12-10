@@ -25,7 +25,7 @@ from starlette.background import BackgroundTask
 from .. import audit, bruteforce, secretbox
 from ..config import get_settings
 from ..db import get_db
-from ..deps import client_ip, require_admin
+from ..deps import client_ip, require_admin, sudo
 from ..models import AccountLock, SsoFlow, SsoIdentity, Team, User
 from ..security import token_digest, totp_step
 from ..sso import accounts, oidc, saml
@@ -33,7 +33,7 @@ from ..sso import settings as ss
 from ..sso.session import open_session
 
 router = APIRouter(prefix="/auth/sso", tags=["auth"])
-admin = APIRouter(prefix="/admin/sso", tags=["admin"])
+admin = APIRouter(prefix="/admin/sso", tags=["admin"], dependencies=[Depends(sudo)])
 
 FLOW_TTL = timedelta(minutes=10)
 MFA_TTL = timedelta(minutes=5)
@@ -93,7 +93,11 @@ async def _new_flow(
     now = datetime.now(UTC)
     await db.execute(
         delete(SsoFlow)
-        .where(SsoFlow.created_at < now - timedelta(hours=1))
+        .where(
+            SsoFlow.created_at < now - timedelta(hours=1),
+            # Assertions SAML déjà servies : gardées un jour (voir _replayed)
+            (SsoFlow.purpose != REPLAY) | (SsoFlow.created_at < now - REPLAY_TTL),
+        )
         .execution_options(synchronize_session=False)
     )
     token = secrets.token_urlsafe(32)
@@ -347,7 +351,27 @@ async def saml_acs(provider_id: str, request: Request, db: AsyncSession = Depend
         )
     except saml.SamlError as exc:
         return await _finish(db, request, p, flow, None, str(exc))
+    if await _replayed(db, p, ident):
+        return await _finish(db, request, p, flow, None, "Assertion déjà utilisée (rejeu refusé)")
     return await _finish(db, request, p, flow, ident, None)
+
+
+REPLAY = "replay"
+REPLAY_TTL = timedelta(hours=24)
+
+
+async def _replayed(db: AsyncSession, p: ss.Provider, ident: ss.Identity) -> bool:
+    """Une assertion SAML ne sert qu'une fois : son identifiant est noté jusqu'à sa péremption
+    (au plus un jour, bien au-delà du NotOnOrAfter habituel de quelques minutes)."""
+    aid = str(ident.claims.pop("_assertion_id", "") or "")
+    if not aid:
+        return True
+    key = token_digest(f"saml-assertion:{p.id}:{aid}")
+    if await db.get(SsoFlow, key) is not None:
+        return True
+    db.add(SsoFlow(id=key, provider=p.id, purpose=REPLAY, data={}, created_at=datetime.now(UTC)))
+    await db.flush()
+    return False
 
 
 @router.get("/{provider_id}/metadata")

@@ -33,6 +33,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .notify import METADATA as METADATA_HOSTS
+
 Kind = Literal["ping", "tcp", "http", "dns"]
 KINDS: tuple[str, ...] = ("ping", "tcp", "http", "dns")
 
@@ -175,7 +177,13 @@ def forbidden(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
         return "adresse non spécifiée"
     if ip.is_reserved or (isinstance(ip, ipaddress.IPv4Address) and ip == ipaddress.IPv4Address("255.255.255.255")):
         return "adresse réservée"
+    if ip in METADATA:
+        return "service de métadonnées d'hébergeur"
     return None
+
+
+# Services de métadonnées des hébergeurs : même liste que pour les webhooks.
+METADATA = METADATA_HOSTS
 
 
 def networks(values: list[str]) -> list[Network]:
@@ -188,12 +196,13 @@ def networks(values: list[str]) -> list[Network]:
     return out
 
 
-# Préfixe minimal d'un réseau du plan d'adressage pour qu'il serve aux vérifications.
-MIN_PROJECT_PREFIX = {4: 8, 6: 32}
+# Préfixe minimal par défaut d'un réseau du plan d'adressage pour qu'il serve aux vérifications
+# (réglable par l'administrateur dans Personnalisation, rubrique Vérifications).
+MIN_PROJECT_PREFIX = {4: 16, 6: 48}
 
 
-def narrow_enough(net: Network) -> bool:
-    return net.prefixlen >= MIN_PROJECT_PREFIX[net.version]
+def narrow_enough(net: Network, minimum: dict[int, int] | None = None) -> bool:
+    return net.prefixlen >= (minimum or MIN_PROJECT_PREFIX)[net.version]
 
 
 def allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, nets: list[Network]) -> bool:

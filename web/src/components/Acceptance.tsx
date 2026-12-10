@@ -2,7 +2,7 @@
 // et fiche complète (demande, décision, réserves, historique) pour le panneau et la vue Recette.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type Acceptance, type AcceptanceBrief, type AcceptanceList, api, ApiError, type ReserveIn, type Status } from "../api";
+import { type Acceptance, type AcceptanceBrief, type AcceptanceList, api, ApiError, type Me, type ReserveIn, type Status } from "../api";
 import { ACCEPTANCE_LABEL, ACCEPTANCE_SHORT, canAsk, openReserves, STEP_LABEL } from "../acceptance";
 import { fmtDateTime, t } from "../i18n";
 import { Icon } from "./Icon";
@@ -226,8 +226,12 @@ export function AcceptanceCard({ projectId, nodeId, kind, status, title }: {
   const reopen = useMutation({ mutationFn: (comment: string | null) => api.reopenAcceptance(projectId, acc!.id, comment), onSuccess: refresh, onError: fail });
   const addRes = useMutation({ mutationFn: (label: string) => api.addReserve(projectId, acc!.id, { label }), onSuccess: (a) => { setNewReserve(""); refresh(a); }, onError: fail });
   const setVal = useMutation({ mutationFn: (ids: string[]) => api.setValidators(projectId, acc!.id, ids), onSuccess: refresh, onError: fail });
+  const me = useQuery<Me>({ queryKey: ["me"], queryFn: api.me, staleTime: 60_000 });
   if (list.isPending) return null;
   const people = list.data?.people ?? [];
+  // Le demandeur ne valide pas sa propre recette : il n'est pas proposé comme valideur.
+  const requester = acc?.state === "a_recetter" ? acc.requested_by?.id : me.data?.id;
+  const pickable = people.filter((p) => p.id !== requester);
   const canRequest = !!list.data?.can_request;
   const askable = canAsk(kind, status);
 
@@ -252,7 +256,7 @@ export function AcceptanceCard({ projectId, nodeId, kind, status, title }: {
         </div>
       )}
       {asking && (
-        <RequestForm projectId={projectId} nodeId={nodeId} people={people} again={acc?.state === "refuse" ? acc : undefined}
+        <RequestForm projectId={projectId} nodeId={nodeId} people={people.filter((p) => p.id !== me.data?.id)} again={acc?.state === "refuse" ? acc : undefined}
           onDone={() => setAsking(false)} onError={setMsg} />
       )}
 
@@ -269,10 +273,10 @@ export function AcceptanceCard({ projectId, nodeId, kind, status, title }: {
               : acc.default_validators.length ? t("les chefs de projet ({names})", { names: acc.default_validators.map((v) => v.name).join(", ") })
               : t("les chefs de projet (aucun autre que le demandeur : un administrateur ou un valideur désigné doit trancher)")}
           </p>
-          {acc.can_set_validators && people.length > 0 && (
+          {acc.can_set_validators && pickable.length > 0 && (
             <details className="accmore">
               <summary>{t("Changer les valideurs")}</summary>
-              <ValidatorPicker people={people} value={acc.validators.map((v) => v.id)} onChange={(ids) => setVal.mutate(ids)} />
+              <ValidatorPicker people={pickable} value={acc.validators.map((v) => v.id)} onChange={(ids) => setVal.mutate(ids)} />
             </details>
           )}
           {acc.decided_at && (

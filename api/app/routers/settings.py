@@ -6,14 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, custom
 from ..db import get_db
-from ..deps import client_ip, require_admin
+from ..deps import client_ip, require_admin, sudo
 from ..i18n import request_lang
 from ..models import User
 from ..radius import settings as rsettings
 from ..sso import settings as sso_settings
 
 public = APIRouter(prefix="/settings", tags=["settings"])
-router = APIRouter(prefix="/admin/settings", tags=["admin"])
+router = APIRouter(prefix="/admin/settings", tags=["admin"], dependencies=[Depends(sudo)])
 
 
 class KindLabel(BaseModel):

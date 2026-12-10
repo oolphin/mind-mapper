@@ -72,7 +72,9 @@ async def can_log(db: AsyncSession, viewer: User, project_id: uuid.UUID, person_
         return is_allowed(role, Action.update_progress)
     if role == ProjectRole.chef_projet:
         return True
-    return role is not None and await teams.person_access(db, viewer, person_id) == "full"
+    # Manager d'une équipe de la personne : il saisit pour elle s'il peut lui-même avancer des
+    # tâches sur cette intervention (un lecteur ne saisit pour personne).
+    return is_allowed(role, Action.update_progress) and await teams.person_access(db, viewer, person_id) == "full"
 
 
 async def works_on(db: AsyncSession, project_id: uuid.UUID, person_id: uuid.UUID) -> bool:

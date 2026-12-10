@@ -7,15 +7,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit, bruteforce
+from .. import audit, availability, bruteforce, custom, teams
 from ..db import get_db
-from ..deps import client_ip, current_user, require_admin
+from ..deps import client_ip, current_user, require_admin, sudo
 from ..models import (
     Assignment,
     NodeAssignee,
     Notification,
     NotifyPref,
     ProjectMember,
+    ProjectRole,
     TeamMember,
     User,
     UserSession,
@@ -23,7 +24,7 @@ from ..models import (
 from ..schemas import DirectoryEntry, GrantAccess, UserCreate, UserOut, UserPatch, UserWithPassword
 from ..security import hash_password, temporary_password
 
-router = APIRouter(prefix="/admin/users", tags=["admin"])
+router = APIRouter(prefix="/admin/users", tags=["admin"], dependencies=[Depends(sudo)])
 directory = APIRouter(prefix="/users", tags=["users"])
 
 
@@ -267,7 +268,15 @@ async def delete_user(
 
 
 @directory.get("", response_model=list[DirectoryEntry])
-async def list_directory(_: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Annuaire minimal (nom, adresse) : membres des interventions et personnes affectables."""
+async def list_directory(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Annuaire minimal (nom, adresse) : membres des interventions et personnes affectables.
+
+    Avec la politique « shared » (écran Sécurité), une personne qui n'est ni administrateur ni
+    chef de projet ne voit que celles avec qui elle partage une intervention ou une équipe."""
     q = select(User).where(User.is_active.is_(True), User.deleted_at.is_(None)).order_by(User.display_name)
+    policy = await custom.load(db, "account_security")
+    if policy.directory_scope == "shared" and not user.is_admin:
+        roles = await teams.project_roles(db, user.id)
+        if ProjectRole.chef_projet not in roles.values():
+            q = q.where(User.id.in_(await availability.visible_people(db, user)))
     return (await db.execute(q)).scalars().all()

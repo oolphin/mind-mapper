@@ -314,7 +314,11 @@ async def _get(db: AsyncSession, project_id: uuid.UUID, acceptance_id: uuid.UUID
     return acc
 
 
-async def _check_validators(db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID]) -> list[str]:
+async def _check_validators(
+    db: AsyncSession, project_id: uuid.UUID, ids: list[uuid.UUID], requester: uuid.UUID | None
+) -> list[str]:
+    if requester is not None and requester in ids:
+        raise HTTPException(422, "Celui qui demande la recette ne peut pas en être le valideur")
     allowed = await _candidates(db, project_id)
     unknown = [i for i in ids if i not in allowed]
     if unknown:
@@ -420,7 +424,7 @@ async def request_acceptance(
     else:
         q = select(Acceptance).where(Acceptance.project_id == project_id, Acceptance.node_id.is_(None))
     acc = (await db.execute(q)).scalar_one_or_none()
-    validators = await _check_validators(db, project_id, body.validators)
+    validators = await _check_validators(db, project_id, body.validators, user.id)
     note = _clean(body.note)
     if acc is None:
         acc = Acceptance(project_id=project_id, node_id=body.node_id, round=1, history=[], validators=[])
@@ -462,7 +466,7 @@ async def set_validators(
     if acc.state != AcceptanceState.a_recetter:
         raise HTTPException(status.HTTP_409_CONFLICT, "La recette a déjà été tranchée")
     before = list(acc.validators or [])
-    acc.validators = await _check_validators(db, project_id, body.validators)
+    acc.validators = await _check_validators(db, project_id, body.validators, acc.requested_by)
     added = rules.designated(acc) - {uuid.UUID(v) for v in before}
     rules.log(acc, user, "validators")
     outbox = notify.Outbox()

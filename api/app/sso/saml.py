@@ -287,7 +287,11 @@ def parse_response(
         confirmed = True
     if not confirmed:
         raise SamlError("Confirmation du sujet absente ou invalide (Recipient, InResponseTo ou date)")
-    if irt is None and not any(
+    # Réponse sollicitée : l'InResponseTo doit venir d'un élément couvert par la signature.
+    # Si seule l'assertion est signée, l'enveloppe samlp:Response peut avoir été refaite par
+    # un tiers autour d'une assertion volée : on exige alors l'InResponseTo dans l'assertion.
+    signed_irt = irt if signed_response is not None else None
+    if signed_irt is None and not any(
         sc.find("saml:SubjectConfirmationData", NS) is not None
         and sc.find("saml:SubjectConfirmationData", NS).get("InResponseTo")
         for sc in subject.iterfind("saml:SubjectConfirmation", NS)
@@ -322,7 +326,14 @@ def parse_response(
         email_verified=True,
         name=(first(p.name_attribute, NAME_ATTRS) or "")[:120] or None,
         groups=normalize_groups(groups),
-        claims={"NameID": subject_text, "NameIDFormat": name_id.get("Format"), "Issuer": issuer, **attrs},
+        claims={
+            "NameID": subject_text,
+            "NameIDFormat": name_id.get("Format"),
+            "Issuer": issuer,
+            **attrs,
+            # Identifiant de l'assertion signée, pour refuser un second usage (voir routers/sso.py)
+            "_assertion_id": (assertion.get("ID") or "")[:256],
+        },
     )
 
 

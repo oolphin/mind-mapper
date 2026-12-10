@@ -17,13 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit, tls
 from ..config import get_settings
 from ..db import get_db
-from ..deps import client_ip, require_admin
+from ..deps import client_ip, require_admin, sudo
 from ..models import User
 from ..schemas import Reauth
 from .auth import reauthenticate
 
 router = APIRouter(prefix="/admin/tls", tags=["admin"])
-port_router = APIRouter(prefix="/admin/server", tags=["admin"])
+port_router = APIRouter(prefix="/admin/server", tags=["admin"], dependencies=[Depends(sudo)])
 
 
 class CertOut(BaseModel):
@@ -105,7 +105,7 @@ async def get_tls(_: User = Depends(require_admin)):
     return _status()
 
 
-@router.post("", response_model=TlsStatus, status_code=202)
+@router.post("", response_model=TlsStatus, status_code=202, dependencies=[Depends(sudo)])
 async def upload_tls(
     body: TlsUpload, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
@@ -145,7 +145,7 @@ async def upload_tls(
     return _status()
 
 
-@router.delete("", response_model=TlsStatus, status_code=202)
+@router.delete("", response_model=TlsStatus, status_code=202, dependencies=[Depends(sudo)])
 async def reset_tls(request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     cfg = get_settings()
     _ensure_free()

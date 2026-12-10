@@ -494,7 +494,7 @@ export interface Change {
   history: { at: string; by: string | null; action: string; state: string | null; round: number; comment: string | null }[];
   issues: ChangeIssue[]; acceptance: string | null;
   can_edit: boolean; can_submit: boolean; can_decide: boolean; can_revise: boolean; can_cancel: boolean;
-  can_start: boolean; can_finish: boolean; can_delete: boolean; my_decision: string | null;
+  can_start: boolean; can_finish: boolean; can_delete: boolean; can_designate: boolean; my_decision: string | null;
 }
 export type ChangeFields = Partial<Pick<Change, "title" | "category" | "description" | "reason" | "impact" | "services" | "rollback"
   | "tests" | "communication" | "risk_probability" | "risk_impact" | "downtime_min" | "planned_start" | "planned_end" | "cab_at">>
@@ -1254,6 +1254,8 @@ export interface PortfolioData { currency: string | null; items: PortfolioRow[];
 export interface OrgColors { palette: TaskPaletteKey; custom: { name: string; hex: string }[]; allow_free: boolean }
 export interface ChecksSettings {
   enabled: boolean; project_networks: boolean; extra_networks: string[]; per_minute: number; timeout: number;
+  /** Préfixe minimal d'un réseau du plan d'adressage pour compter dans les vérifications. */
+  min_prefix_v4: number; min_prefix_v6: number;
 }
 export interface PublicSettings {
   branding: Branding; statuses: Statuses; theme: Theme; kinds: { key: string; label: string }[];

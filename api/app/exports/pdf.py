@@ -110,7 +110,7 @@ def render(ds: Dataset) -> str:
     look = ds.look or resolve(presets()[0], safe_color(ds.accent))
     footer = f"{ds.app_name} · {p.code} · {t('dossier_title')} · {t('copyright')}"
     css = (
-        CSS.replace("{footer}", footer.replace("\\", "").replace('"', "'"))
+        CSS.replace("{footer}", report.css_text(footer))
         .replace("{page}", t("page"))
         .replace("{of}", t("of"))
         .replace("{pagetext}", look.muted if look.plain else look.text_muted)

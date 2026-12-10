@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import teams
+from . import custom, sessions, teams
 from .config import get_settings
 from .db import get_db
 from .models import Project, ProjectRole, User, UserSession
@@ -40,12 +40,21 @@ async def current_session(request: Request, db: AsyncSession = Depends(get_db)) 
         await db.execute(delete(UserSession).where(UserSession.token_hash == sess.token_hash))
         await db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expirée après inactivité")
+    policy = await custom.load(db, "account_security")
+    mismatch = sessions.binding_problem(policy, sess, client_ip(request), request.headers.get("user-agent") or "")
+    if mismatch:
+        # Cookie rejoué depuis une autre adresse ou un autre navigateur : la session est fermée
+        # (le vrai titulaire se reconnecte), l'événement part au journal de sécurité.
+        await sessions.reject(db, sess, client_ip(request), mismatch)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session refusée depuis cet appareil")
     if request.method in UNSAFE:
         sent = request.headers.get("X-CSRF-Token", "")
         if not hmac.compare_digest(sent.encode(), sess.csrf_token.encode()):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Jeton CSRF invalide")
+    if sess.replaced_at is None and sessions.due_for_rotation(policy, sess, now):
+        sess = await sessions.rotate(db, sess, request, now)
     # Activité notée au plus une fois par minute, pour ne pas écrire à chaque appel.
-    if now - seen > timedelta(minutes=1):
+    elif now - seen > timedelta(minutes=1):
         sess.last_seen_at = now
         await db.commit()
     return sess
@@ -74,6 +83,19 @@ async def require_admin(user: User = Depends(current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Réservé aux administrateurs")
     return user
+
+
+async def sudo(
+    request: Request, sess: UserSession = Depends(current_session), _: User = Depends(require_admin)
+) -> None:
+    """Mode administrateur renforcé : une modification sensible (comptes, SSO, RADIUS, réglages,
+    certificats…) demande une authentification de moins de dix minutes sur CETTE session.
+    Sinon 403 « reauth_required » : l'interface redemande le mot de passe (ou la clé d'accès)
+    puis rejoue la requête. Une session volée ne suffit donc pas à changer ces réglages."""
+    if request.method not in UNSAFE:
+        return
+    if not sessions.recently_authenticated(sess):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "reauth_required")
 
 
 def admin_bypass(user: User) -> bool:

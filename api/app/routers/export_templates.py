@@ -17,12 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, custom
 from ..db import get_db
-from ..deps import client_ip, current_user, require_admin
+from ..deps import client_ip, current_user, require_admin, sudo
 from ..exports import templates
 from ..models import ExportTemplate, User
 
 public = APIRouter(prefix="/export-templates", tags=["exports"])
-router = APIRouter(prefix="/admin/export-templates", tags=["admin"])
+router = APIRouter(prefix="/admin/export-templates", tags=["admin"], dependencies=[Depends(sudo)])
 
 MAX_TEMPLATES = 20
 MEDIA = "application/vnd.openxmlformats-officedocument.presentationml.template"

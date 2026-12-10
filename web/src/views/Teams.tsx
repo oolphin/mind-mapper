@@ -76,6 +76,7 @@ export function Teams({ me, personId, onPerson, onOpen }: {
         <NewTeam onCreated={(x) => { setChosen(x.id); setOnlyMine(true); }} />
       </aside>
       <div className="teammain">
+        <MyInvitations onJoined={(id) => { setChosen(id); setOnlyMine(true); }} />
         {current ? <TeamPanel key={current.id} summary={current} me={me} onPerson={onPerson} onOpen={onOpen} onGone={() => setChosen("")} />
           : <div className="card empty"><p>{t("Choisissez une équipe à gauche, ou créez la vôtre.")}</p></div>}
       </div>
@@ -223,6 +224,7 @@ function TeamPanel({ summary, me, onPerson, onOpen, onGone }: {
                 );
               })}
             </ul>
+            {summary.can_manage && <PendingInvitations detail={detail.data} onDone={refresh} />}
             {summary.can_manage && <AddTeamMember detail={detail.data} onDone={refresh} />}
           </div>
           <TeamProjects detail={detail.data} onOpen={onOpen} />
@@ -256,12 +258,61 @@ function EditTeam({ summary, onDone }: { summary: TeamSummary; onDone: () => voi
   );
 }
 
+/** Invitations envoyées par l'équipe, en attente de réponse (vues des managers). */
+function PendingInvitations({ detail, onDone }: { detail: TeamDetail; onDone: (d?: TeamDetail | null) => void }) {
+  const drop = useMutation({ mutationFn: (userId: string) => api.dropTeamInvitation(detail.id, userId), onSuccess: () => onDone() });
+  const list = detail.invitations ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="stackv">
+      <h4>{t("Invitations en attente")}</h4>
+      <ul className="plain">
+        {list.map((i) => (
+          <li key={i.user_id} className="row">
+            <span>{i.display_name}</span>
+            <span className="tag">{t(TEAM_ROLE_LABEL[i.role as TeamRole] ?? i.role)}</span>
+            <span className="note small">{t("invité le {date}", { date: fmtDate(i.created_at) })}</span>
+            <button type="button" className="linkish" onClick={() => drop.mutate(i.user_id)} disabled={drop.isPending}>{t("Retirer")}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Invitations reçues : la personne décide elle-même d'entrer dans une équipe. */
+function MyInvitations({ onJoined }: { onJoined: (teamId: string) => void }) {
+  const qc = useQueryClient();
+  const invites = useQuery({ queryKey: ["team-invitations"], queryFn: api.myTeamInvitations });
+  const done = () => { void qc.invalidateQueries({ queryKey: ["team-invitations"] }); void qc.invalidateQueries({ queryKey: ["teams"] }); };
+  const accept = useMutation({ mutationFn: (teamId: string) => api.acceptTeamInvitation(teamId), onSuccess: (_d, teamId) => { done(); onJoined(teamId); } });
+  const decline = useMutation({ mutationFn: (i: { team: string; user: string }) => api.dropTeamInvitation(i.team, i.user), onSuccess: done });
+  const list = invites.data ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="card stackv" role="region" aria-label={t("Invitations reçues")}>
+      <h3>{t("Invitations reçues")}</h3>
+      <p className="note small">{t("Le manager d'une équipe voit vos temps et vos absences, et peut les saisir pour vous. Acceptez seulement les équipes où vous travaillez.")}</p>
+      <ul className="plain">
+        {list.map((i) => (
+          <li key={i.team_id} className="row">
+            <strong>{i.team_name}</strong>
+            <span className="note small">{i.invited_by ? t("de {name}", { name: i.invited_by }) : ""} · {t(TEAM_ROLE_LABEL[i.role as TeamRole] ?? i.role)}</span>
+            <button type="button" className="btn sm" onClick={() => accept.mutate(i.team_id)} disabled={accept.isPending}>{t("Accepter")}</button>
+            <button type="button" className="btn ghost sm" onClick={() => decline.mutate({ team: i.team_id, user: i.user_id })} disabled={decline.isPending}>{t("Refuser")}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function AddTeamMember({ detail, onDone }: { detail: TeamDetail; onDone: (d?: TeamDetail | null) => void }) {
   const qc = useQueryClient();
   const people = useQuery({ queryKey: ["directory"], queryFn: api.directory });
   const [mode, setMode] = useState<"compte" | "nouveau">("compte");
   const [err, setErr] = useState("");
-  const inside = new Set(detail.member_list.map((m) => m.user_id));
+  const inside = new Set([...detail.member_list.map((m) => m.user_id), ...(detail.invitations ?? []).map((i) => i.user_id)]);
   const candidates = (people.data ?? []).filter((p) => !inside.has(p.id) && p.display_name !== "Compte supprimé");
   const add = useMutation({
     mutationFn: ({ id, role }: { id: string; role: TeamRole }) => api.setTeamMember(detail.id, id, role),
@@ -314,7 +365,7 @@ function AddTeamMember({ detail, onDone }: { detail: TeamDetail; onDone: (d?: Te
         </>
       )}
       <p className="note small">{mode === "compte"
-        ? t("Un membre a accès aux interventions de l'équipe. Un manager gère l'équipe et pilote ses interventions.")
+        ? t("Un membre a accès aux interventions de l'équipe. Un manager gère l'équipe et pilote ses interventions. Une personne qui se connecte reçoit une invitation et rejoint l'équipe quand elle l'accepte.")
         : t("Sans accès à l'application : il pourra être affecté aux tâches. Un administrateur peut lui ouvrir un accès plus tard.")}</p>
       {err && <p className="err small" role="alert">{err}</p>}
     </form>

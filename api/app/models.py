@@ -181,6 +181,12 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Navigateur annoncé à la connexion, pour que la personne reconnaisse ses appareils
     user_agent: Mapped[str | None] = mapped_column(String(300))
+    # Moment et moyen de la dernière vraie authentification de CETTE session (mot de passe,
+    # SSO, clé d'accès) : la ressaisie d'un compte SSO s'appuie dessus, pas sur le compte.
+    auth_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auth_method: Mapped[str | None] = mapped_column(String(16))
+    # Jeton renouvelé : l'ancien reste accepté quelques secondes (requêtes déjà parties)
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped[User] = relationship(lazy="joined")
 
 
@@ -271,6 +277,38 @@ class TeamMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
     role: Mapped[str] = mapped_column(String(16), default=TeamRole.membre, server_default="membre")
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TeamInvitation(Base):
+    """Invitation dans une équipe, en attente de la personne invitée.
+
+    Un manager qui n'est pas administrateur n'ajoute pas directement un compte qui se connecte :
+    être manager d'une équipe donne des droits sur ses membres (temps, absences, fiche complète),
+    la personne doit donc accepter. Les intervenants sans connexion, eux, sont ajoutés tout de suite.
+    """
+
+    __tablename__ = "team_invitation"
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), default=TeamRole.membre)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Passkey(Base):
+    """Clé d'accès (WebAuthn) d'un compte : seule la clé publique est gardée."""
+
+    __tablename__ = "passkey"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"), index=True)
+    # Identifiant de la clé, en base64url (au plus 1023 octets bruts selon WebAuthn)
+    credential_id: Mapped[str] = mapped_column(String(1400), unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int] = mapped_column(Integer, default=0)
+    transports: Mapped[list] = mapped_column(JSON, default=list)
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Client(Timestamped, Base):
@@ -953,6 +991,9 @@ class PortalAccess(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failed: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Augmenté à chaque changement de mot de passe, révocation ou déconnexion : les cookies
+    # portail déjà remis portent l'ancien numéro et ne valent plus rien.
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class PortalDocument(Base):

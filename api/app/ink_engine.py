@@ -15,17 +15,19 @@ en éléments et liens au format JSON). Seule l'image des traits est envoyée, j
 l'intervention. Les clés d'API sont chiffrées (secretbox) et ne sont jamais relues.
 """
 
+import asyncio
 import base64
 import binascii
 import json
 import re
 from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import secretbox
+from . import notify, secretbox
 from .models import AppSetting
 
 KEY = "ink_engine"
@@ -305,15 +307,37 @@ def _answer(s: EngineSettings, data: dict) -> str:
     return str(data["choices"][0]["message"]["content"])
 
 
+async def _target(url: str, purpose: str, transport: httpx.AsyncBaseTransport | None) -> tuple[str, dict, dict]:
+    """Service personnel d'un utilisateur : l'adresse est contrôlée comme un webhook (ni boucle
+    locale, ni lien local, ni service de métadonnées ; le réseau privé reste permis pour un
+    Ollama de l'entreprise) et la requête part vers l'adresse IP vérifiée, pas vers un nom qui
+    pourrait changer de réponse entre-temps. Le moteur de l'installation, réglé par
+    l'administrateur, n'est pas concerné (un Ollama sur le serveur même y est normal)."""
+    if purpose != PERSONAL_PURPOSE or transport is not None:
+        return url, {}, {}
+    try:
+        ip = await asyncio.to_thread(notify.check_url, url, allow_private=True, https_only=False)
+    except notify.UnsafeTarget as e:
+        raise EngineError(f"Adresse du service refusée : {e}") from e
+    parts = urlsplit(url)
+    host = f"[{ip}]" if ":" in ip else ip
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    pinned = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    headers = {"Host": parts.netloc}
+    ext = {"sni_hostname": parts.hostname} if parts.scheme == "https" else {}
+    return pinned, headers, ext
+
+
 async def _ask(
     s: EngineSettings, png: bytes, prompt: str, json_out: bool, purpose: str, transport: httpx.AsyncBaseTransport | None
 ) -> str:
     if not ready(s):
         raise EngineError("Le moteur renforcé n'est pas activé")
     url, body = _request(s, prompt, base64.b64encode(png).decode(), json_out)
+    url, extra, ext = await _target(url, purpose, transport)
     try:
         async with httpx.AsyncClient(timeout=s.timeout, transport=transport, follow_redirects=False) as client:
-            r = await client.post(url, json=body, headers=_headers(s, purpose))
+            r = await client.post(url, json=body, headers=_headers(s, purpose) | extra, extensions=ext)
     except httpx.HTTPError as e:
         raise EngineError("Moteur renforcé injoignable") from e
     if r.status_code in (401, 403):
@@ -344,10 +368,10 @@ async def check(s: EngineSettings, transport: httpx.AsyncBaseTransport | None = 
     if not base_url(s) or not s.model:
         raise EngineError("Adresse et modèle sont obligatoires")
     path = {"ollama": "/api/tags", "anthropic": "/v1/models", "gemini": "/v1beta/models"}.get(s.kind, "/models")
-    url = _endpoint(s, path)
+    url, extra, ext = await _target(_endpoint(s, path), purpose, transport)
     try:
         async with httpx.AsyncClient(timeout=min(s.timeout, 15), transport=transport, follow_redirects=False) as client:
-            r = await client.get(url, headers=_headers(s, purpose))
+            r = await client.get(url, headers=_headers(s, purpose) | extra, extensions=ext)
     except httpx.HTTPError as e:
         raise EngineError("Moteur renforcé injoignable") from e
     if r.status_code in (401, 403):

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { api, ApiError, BRAND, RADIUS, SSO } from "../api";
 import { ssoApi, startSso } from "../sso";
+import { passkeysSupported, signInWithPasskey } from "../passkeys";
 import { BrandMark, LangSwitch, ModeSwitch } from "../components/ModeSwitch";
 import { t } from "../i18n";
 
@@ -30,6 +31,9 @@ function loginError(err: unknown): string {
     // Le serveur précise l'attente, ou dit qu'un administrateur doit rouvrir le compte.
     return typeof err.detail === "string" ? err.detail : t("Trop de tentatives. Réessayez dans quelques minutes.");
   }
+  if (err instanceof ApiError && err.status === 401 && (err.detail as { code?: string } | null)?.code === "passkey_required") {
+    return t("Les administrateurs se connectent avec leur clé d'accès : utilisez le bouton « Se connecter avec une clé d'accès ».");
+  }
   if (err instanceof ApiError && err.status === 503) {
     return t("Le serveur d'authentification du domaine ne répond pas. Les comptes locaux restent utilisables.");
   }
@@ -49,6 +53,7 @@ const SSO_ERRORS: Record<string, string> = {
   unknown: "Aucun compte ne correspond et la création automatique est désactivée. Demandez un accès à l'administrateur.",
   inactive: "Ce compte est désactivé.",
   no_email: "Le fournisseur d'identité ne transmet pas d'adresse e-mail vérifiée.",
+  linked_elsewhere: "Cette adresse est déjà reliée à un autre fournisseur d'identité : connectez-vous avec celui-là.",
   denied: "Connexion annulée ou refusée par le fournisseur d'identité.",
   expired: "La connexion SSO a expiré ou a déjà servi. Recommencez.",
   invalid: "La réponse du fournisseur d'identité a été refusée. L'administrateur trouvera le détail dans le journal de sécurité.",
@@ -104,6 +109,19 @@ export function Login({ onDone }: { onDone: () => void }) {
       const c = challengeOf(err);
       if (c) setChallenge({ ...c, email, otp });
       else setError(loginError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function passkey() {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithPasskey();
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? loginError(err) : t("Clé d'accès non utilisée ou refusée."));
     } finally {
       setBusy(false);
     }
@@ -198,6 +216,9 @@ export function Login({ onDone }: { onDone: () => void }) {
           {error && <p className="err" role="alert">{error}</p>}
           <button className="btn" disabled={busy}>{busy ? t("Connexion…") : t("Se connecter")}</button>
           </>}
+          {SSO.passkeys && passkeysSupported() && (
+            <button type="button" className="btn ghost" onClick={passkey} disabled={busy}>{t("Se connecter avec une clé d'accès")}</button>
+          )}
           <div className="login-foot">
             <span>© 2026 Guy SOW / LAB-INF0</span>
             <span className="row">

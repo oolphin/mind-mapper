@@ -321,6 +321,11 @@ class Checks(BaseModel):
     # Vérifications par personne et par minute
     per_minute: int = Field(default=30, ge=1, le=600)
     timeout: float = Field(default=3.0, ge=0.5, le=15)
+    # Un réseau du plan d'adressage plus large que ce préfixe ne compte pas pour les vérifications
+    # (n'importe qui peut créer une intervention et écrire 10.0.0.0/8 dans son plan pour sonder
+    # tout le réseau interne). L'administrateur ajoute lui-même les grands réseaux plus haut.
+    min_prefix_v4: int = Field(default=16, ge=8, le=32)
+    min_prefix_v6: int = Field(default=48, ge=32, le=128)
 
     @field_validator("extra_networks")
     @classmethod
@@ -443,6 +448,22 @@ class AccountSecurity(BaseModel):
     # Prévenir la personne (cloche, et mail si elle le reçoit) quand son compte se connecte
     # depuis une adresse IP jamais vue pour lui ces 90 derniers jours
     alert_new_ip: bool = True
+    # Annuaire des comptes (/api/users) : « all » = tout le monde voit tout le monde ;
+    # « shared » = on ne voit que les personnes avec qui on partage une intervention ou une
+    # équipe (les administrateurs et les chefs de projet voient toujours tout l'annuaire).
+    directory_scope: Literal["all", "shared"] = "all"
+    # Vol de cookie : session liée à l'adresse IP (réseau /24 ou /64, ou adresse exacte) et/ou au
+    # navigateur. Un cookie rejoué ailleurs est refusé et la session fermée.
+    session_bind_ip: Literal["off", "network", "exact"] = "off"
+    session_bind_agent: bool = True
+    # Jeton de session renouvelé en cours de route (minutes, 0 = jamais) : un cookie copié
+    # cesse de servir peu après, même si la session continue pour son propriétaire.
+    session_rotate_minutes: int = Field(default=15, ge=0, le=720)
+    # Clés d'accès (passkeys, WebAuthn) : connexion sans mot de passe, résistante à l'hameçonnage
+    passkeys: bool = True
+    # Imposer une clé d'accès aux administrateurs : sans clé enregistrée, un administrateur ne
+    # peut plus se connecter par mot de passe (garder le brise-glace root en secours).
+    passkey_admins_only: bool = False
 
     @field_validator("banned_words")
     @classmethod

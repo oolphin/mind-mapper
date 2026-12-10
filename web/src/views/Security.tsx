@@ -37,11 +37,16 @@ const LABELS: Record<string, string> = {
   radius_challenge: "Second facteur RADIUS demandé",
   radius_unreachable: "Serveur RADIUS injoignable",
   radius_role: "Rôle changé par le groupe RADIUS",
+  session_hijack: "Session refusée (cookie réutilisé ailleurs)",
+  passkey_add: "Clé d'accès ajoutée",
+  passkey_delete: "Clé d'accès retirée",
+  login_refused: "Connexion par mot de passe refusée (clé d'accès exigée)",
+  reauth: "Identité confirmée pour une action sensible",
 };
 export const SECURITY_LABELS = LABELS;
 const ALERT = new Set([
   "login_failed", "login_locked", "account_locked", "ip_blocked", "reauth_failed", "mfa_enable_failed", "tls_key_exported", "break_glass",
-  "login_new_ip", "radius_unreachable",
+  "login_new_ip", "radius_unreachable", "session_hijack",
 ]);
 
 /** Politique des comptes : longueur, mots interdits, Have I Been Pwned, double authentification imposée, alertes. */
@@ -103,6 +108,51 @@ function AccountPolicy({ value, mfaActive }: { value: AccountSecurity; mfaActive
       <label className="row">
         <input type="checkbox" checked={form.alert_new_ip} onChange={(e) => set("alert_new_ip", e.target.checked)} />
         {t("Prévenir la personne quand son compte se connecte depuis une adresse inhabituelle")}
+      </label>
+      <h3>{t("Sessions et vol de cookie")}</h3>
+      <p className="note">
+        {t("Le cookie de session est déjà inaccessible aux scripts et jamais envoyé par un autre site. Ces réglages limitent ce qu'un voleur pourrait faire d'un cookie copié depuis le poste.")}
+      </p>
+      <label className="row">
+        <input type="checkbox" checked={form.session_bind_agent} onChange={(e) => set("session_bind_agent", e.target.checked)} />
+        {t("Fermer la session si le navigateur change (empreinte du navigateur)")}
+      </label>
+      <label>
+        {t("Lier la session à l'adresse IP")}
+        <select value={form.session_bind_ip} onChange={(e) => set("session_bind_ip", e.target.value as AccountSecurity["session_bind_ip"])}>
+          <option value="off">{t("Non (portables, 4G, VPN qui changent d'adresse)")}</option>
+          <option value="network">{t("Au même réseau (/24 en IPv4, /64 en IPv6)")}</option>
+          <option value="exact">{t("À la même adresse exacte")}</option>
+        </select>
+      </label>
+      <label>
+        {t("Renouveler le jeton de session toutes les (minutes, 0 = jamais)")}
+        <input type="number" min={0} max={720} value={form.session_rotate_minutes}
+          onChange={(e) => set("session_rotate_minutes", Math.min(720, Math.max(0, Number(e.target.value) || 0)))} />
+      </label>
+      <p className="note">
+        {t("Une session refusée est fermée et notée « Session refusée » dans les événements. Les modifications sensibles d'administration demandent en plus une confirmation si la dernière connexion date de plus de 10 minutes.")}
+      </p>
+      <h3>{t("Clés d'accès (passkeys)")}</h3>
+      <label className="row">
+        <input type="checkbox" checked={form.passkeys} onChange={(e) => set("passkeys", e.target.checked)} />
+        {t("Autoriser les clés d'accès (empreinte, visage, clé de sécurité)")}
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={form.passkey_admins_only} disabled={!form.passkeys}
+          onChange={(e) => set("passkey_admins_only", e.target.checked)} />
+        {t("Un administrateur qui a une clé d'accès ne peut plus se connecter par mot de passe")}
+      </label>
+      <p className="note">
+        {t("Gardez au moins un compte administrateur sans cette contrainte, ou l'accès de secours en ligne de commande, au cas où une clé serait perdue.")}
+      </p>
+      <h3>{t("Annuaire")}</h3>
+      <label>
+        {t("Annuaire des personnes visible par")}
+        <select value={form.directory_scope} onChange={(e) => set("directory_scope", e.target.value as AccountSecurity["directory_scope"])}>
+          <option value="all">{t("Tous les comptes")}</option>
+          <option value="shared">{t("Seulement les personnes avec qui on partage une équipe ou une intervention")}</option>
+        </select>
       </label>
       <p className="note">{t("Confirmez avec votre mot de passe pour enregistrer.")}</p>
       <div className="row">

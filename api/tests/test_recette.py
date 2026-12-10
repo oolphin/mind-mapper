@@ -196,12 +196,24 @@ async def test_demandeur_ne_se_valide_pas_lui_meme(ctx):
     assert acc["default_validators"] == [] and acc["can_decide"] is False
     r = await chef.post(f"/api/projects/{pid}/acceptances/{acc['id']}/decision", json={"decision": "valide"}, headers=h)
     assert r.status_code == 403
-    # Désigné nommément, il le peut
+    # Même en se désignant lui-même, il ne peut pas : le principe des quatre yeux tient toujours
     ids = await _people(chef)
     r = await chef.put(
         f"/api/projects/{pid}/acceptances/{acc['id']}/validators", json={"validators": [ids["chef"]]}, headers=h
     )
-    assert r.json()["can_decide"] is True
+    assert r.status_code == 422
+    # Un technicien non plus, à la demande comme après
+    tech, csrf_t = await login("tech")
+    ht = {"X-CSRF-Token": csrf_t}
+    r = await tech.post(f"/api/projects/{pid}/acceptances", json={"validators": [ids["tech"]]}, headers=ht)
+    assert r.status_code == 422
+    r = await tech.post(f"/api/projects/{pid}/acceptances", json={"validators": [ids["chef"]]}, headers=ht)
+    assert r.status_code == 201, r.text
+    assert r.json()["can_decide"] is False
+    r = await tech.post(
+        f"/api/projects/{pid}/acceptances/{r.json()['id']}/decision", json={"decision": "valide"}, headers=ht
+    )
+    assert r.status_code == 403
 
 
 async def test_lecteur_ne_demande_pas_et_corbeille(ctx):

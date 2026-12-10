@@ -84,7 +84,10 @@ function ChangeForm({ c, people, onSaved }: { c: Change; people: Person[] | { id
     onError: (e: Error) => setMessage(why(e)),
   });
   const dirty = Object.keys(draft).length > 0;
-  const list = people.map((p) => ({ id: p.id, name: "name" in p ? p.name : p.display_name }));
+  // Le demandeur n'apparaît pas : il ne valide pas sa propre demande.
+  const list = people
+    .map((p) => ({ id: p.id, name: "name" in p ? p.name : p.display_name }))
+    .filter((p) => p.id !== c.requested_by?.id);
   return (
     <div className="stackv chform">
       <div className="row wrap">
@@ -137,10 +140,11 @@ function ChangeForm({ c, people, onSaved }: { c: Change; people: Person[] | { id
         <fieldset className="accpick">
           <legend>{t("Approbateurs")}</legend>
           <p className="note">{t("Personne de coché : le comité des changements de la Personnalisation, sinon les chefs de projet. Les approbateurs cochés doivent tous donner un avis favorable.")}</p>
+          {!c.can_designate && <p className="note">{t("Seul un chef de projet choisit les approbateurs.")}</p>}
           <div className="accpeople">
             {list.map((p) => (
               <label key={p.id} className="inline">
-                <input type="checkbox" checked={approvers.includes(p.id)}
+                <input type="checkbox" checked={approvers.includes(p.id)} disabled={!c.can_designate}
                   onChange={(e) => set({ approvers: e.target.checked ? [...approvers, p.id] : approvers.filter((x) => x !== p.id) })} />
                 {p.name}
               </label>

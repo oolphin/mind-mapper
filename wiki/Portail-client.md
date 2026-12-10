@@ -61,7 +61,7 @@ Une fois signée, la recette ne se modifie plus depuis le portail. S'il faut rev
 
 - Le lien contient un jeton aléatoire long ; la base n'en garde que l'empreinte. Sans le lien, on ne trouve rien.
 - Le jeton est dans la partie de l'adresse après `#`, qui n'est jamais envoyée au serveur ni aux proxys, et donc n'apparaît pas dans leurs journaux.
-- À l'ouverture, le portail échange le jeton contre un cookie de session chiffré, valable 8 heures, limité au site. L'accès est revérifié à chaque page : un accès révoqué ou expiré coupe la session aussitôt.
+- À l'ouverture, le portail échange le jeton contre un cookie de session chiffré, valable 8 heures, limité au site. L'accès est revérifié à chaque page : un accès révoqué ou expiré coupe la session aussitôt. Changer le mot de passe du portail, ou se déconnecter côté client, ferme aussi toutes les sessions déjà ouvertes avec cet accès.
 - Avec un mot de passe, cinq erreurs bloquent l'accès un quart d'heure.
 - Créer, prolonger, révoquer un accès, chaque ouverture de session, chaque document publié ou retiré et chaque signature sont écrits au journal d'audit. La signature apparaît aussi dans l'historique de la recette.
 

@@ -255,8 +255,13 @@ def test_reseau_trop_large_du_plan_ignore():
 
     assert not checks.narrow_enough(ipaddress.ip_network("0.0.0.0/1"))
     assert not checks.narrow_enough(ipaddress.ip_network("0.0.0.0/4"))
-    assert checks.narrow_enough(ipaddress.ip_network("10.0.0.0/8"))
+    # Depuis l'audit du 10/12 : /16 au plus large par défaut (un /8 servait à sonder tout le réseau)
+    assert not checks.narrow_enough(ipaddress.ip_network("10.0.0.0/8"))
+    assert checks.narrow_enough(ipaddress.ip_network("10.20.0.0/16"))
+    assert checks.narrow_enough(ipaddress.ip_network("10.0.0.0/8"), {4: 8, 6: 32})
     assert not checks.narrow_enough(ipaddress.ip_network("2001::/16"))
+    assert not checks.narrow_enough(ipaddress.ip_network("2001:db8::/32"))
+    assert checks.narrow_enough(ipaddress.ip_network("2001:db8:10::/48"))
 
 
 def test_webhook_cgnat_et_reserves_refuses():

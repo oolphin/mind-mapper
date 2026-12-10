@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
+from .. import teams as teams_mod
 from ..models import SsoIdentity, Team, TeamMember, TeamRole, User
 from .settings import Identity, Provider, admin_from_groups, allowed, teams_from_groups
 
@@ -30,6 +31,7 @@ REFUSALS = {
     "unknown": "Aucun compte ne correspond et la création automatique est désactivée",
     "inactive": "Ce compte est désactivé",
     "no_email": "Le fournisseur ne transmet pas d'adresse e-mail vérifiée",
+    "linked_elsewhere": "Cette adresse est déjà reliée à un autre fournisseur d'identité",
 }
 
 
@@ -111,14 +113,26 @@ async def decide(db: AsyncSession, p: Provider, ident: Identity) -> Decision:
         elif user.auth_source != "sso" and not p.auto_create:
             # Intervenant sans connexion : lui ouvrir un accès revient à créer un compte
             return Decision(False, "unknown")
+        elif not user.is_active:
+            return Decision(False, "inactive", user=user)
+        elif await _linked(db, user.id):
+            # Compte déjà relié à un fournisseur : un second fournisseur qui annonce la même
+            # adresse ne le récupère pas (sinon un annuaire moins sûr prendrait le compte, admin compris).
+            return Decision(False, "linked_elsewhere", user=user)
         else:
             action = "link"
-    if user is not None and action != "link" and (not user.is_active or user.deleted_at is not None):
+    if user is not None and (not user.is_active or user.deleted_at is not None):
+        # Compte désactivé par un administrateur : aucune connexion SSO ne le réactive.
         return Decision(False, "inactive", user=user)
     admin = admin_from_groups(p, ident.groups)
     if action == "create" and admin is None:
         admin = p.default_admin
     return Decision(True, user=user, action=action, admin=admin, teams=await _team_changes(db, p, ident, user))
+
+
+async def _linked(db: AsyncSession, user_id) -> bool:
+    q = select(SsoIdentity.user_id).where(SsoIdentity.user_id == user_id).limit(1)
+    return (await db.execute(q)).first() is not None
 
 
 async def apply(db: AsyncSession, p: Provider, ident: Identity, d: Decision, ip: str | None) -> User:
@@ -148,8 +162,12 @@ async def apply(db: AsyncSession, p: Provider, ident: Identity, d: Decision, ip:
         raise ValueError("décision sans compte")
     if d.action == "link":
         # Intervenant ou compte SSO créé à l'avance par l'administrateur : il devient un compte SSO
+        gains_login = not user.has_login
         user.auth_source, user.has_login, user.password_hash = "sso", True, None
-        user.is_active = True
+        if gains_login:
+            # L'intervenant devient un compte : les équipes où un manager l'avait placé
+            # deviennent des invitations qu'il accepte lui-même (voir app/teams.py).
+            await teams_mod.memberships_to_invitations(db, user.id)
         await audit.record(
             db,
             user_id=user.id,

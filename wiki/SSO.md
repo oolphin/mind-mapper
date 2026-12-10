@@ -88,7 +88,9 @@ Faites l'essai avant de cocher « Proposer ce fournisseur à la connexion » : t
 
 Chaque fournisseur actif a son bouton. Si vous avez renseigné des domaines, ils s'affichent en petit sous le nom (« @corp.fr »), ce qui aide quand il y a plusieurs fournisseurs. Avec **« Mettre les boutons SSO en avant »**, l'écran ne montre que les boutons, et le formulaire mot de passe reste à un clic (« Utiliser un compte local ») pour les comptes locaux et le compte de secours.
 
-Si le fournisseur refuse, ou si la personne n'a pas le droit d'entrer, l'écran de connexion le dit simplement (groupe manquant, compte local existant, compte inconnu, compte désactivé). Le détail est dans le journal d'audit, onglet Sécurité.
+Si le fournisseur refuse, ou si la personne n'a pas le droit d'entrer, l'écran de connexion le dit simplement (groupe manquant, compte local existant, compte inconnu, compte désactivé). Un compte n'est lié qu'à un seul fournisseur : si un second fournisseur annonce la même adresse e-mail, la connexion est refusée (« compte déjà lié à une autre connexion unique »), pour qu'un fournisseur mal réglé ou compromis ne puisse pas prendre la main sur un compte existant. Un compte désactivé par un administrateur le reste, même si le fournisseur continue de l'accepter.
+
+Côté SAML, seules les réponses à une demande partie de Mind Mapper sont acceptées, et une même assertion ne sert qu'une fois. Le détail est dans le journal d'audit, onglet Sécurité.
 
 ## Journal
 

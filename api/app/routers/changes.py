@@ -169,6 +169,9 @@ class ChangeOut(BaseModel):
     can_start: bool = False
     can_finish: bool = False
     can_delete: bool = False
+    # Choisir les approbateurs : chefs de projet et administrateurs seulement (le demandeur
+    # ne désigne pas qui va valider sa propre demande)
+    can_designate: bool = False
     my_decision: str | None = None
 
 
@@ -436,6 +439,7 @@ async def _out(
         issues=[IssueOut(code=i.code, blocking=i.blocking, detail=i.detail, at=i.at) for i in issues],
         acceptance=acceptance.value if acceptance is not None else None,
         can_edit=ch.state == "brouillon" and owner,
+        can_designate=ch.state == "brouillon" and acc.lead,
         can_submit=ch.state == "brouillon" and owner,
         can_decide=decide and my is None,
         can_revise=ch.state in ("soumis", "refuse", "approuve") and owner,
@@ -639,6 +643,10 @@ async def update_change(
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
     if "approvers" in changes:
         ids = changes.pop("approvers") or []
+        if not acc.lead and [str(i) for i in ids] != list(ch.approvers or []):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Seuls les chefs de projet choisissent les approbateurs")
+        if ch.requested_by is not None and ch.requested_by in ids:
+            raise HTTPException(422, "Le demandeur ne peut pas approuver sa propre demande")
         allowed = await _candidates(db, ch.project_id)
         if any(i not in allowed for i in ids):
             raise HTTPException(422, "Un approbateur doit avoir un compte, et un rôle sur l'intervention ou au CAB")
@@ -696,7 +704,9 @@ async def submit_change(
     outbox = notify.Outbox()
     ch.submitted_at = rules.now()
     ch.approvals = []
-    if ch.category == "standard":
+    if ch.category == "standard" and acc.lead:
+        # Changement standard (préapprouvé) : seulement sur décision d'un chef de projet ou d'un
+        # administrateur. Proposé par quelqu'un d'autre, il suit le circuit normal d'approbation.
         ch.state = "approuve"
         ch.decided_at = ch.submitted_at
         rules.log(ch, user, "submit")

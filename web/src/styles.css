@@ -2145,3 +2145,8 @@ i.avtag.rest{background:repeating-linear-gradient(45deg,var(--sunken) 0 3px,var(
 .inkpad.wide.tall{height:260px}
 .drawsvg{color:var(--ink)}
 .drawbar .swatch.ink{background:var(--ink)}
+
+/* Ressaisie avant une modification sensible (mode administrateur renforcé) */
+dialog.reauth{max-width:min(520px,calc(100vw - 32px));color:var(--ink);border:1px solid var(--line-strong)}
+dialog.reauth::backdrop{background:rgba(5,20,28,.45)}
+.passkeys li{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap}

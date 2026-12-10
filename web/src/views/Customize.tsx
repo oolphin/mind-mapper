@@ -378,11 +378,13 @@ function ChecksForm({ value, busy, save }: { value: ChecksSettings; busy: boolea
   const [nets, setNets] = useState(value.extra_networks.join("\n"));
   useEffect(() => { setC(value); setNets(value.extra_networks.join("\n")); }, [value]);
   const perMinute = Number(c.per_minute), timeout = Number(c.timeout);
-  const valid = Number.isInteger(perMinute) && perMinute >= 1 && perMinute <= 600 && timeout >= 0.5 && timeout <= 15;
+  const v4 = Number(c.min_prefix_v4), v6 = Number(c.min_prefix_v6);
+  const valid = Number.isInteger(perMinute) && perMinute >= 1 && perMinute <= 600 && timeout >= 0.5 && timeout <= 15
+    && Number.isInteger(v4) && v4 >= 8 && v4 <= 32 && Number.isInteger(v6) && v6 >= 32 && v6 <= 128;
   return (
     <form className="stackv" onSubmit={(e) => {
       e.preventDefault();
-      if (valid) save({ ...c, per_minute: perMinute, timeout, extra_networks: nets.split(/[\s,;]+/).filter(Boolean) });
+      if (valid) save({ ...c, per_minute: perMinute, timeout, min_prefix_v4: v4, min_prefix_v6: v6, extra_networks: nets.split(/[\s,;]+/).filter(Boolean) });
     }}>
       <label className="inline">
         <input type="checkbox" checked={c.enabled} onChange={(e) => setC({ ...c, enabled: e.target.checked })} />
@@ -392,6 +394,17 @@ function ChecksForm({ value, busy, save }: { value: ChecksSettings; busy: boolea
         <input type="checkbox" checked={c.project_networks} onChange={(e) => setC({ ...c, project_networks: e.target.checked })} />
         {t("Autoriser les réseaux du plan d'adressage de chaque intervention (ancien et nouveau)")}
       </label>
+      {c.project_networks && (
+        <div className="row">
+          <label>{t("Préfixe minimal IPv4 d'un réseau du plan")}
+            <input type="number" min={8} max={32} step={1} value={c.min_prefix_v4} onChange={(e) => setC({ ...c, min_prefix_v4: Number(e.target.value) })} />
+          </label>
+          <label>{t("Préfixe minimal IPv6 d'un réseau du plan")}
+            <input type="number" min={32} max={128} step={1} value={c.min_prefix_v6} onChange={(e) => setC({ ...c, min_prefix_v6: Number(e.target.value) })} />
+          </label>
+        </div>
+      )}
+      {c.project_networks && <p className="note">{t("Un réseau plus large dans un plan d'adressage ne sert pas aux vérifications : n'importe qui peut créer une intervention. Ajoutez les grands réseaux ci-dessous.")}</p>}
       <label>{t("Réseaux autorisés en plus, pour toutes les interventions (un CIDR par ligne)")}
         <textarea rows={4} value={nets} onChange={(e) => setNets(e.target.value)} placeholder={"10.0.0.0/8\n192.168.50.0/24\n2001:db8:10::/48"} />
       </label>

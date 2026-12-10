@@ -103,11 +103,20 @@ class UnsafeTarget(ValueError):
     pass
 
 
+# Services de métadonnées des hébergeurs (identifiants de la machine) hors lien local :
+# AWS en IPv6, Azure (WireServer), Alibaba, Oracle. 169.254.169.254 est déjà du lien local.
+METADATA = frozenset(
+    ipaddress.ip_address(a) for a in ("fd00:ec2::254", "168.63.129.16", "100.100.100.200", "192.0.0.192")
+)
+
+
 def _ip_problem(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private: bool) -> str | None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip.is_reserved:
         return "adresse locale refusée"
+    if ip in METADATA:
+        return "service de métadonnées d'hébergeur refusé"
     # is_global plutôt que is_private : couvre aussi 100.64.0.0/10 (CGNAT), 198.18.0.0/15, 192.0.0.0/24…
     if not ip.is_global and not allow_private:
         return "adresse du réseau privé refusée (à autoriser par l'administrateur)"

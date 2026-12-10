@@ -19,6 +19,12 @@ Le manager ajoute ensuite ses membres, avec le bouton du bas de la liste des mem
 - **Une personne existante** : un compte ou un intervenant déjà connu de l'installation, comme simple membre ou comme manager ;
 - **Un nouvel intervenant** : un nom, une adresse facultative, et il entre dans l'équipe sans accès à l'application.
 
+### Les invitations
+
+Faire partie d'une équipe n'est pas anodin : le manager voit les temps passés et les absences de ses membres, et peut les saisir pour eux. Une personne qui se connecte à Mind Mapper n'est donc jamais ajoutée sans son accord. Quand un manager la choisit, elle reçoit une **invitation** (dans la cloche, et en haut de l'onglet Équipes) et rejoint l'équipe en l'acceptant. Elle peut aussi la refuser. Tant qu'elle n'a pas répondu, l'invitation apparaît chez les managers sous **Invitations en attente**, où ils peuvent l'annuler.
+
+Les intervenants sans connexion entrent directement, puisqu'ils n'ont personne pour accepter à leur place. Si l'un d'eux reçoit ensuite un accès (par exemple à sa première connexion unique), ses équipes se transforment en invitations à accepter. Un administrateur, lui, ajoute directement.
+
 Une équipe garde toujours au moins un manager : on nomme un remplaçant avant de retirer le dernier. Chacun peut quitter une équipe de lui-même. Supprimer une équipe demande de retaper son nom ; ses interventions et ses tâches restent, seuls ses membres perdent l'accès qu'ils tenaient d'elle.
 
 ## Les interventions d'une équipe

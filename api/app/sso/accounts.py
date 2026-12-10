@@ -113,6 +113,8 @@ async def decide(db: AsyncSession, p: Provider, ident: Identity) -> Decision:
         elif user.auth_source != "sso" and not p.auto_create:
             # Intervenant sans connexion : lui ouvrir un accès revient à créer un compte
             return Decision(False, "unknown")
+        elif not user.is_active:
+            return Decision(False, "inactive", user=user)
         elif await _linked(db, user.id):
             # Compte déjà relié à un fournisseur : un second fournisseur qui annonce la même
             # adresse ne le récupère pas (sinon un annuaire moins sûr prendrait le compte, admin compris).

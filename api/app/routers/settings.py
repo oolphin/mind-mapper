@@ -62,6 +62,8 @@ class PublicSettings(BaseModel):
     # Fournisseurs SSO actifs : un bouton chacun sur l'écran de connexion
     sso: list[SsoButton] = []
     sso_first: bool = False
+    # Bouton « Se connecter avec une clé d'accès » sur l'écran de connexion
+    passkeys: bool = True
 
 
 class AllSettings(BaseModel):
@@ -133,6 +135,7 @@ async def get_public(request: Request, db: AsyncSession = Depends(get_db)):
         ),
         sso=[SsoButton(id=p.id, label=p.label, kind=p.kind, domains=p.domains) for p in sso_cfg.providers if p.enabled],
         sso_first=sso_cfg.sso_first and any(p.enabled for p in sso_cfg.providers),
+        passkeys=(await custom.load(db, "account_security")).passkeys,
     )
 
 

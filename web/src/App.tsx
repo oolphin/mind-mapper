@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, applySettings, BRAND, KIND_LABEL, MODULES, type Project, TRASH } from "./api";
 import { type Command, CommandPalette, openPalette } from "./components/CommandPalette";
+import { ReauthDialog } from "./components/ReauthDialog";
 import { BrandMark, initials, LangSwitch, ModeSwitch } from "./components/ModeSwitch";
 import { Bell } from "./components/Bell";
 import { ColorButton } from "./components/ColorPicker";
@@ -34,6 +35,7 @@ import { MindMap } from "./views/MindMap";
 import { NewProject } from "./views/NewProject";
 import { Mfa } from "./views/Mfa";
 import { MySessions } from "./views/MySessions";
+import { MyPasskeys } from "./views/MyPasskeys";
 import { Server } from "./views/Server";
 import { Report } from "./views/Report";
 import { TemplateLibrary, Templates } from "./views/Templates";
@@ -327,6 +329,7 @@ export function App() {
             <ChangePassword me={me.data} onDone={() => { reloadMe(); setTab("carte"); }} />
             {!me.data.must_change_password && <Mfa me={me.data} onChange={reloadMe} />}
             {!me.data.must_change_password && <MySessions />}
+            {!me.data.must_change_password && <MyPasskeys />}
             <NotifySettings />
             <CalendarFeeds />
             <InkEnginePersonal />
@@ -339,6 +342,7 @@ export function App() {
           onUndo={() => undelete.mutate(trashed)} onClose={closeTrashed} seconds={15} />
       )}
       <CommandPalette commands={commands} project={project} />
+      <ReauthDialog me={me.data} />
       <footer>© 2026 Guy SOW / LAB-INF0 · contact@thetekitpro.fr</footer>
     </div>
   );

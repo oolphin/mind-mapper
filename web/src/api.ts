@@ -24,7 +24,29 @@ export class ApiError extends Error {
 /** Jeton CSRF de la session, pour les envois de fichiers faits hors de call(). */
 export const csrfToken = () => csrf;
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Mode administrateur renforcé : une modification sensible répond 403 « reauth_required » quand
+ * la dernière authentification de la session date de plus de dix minutes. L'application
+ * enregistre ici la fenêtre qui redemande le mot de passe (ou la clé d'accès) ; la requête est
+ * ensuite rejouée une fois. Sans fenêtre, ou si la personne annule, l'erreur remonte telle quelle. */
+type ReauthPrompt = () => Promise<boolean>;
+let reauthPrompt: ReauthPrompt | null = null;
+let pendingPrompt: Promise<boolean> | null = null;
+export function setReauthPrompt(fn: ReauthPrompt | null) { reauthPrompt = fn; }
+export const needsReauth = (e: unknown) => e instanceof ApiError && e.status === 403 && e.detail === "reauth_required";
+
+/** Rejoue une action après la ressaisie demandée par l'API (une seule fenêtre à la fois). */
+export async function withReauth<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!needsReauth(e) || !reauthPrompt) throw e;
+    pendingPrompt ??= reauthPrompt().finally(() => { pendingPrompt = null; });
+    if (!(await pendingPrompt)) throw e;
+    return run();
+  }
+}
+
+async function rawCall<T>(method: string, path: string, body?: unknown): Promise<T> {
   // La langue choisie est envoyée à chaque appel : l'API répond dans la même langue.
   const headers: Record<string, string> = { "Accept-Language": lang() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -39,6 +61,11 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.detail ?? data);
   return data as T;
+}
+
+export function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method === "GET" || path.startsWith("/auth/")) return rawCall<T>(method, path, body);
+  return withReauth(() => rawCall<T>(method, path, body));
 }
 
 export type Status = "a_faire" | "en_cours" | "termine" | "bloque";
@@ -193,7 +220,11 @@ export interface TaskRow {
   id: string; project_id: string; project_code: string; project_title: string; title: string; kind: Kind; status: Status;
   due_at: string | null; start_at: string | null; finished_at: string | null; is_lead: boolean; can_open: boolean;
 }
-export interface TeamDetail extends TeamSummary { member_list: TeamMemberRow[]; project_list: TeamProject[]; tasks: TaskRow[] }
+export interface TeamDetail extends TeamSummary {
+  member_list: TeamMemberRow[]; project_list: TeamProject[]; tasks: TaskRow[];
+  /** Invitations en attente (visibles des managers) : un compte accepte lui-même d'entrer dans une équipe. */
+  invitations?: TeamInvitation[];
+}
 export interface ProjectTeamLink { team_id: string; name: string; color: string | null; owner: boolean; role: ProjectRole; members: number }
 export interface PersonProfile {
   id: string; display_name: string; email: string | null; has_login: boolean;
@@ -363,6 +394,19 @@ export interface SecurityEvent { at: string; action: string; ip: string | null; 
 export interface AccountSecurity {
   min_length: number; hibp_online: boolean; banned_words: string[];
   mfa_admins: boolean; mfa_everyone: boolean; alert_new_ip: boolean;
+  /** Annuaire des comptes : tout le monde, ou seulement les personnes avec qui on travaille. */
+  directory_scope: "all" | "shared";
+  /** Vol de cookie : session liée au réseau ou à l'adresse IP, et/ou au navigateur. */
+  session_bind_ip: "off" | "network" | "exact"; session_bind_agent: boolean;
+  /** Renouvellement du jeton de session, en minutes (0 = jamais). */
+  session_rotate_minutes: number;
+  passkeys: boolean; passkey_admins_only: boolean;
+}
+export interface Passkey { id: string; name: string; created_at: string; last_used_at: string | null }
+export interface PasskeyOptions { flow: string; options: Record<string, unknown> }
+export interface TeamInvitation {
+  team_id: string; team_name: string; user_id: string; display_name: string; role: string;
+  invited_by: string | null; created_at: string;
 }
 export interface SecurityOverview {
   policy: Record<string, number>; accounts: AccountSecurity; lockout: Lockout;
@@ -658,7 +702,11 @@ export interface CompanyTemplatePatch {
 export const TEMPLATE_ACCEPT = ".potx,.pptx";
 
 /** Envoie le fichier d'un modèle (nouveau, ou remplacement de celui d'un modèle existant). */
-async function uploadTemplate(file: File, name?: string, replace?: string): Promise<CompanyTemplate[]> {
+function uploadTemplate(file: File, name?: string, replace?: string): Promise<CompanyTemplate[]> {
+  return withReauth(() => sendTemplate(file, name, replace));
+}
+
+async function sendTemplate(file: File, name?: string, replace?: string): Promise<CompanyTemplate[]> {
   const q = new URLSearchParams({ filename: file.name });
   if (name) q.set("name", name);
   const path = replace ? `/api/admin/export-templates/${replace}/file` : "/api/admin/export-templates";
@@ -1001,6 +1049,24 @@ export const api = {
     return r.user;
   },
   logout: () => call<void>("POST", "/auth/logout"),
+  reauth: (password: string, otp: string | null) => call<void>("POST", "/auth/reauth", { password, otp }),
+  passkeys: () => call<Passkey[]>("GET", "/auth/passkeys"),
+  passkeyRegisterBegin: () => call<PasskeyOptions>("POST", "/auth/passkeys/begin"),
+  passkeyRegisterFinish: (flow: string, credential: unknown, name: string) =>
+    call<Passkey>("POST", "/auth/passkeys/finish", { flow, credential, name: name || null }),
+  renamePasskey: (id: string, name: string) => call<Passkey>("PATCH", `/auth/passkeys/${id}`, { name }),
+  deletePasskey: (id: string) => withReauth(() => call<void>("DELETE", `/auth/passkeys/${id}`)),
+  passkeyLoginBegin: () => call<PasskeyOptions>("POST", "/auth/passkey/begin"),
+  async passkeyLoginFinish(flow: string, credential: unknown) {
+    const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/passkey/finish", { flow, credential });
+    csrf = r.csrf_token;
+    return r.user;
+  },
+  passkeyReauthBegin: () => call<PasskeyOptions>("POST", "/auth/reauth/passkey/begin"),
+  passkeyReauthFinish: (flow: string, credential: unknown) => call<void>("POST", "/auth/reauth/passkey/finish", { flow, credential }),
+  myTeamInvitations: () => call<TeamInvitation[]>("GET", "/me/team-invitations"),
+  acceptTeamInvitation: (teamId: string) => call<unknown>("POST", `/teams/${teamId}/invitations/accept`),
+  dropTeamInvitation: (teamId: string, userId: string) => call<void>("DELETE", `/teams/${teamId}/invitations/${userId}`),
   savePreferences: (body: { theme_mode?: ModePref | null; lang?: Lang | null; drag_mode?: DragMode | null }) => call<Me>("PUT", "/me/preferences", body),
   async changePassword(current_password: string, new_password: string) {
     const r = await call<{ user: Me; csrf_token: string }>("POST", "/auth/password", { current_password, new_password });
@@ -1268,6 +1334,7 @@ export interface PublicSettings {
   sso?: { id: string; label: string; kind: "oidc" | "saml"; domains: string[] }[];
   /** Les boutons SSO passent devant, le formulaire mot de passe reste derrière un lien. */
   sso_first?: boolean;
+  passkeys?: boolean;
   colors?: OrgColors;
   exports?: ExportThemes;
   modules?: { costs: boolean; portfolio: boolean; currency: string; costs_visible_to?: "chefs" | "membres" };
@@ -1299,7 +1366,7 @@ export const MAP_MOVE: MapMove = { drag: "bloc", animation: true };
 /** Comptes du domaine : null si RADIUS est coupé, sinon les domaines routés (vide : tous). */
 export const RADIUS: { domains: string[] | null } = { domains: null };
 /** Fournisseurs SSO proposés à la connexion (mis à jour par applySettings). */
-export const SSO: { providers: NonNullable<PublicSettings["sso"]>; first: boolean } = { providers: [], first: false };
+export const SSO: { providers: NonNullable<PublicSettings["sso"]>; first: boolean; passkeys: boolean } = { providers: [], first: false, passkeys: true };
 /** Couleurs des tâches réglées par l'administrateur (mis à jour par applySettings). */
 export const ORG_COLORS: OrgColors = { palette: "standard", custom: [], allow_free: true };
 /** Thèmes des fichiers exportés, réglés par l'administrateur (mis à jour par applySettings). */
@@ -1324,6 +1391,7 @@ export function applySettings(s: PublicSettings) {
   RADIUS.domains = s.radius_domains ?? null;
   SSO.providers = s.sso ?? [];
   SSO.first = !!s.sso_first;
+  SSO.passkeys = s.passkeys !== false;
   Object.assign(ORG_COLORS, { palette: "standard", custom: [], allow_free: true }, s.colors);
   Object.assign(EXPORT_THEMES, { items: [], default: "classique", allow_custom: true }, s.exports);
   Object.assign(MODULES, { costs: false, portfolio: false, currency: "EUR", costs_visible_to: "chefs" }, s.modules);

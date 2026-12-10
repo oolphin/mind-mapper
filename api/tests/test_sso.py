@@ -595,3 +595,56 @@ def test_saml_assertion_signee_directement():
     signed = fake.sign(fake.assertion(rid, name="jdupont@corp.fr"))
     ident = saml.parse_response(fake.response(rid, signed), p, acs=ACS, entity_id=SP_ENTITY, request_id=rid)
     assert ident.subject == "jdupont@corp.fr" and ident.groups == ["mm-admins"]
+
+
+# --- Audit du 10/12 ----------------------------------------------------------------------------
+
+
+async def test_second_fournisseur_ne_prend_pas_un_compte_deja_relie(ctx, fake_oidc):
+    """Un compte relié au fournisseur A n'est pas repris par un fournisseur B qui annonce la même
+    adresse (sinon un annuaire moins sûr récupérait le compte, droits d'administrateur compris)."""
+    partner = oidc_provider(id="partner", label="Partenaire", rules=[])
+    await save_config([oidc_provider(rules=[{"value": "mm-admins", "admin": True}]), partner])
+    async with web() as b:
+        assert (await oidc_login(fake_oidc, b)).headers["location"] == "/"
+    async with web() as b:
+        r = await b.get("/api/auth/sso/partner/start")
+        back = fake_oidc.issue(r.headers["location"], sub="attaquant", groups=[]).replace("/corp/", "/partner/")
+        r = await b.get(back)
+        assert r.headers["location"] == "/?sso_error=linked_elsewhere"
+        assert (await b.get("/api/auth/me")).status_code == 401
+
+
+async def test_compte_desactive_pas_reactive_par_un_nouveau_sujet(ctx, fake_oidc):
+    await save_config([oidc_provider(rules=[{"value": "mm-admins", "admin": True}])])
+    async with web() as b:
+        await oidc_login(fake_oidc, b)
+    gen, db = await db_session()
+    u = (await db.execute(select(User).where(User.email == "jeanne@corp.fr"))).scalar_one()
+    u.is_active = False
+    await db.commit()
+    async with web() as b:
+        r = await oidc_login(fake_oidc, b, sub="u-NOUVEAU")
+        assert r.headers["location"] == "/?sso_error=inactive"
+    await db.refresh(u)
+    assert u.is_active is False
+    await gen.aclose()
+
+
+async def test_assertion_saml_non_sollicitee_ou_rejouee_refusee(ctx, fake_saml):
+    await save_config([saml_provider(fake_saml)])
+    # Assertion signée sans InResponseTo, glissée dans une enveloppe non signée refaite par un tiers
+    unsolicited = fake_saml.sign(fake_saml.assertion("X").replace(' InResponseTo="X"', ""))
+    async with web() as b:
+        rid, relay = await saml_start(b)
+        r = await post_acs(b, fake_saml.response(rid, unsolicited), relay)
+        assert r.headers["location"] == "/?sso_error=invalid"
+    # Assertion valable : acceptée une fois, refusée au second passage
+    async with web() as b:
+        rid, relay = await saml_start(b)
+        signed = fake_saml.sign(fake_saml.assertion(rid))
+        assert (await post_acs(b, fake_saml.response(rid, signed), relay)).headers["location"] == "/"
+    async with web() as b:
+        _, relay = await saml_start(b)
+        r = await post_acs(b, fake_saml.response(rid, signed), relay)
+        assert r.headers["location"] == "/?sso_error=invalid"

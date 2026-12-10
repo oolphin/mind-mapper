@@ -61,9 +61,7 @@ def upgrade() -> None:
             op.add_column("user_session", col)
 
     if "session_version" not in _columns(insp, "portal_access"):
-        op.add_column(
-            "portal_access", sa.Column("session_version", sa.Integer(), nullable=False, server_default="0")
-        )
+        op.add_column("portal_access", sa.Column("session_version", sa.Integer(), nullable=False, server_default="0"))
 
 
 def downgrade() -> None:

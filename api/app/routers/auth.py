@@ -21,7 +21,7 @@ from ..deps import (
     current_user_enrolling,
     session_cookie_name,
 )
-from ..models import AuditLog, User, UserSession
+from ..models import AuditLog, Passkey, User, UserSession
 from ..radius import settings as rsettings
 from ..schemas import LoginIn, LoginOut, MeOut, MfaCode, MfaSetupOut, PasswordChange, Reauth
 from ..security import (
@@ -304,6 +304,10 @@ async def _new_ip_alert(db: AsyncSession, outbox: notify.Outbox, user: User, ip:
     await notify.emit(db, outbox, recipients={user.id}, actor_id=None, build=build)
 
 
+async def _has_passkey(db: AsyncSession, user_id) -> bool:
+    return (await db.execute(select(Passkey.id).where(Passkey.user_id == user_id).limit(1))).first() is not None
+
+
 async def _account_policy(db: AsyncSession) -> custom.AccountSecurity:
     return await custom.load(db, "account_security")
 
@@ -351,6 +355,21 @@ async def login(
         await db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC)
 
+    policy = await _account_policy(db)
+    if policy.passkeys and policy.passkey_admins_only and user.is_admin and await _has_passkey(db, user.id):
+        # Administrateur équipé d'une clé d'accès : le mot de passe seul ne suffit plus, même
+        # juste (il a pu être hameçonné). Le brise-glace root reste le recours.
+        await audit.record(
+            db,
+            user_id=user.id,
+            ip=ip,
+            action="login_refused",
+            object_type="user",
+            object_id=user.id,
+            after={"reason": "passkey_required"},
+        )
+        await db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"code": "passkey_required"})
     await bruteforce.record(db, email, ip, "ok", agent=user_agent(request), source="radius" if radius else "local")
     user.failed_logins = 0
     user.locked_until = None
@@ -360,7 +379,6 @@ async def login(
     # Secret TOTP enregistré avant le chiffrement en base : chiffré au passage.
     if user.mfa_secret and not totp_is_sealed(user.mfa_secret) and secretbox.available():
         user.mfa_secret = seal_totp(user.mfa_secret)
-    policy = await _account_policy(db)
     if mfa_imposed(policy, user) and not user.mfa_secret:
         user.must_enroll_mfa = True
     agent = (request.headers.get("user-agent") or "")[:300]

@@ -84,6 +84,30 @@ Les comptes du domaine passent par les mêmes protections que les comptes locaux
 
 Après la mise à jour qui introduit le préfixe `__Host-`, chacun doit se reconnecter une fois.
 
+### Et si le cookie est volé quand même ?
+
+Un script de la page ne peut pas lire le cookie, et un autre site ne peut pas le faire envoyer. Reste le vol sur le poste lui-même : un logiciel malveillant qui copie les cookies du navigateur, une sauvegarde de profil qui traîne. Trois réglages, dans **Serveur → Sécurité → Politique des comptes**, rubrique *Sessions et vol de cookie*, réduisent ce qu'on peut en faire :
+
+- **Fermer la session si le navigateur change.** Activé par défaut. La session retient le navigateur qui l'a ouverte ; un cookie rejoué depuis un autre navigateur ferme la session sur-le-champ, pour le voleur comme pour son titulaire, qui n'a qu'à se reconnecter.
+- **Lier la session à l'adresse IP.** Coupé par défaut, parce que les portables, la 4G et certains VPN changent d'adresse en cours de journée. « Au même réseau » tolère un changement à l'intérieur d'un /24 (IPv4) ou d'un /64 (IPv6), « à la même adresse exacte » ne tolère rien.
+- **Renouveler le jeton de session.** Toutes les 15 minutes par défaut, le navigateur reçoit un nouveau jeton et l'ancien cesse de fonctionner 90 secondes plus tard (le temps que les requêtes déjà parties arrivent). Un cookie copié ne sert donc pas longtemps.
+
+Une session refusée pour l'une de ces raisons est notée « Session refusée (cookie réutilisé ailleurs) » dans les événements de sécurité, avec les deux adresses.
+
+### Confirmation des actions sensibles
+
+Même avec un cookie valide, les modifications qui touchent à la sécurité de l'installation demandent que la personne se soit authentifiée depuis moins de 10 minutes sur cette session : comptes, RADIUS, SSO, réglages, port d'écoute, certificat, moteur de dessin, canaux de notification, modèles d'export. Au-delà, une petite fenêtre demande le mot de passe (et le code TOTP s'il est actif) ou la clé d'accès, puis l'action reprend toute seule. La lecture, elle, reste libre.
+
+## Clés d'accès (passkeys)
+
+Chacun peut enregistrer une ou plusieurs clés d'accès dans **Mon compte → Mes clés d'accès** : le téléphone, Windows Hello, Touch ID ou une clé de sécurité USB. La connexion se fait ensuite avec le bouton « Se connecter avec une clé d'accès », sans identifiant ni mot de passe : l'appareil demande l'empreinte, le visage ou son code de déverrouillage.
+
+Une clé d'accès vaut mot de passe et double authentification réunis, et elle ne fonctionne que sur l'adresse de Mind Mapper : une fausse page de connexion ne peut rien en tirer. Le serveur ne garde que la clé publique. Ajouter ou retirer une clé demande une authentification récente, et chaque ajout ou retrait est journalisé. Dix clés au plus par compte.
+
+Dans la politique des comptes, l'administrateur peut couper les clés d'accès pour toute l'installation, ou décider qu'**un administrateur qui a une clé d'accès ne peut plus se connecter par mot de passe**. C'est la parade la plus solide contre l'hameçonnage des comptes d'administration. Gardez dans ce cas l'[accès de secours](Accès-de-secours) en tête : c'est lui qui sert si la clé est perdue.
+
+L'adresse utilisée pour les clés est celle de `MM_DOMAIN` dans `/etc/mind-mapper/api.env`, à défaut la première origine autorisée. Changer de nom de domaine rend les clés existantes inutilisables : il faut les enregistrer de nouveau.
+
 ## Requêtes, injections et fichiers
 
 - Taille maximale d'une requête : 2 Mo, 20 Mo pour les routes qui reçoivent un fichier (import de document, d'intervention ou de plan d'adressage). Le proxy coupe au-delà de 25 Mo.
@@ -176,7 +200,51 @@ Un audit complet a été mené en décembre 2026 : relecture du code selon l'OWA
 
 **Rien à signaler** sur le contrôle d'accès (chaque route vérifie que l'objet appartient bien à l'intervention de l'URL), les injections SQL (aucune requête construite à la main), les commandes système (aucune), le XSS (aucun HTML injecté, CSP stricte), la CSRF, les cookies, la limitation de débit et le journal d'audit. Aucune dépendance vulnérable connue au moment de l'audit, aucun secret dans l'historique du dépôt.
 
-Pistes pour la suite : clés d'accès matérielles et passkeys (WebAuthn), en plus ou à la place du TOTP.
+### Deuxième passe, 10 décembre 2026
+
+Une seconde relecture a porté sur ce qui a été ajouté depuis : dessin et aide extérieure, journaux, SSO et portail client, équipes, demandes de changement, recette. Axes suivis : injections (SQL, commandes, formules, SSRF), élévation de privilèges entre équipes, interventions et portail, XSS, force brute, usurpation, rétro-ingénierie des services root, vol de cookie.
+
+**Élevée**
+
+- Équipes : un manager pouvait ajouter n'importe quel compte à son équipe, et s'en servir pour lire ses temps et ses absences ou les saisir à sa place. Désormais une personne qui se connecte reçoit une **invitation** et ne rejoint l'équipe qu'en l'acceptant (voir [Équipes](Équipes)). Les intervenants sans connexion s'ajoutent toujours directement.
+- Demandes de changement : le demandeur pouvait se désigner comme approbateur, et n'importe quel membre faire passer un changement « standard » sans approbation. Le demandeur ne peut plus approuver son propre changement, seul un chef de projet choisit les approbateurs, et seul lui peut lancer un changement standard pré-approuvé.
+- Recette : même règle des quatre yeux. Celui qui demande la recette ne peut plus la valider.
+- SSO : un compte déjà lié à un fournisseur pouvait être repris par un second fournisseur qui annonçait la même adresse e-mail. Refusé désormais (« compte déjà lié à une autre connexion unique »).
+- Service root des certificats : il suivait les liens symboliques posés dans son dossier d'échange. Un accès au compte `mindmapper` permettait de lui faire écraser ou lire un fichier de root. Le dossier `/var/lib/mind-mapper` appartient maintenant à root (groupe `mindmapper`), les fichiers sont lus sans suivre les liens et écrits sous un nom temporaire puis renommés.
+
+**Moyenne**
+
+- Service root des journaux : même course sur son fichier de réponse. Corrigé de la même façon.
+- Aide extérieure au dessin : un service personnel à adresse libre pouvait viser une machine du réseau interne ou le service de métadonnées du cloud. L'adresse est contrôlée puis la connexion épinglée sur l'IP vérifiée, comme pour les webhooks ; les adresses de métadonnées (AWS, Azure, Alibaba, GCP) sont toujours refusées.
+- Vérifications automatiques : un plan d'adressage en /8 servait encore à sonder tout un réseau. Les réseaux plus larges qu'un /16 (IPv4) ou un /48 (IPv6) sont ignorés par défaut. Le seuil se règle dans **Personnalisation → Vérifications**.
+- SSO : la connexion unique réactivait un compte désactivé par un administrateur. Elle le refuse maintenant.
+- Annuaire des personnes : visible de tous les comptes. Il peut désormais être limité aux personnes avec qui on partage une équipe ou une intervention (**Serveur → Sécurité**, rubrique *Annuaire*).
+
+**Faible**
+
+- Force brute : une connexion réussie remettait à zéro le compteur de l'adresse IP, ce qui permettait d'alterner un compte connu et des essais sur d'autres. Le compteur ne se remet plus à zéro.
+- SAML : une réponse non sollicitée était acceptée si l'assertion seule était signée, et une même assertion pouvait être rejouée. Les deux sont refusés.
+- La ressaisie d'un compte SSO s'appuyait sur une connexion récente de n'importe laquelle de ses sessions, et non de celle en cours. Corrigé.
+- Portail client : se déconnecter ou changer le mot de passe du portail ne fermait pas les sessions déjà ouvertes chez le client. C'est fait maintenant, et le compteur d'erreurs ne peut plus être contourné en parallèle.
+- Actions sensibles d'administration possibles longtemps après la connexion : ajout de la confirmation décrite plus haut.
+- Pied de page des PDF : du CSS pouvait y être glissé par le texte personnalisé. Échappé.
+- RADIUS : avec plusieurs domaines, ou aucun, un identifiant inconnu pouvait partir vers le serveur RADIUS sous une forme ambiguë. Il est refusé localement.
+
+**Ajouts**
+
+- Liaison des sessions au navigateur et, en option, à l'adresse IP ; renouvellement périodique du jeton ; événement « Session refusée ».
+- Clés d'accès (passkeys) pour tous les comptes, imposables aux administrateurs qui en ont une.
+- Confirmation des actions sensibles d'administration.
+
+**Restent ouverts**, de faible gravité : la bibliothèque de modèles conserve l'adressage et les coûts de l'intervention d'origine ; l'import d'une intervention rattache les comptes existants par leur adresse e-mail ; le champ équipe d'une tâche n'est pas contrôlé à la modification ; la vérification DNS ne passe pas par la liste d'autorisation ; l'option « adresse e-mail vérifiée » du SSO n'est pas encore utilisée ; le jeton des agendas ICS peut apparaître dans les journaux du proxy.
+
+**Rien à signaler** sur les injections SQL et de commandes (bandit ne relève rien, aucune requête ni commande construite à la main), le XSS (aucun HTML injecté, CSP stricte), les fichiers importés, OIDC, les signatures SAML enveloppées (XSW refusé) et l'en-tête `X-Forwarded-For`. Le cookie de session était déjà `HttpOnly`, `SameSite=Strict` et préfixé `__Host-`.
+
+**À savoir après la mise à jour**
+
+- Les membres d'équipe ajoutés avant la mise à jour gardent leur place. Les nouveaux ajouts de comptes passent par une invitation.
+- Une recette ou un changement dont le demandeur figurait parmi les validateurs doit recevoir un autre validateur.
+- Un plan d'adressage plus large qu'un /16 ne sert plus aux vérifications, sauf à baisser le seuil.
 
 ## Régler les seuils
 

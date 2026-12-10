@@ -323,6 +323,8 @@ MESSAGES: dict[str, str] = {
     "Commencez par générer un secret": "Generate a secret first",
     "Code incorrect : vérifiez l'heure de votre téléphone": "Wrong code: check the time on your phone",
     "Trop de tentatives. Réessayez dans {n} minute.": "Too many attempts. Try again in {n} minute.",
+    "{n} clés d'accès au plus par compte": "{n} passkeys at most per account",
+    "Cette clé d'accès est déjà enregistrée": "This passkey is already registered",
     "Trop de tentatives. Réessayez dans {n} minutes.": "Too many attempts. Try again in {n} minutes.",
     "Trop de requêtes, ralentissez.": "Too many requests, slow down.",
     # Journaux

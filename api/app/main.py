@@ -33,6 +33,7 @@ from .routers import (
     live,
     logs,
     notifications,
+    passkeys,
     portal,
     preferences,
     projects,
@@ -190,6 +191,7 @@ ROUTERS = (
     sketches.router,
     sketches.me,
     sketches.admin,
+    passkeys.router,
 )
 for r in ROUTERS:
     app.include_router(r, prefix="/api")

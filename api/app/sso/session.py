@@ -18,7 +18,13 @@ from ..security import expiry, new_token, seal_totp, totp_is_sealed
 
 
 async def open_session(
-    db: AsyncSession, user: User, request: Request, ip: str | None, provider: str, response: Response
+    db: AsyncSession,
+    user: User,
+    request: Request,
+    ip: str | None,
+    provider: str,
+    response: Response,
+    method: str = "sso",
 ) -> notify.Outbox:
     """Ouvre la session et renvoie les avis à envoyer une fois la transaction validée."""
     cfg = get_settings()
@@ -30,7 +36,7 @@ async def open_session(
             ip,
             "ok",
             agent=(request.headers.get("user-agent") or "")[:300],
-            source="sso",
+            source=method,
         )
     user.failed_logins = 0
     user.locked_until = None
@@ -38,7 +44,11 @@ async def open_session(
     if user.mfa_secret and not totp_is_sealed(user.mfa_secret) and secretbox.available():
         user.mfa_secret = seal_totp(user.mfa_secret)
     policy = await _account_policy(db)
-    if mfa_imposed(policy, user) and not user.mfa_secret:
+    if method == "passkey":
+        # Clé d'accès avec vérification de l'utilisateur (code ou biométrie) : c'est déjà une
+        # authentification forte, le TOTP n'est pas exigé en plus pour cette connexion.
+        user.must_enroll_mfa = False
+    elif mfa_imposed(policy, user) and not user.mfa_secret:
         user.must_enroll_mfa = True
     agent = (request.headers.get("user-agent") or "")[:300]
     outbox = notify.Outbox()
@@ -70,7 +80,7 @@ async def open_session(
             ip=ip,
             user_agent=agent or None,
             auth_at=now,
-            auth_method="sso",
+            auth_method=method,
         )
     )
     await audit.record(
@@ -80,7 +90,7 @@ async def open_session(
         action="login",
         object_type="user",
         object_id=user.id,
-        after={"source": f"sso:{provider}"},
+        after={"source": f"sso:{provider}" if method == "sso" else method},
     )
     response.set_cookie(
         session_cookie_name(),
